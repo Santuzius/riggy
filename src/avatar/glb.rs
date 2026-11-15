@@ -10,6 +10,7 @@
 //! - `[[clothing]]`: clothing without a skeleton worn by the avatar (see [`ClothingSpec`]);
 //! - `[[props]]`: extra shapes attached to a bone, such as a dark mouth interior or teeth the model lacks: `{ bone, shape = "sphere" | "cube", center = [x, y, z], size = [x, y, z], color = [r, g, b], unlit }`. Centre and size (radii for a sphere, half extents for a cube) are in avatar space and model units, as the shape sits in the rest pose; it then follows the bone.
 //! - `[rest]`: node name → bone change as in an expression, applied permanently; corrects the model's rest pose (for example lips that do not quite close).
+//! - `[twist]`: twist bone node name → `{ follows = "<node>", amount = 0.5 }`: the twist bone turns by `amount` of the roll of `follows`, a bone with the same parent, about the axis from the parent towards it; for rigs whose forearm twist bones carry the wrist skin.
 //! - `[expressions.<name>]`: node name → `{ rotate = [x, y, z], translate = [x, y, z] }`, the bone change at weight 1. `rotate` is an axis-angle vector in degrees (direction = axis, length = angle), `translate` an offset in model units; both are in avatar space.
 //!
 //! Node names match exactly, or after dropping the `_<digits>` suffix that Sketchfab exports append (`head.x_010` matches `head.x`).
@@ -45,6 +46,14 @@ pub struct Mapping {
     pub machine: Option<Machine>,
     pub material: MaterialSpec,
     pub clothing: Vec<ClothingSpec>,
+    pub twist: HashMap<String, TwistSpec>,
+}
+
+/// A twist bone that follows part of a sibling bone's roll.
+#[derive(Deserialize, Debug, Clone)]
+pub struct TwistSpec {
+    pub follows: String,
+    pub amount: f32,
 }
 
 /// Textures laid onto every material of the model, as files in the model's own folder (`models/NAME/`, where `riggy install NAME.glb TEXTURE ...` puts them). A model whose file brings its textures needs none of this.
@@ -81,6 +90,7 @@ impl Default for Mapping {
             machine: None,
             material: MaterialSpec::default(),
             clothing: Vec::new(),
+            twist: HashMap::new(),
         }
     }
 }
@@ -140,6 +150,18 @@ fn read_mapping(path: &Path) -> Option<Mapping> {
     toml::from_str(&text).map_err(|err| error!("mapping {}: {err}", path.display())).ok()
 }
 
+/// A twist bone and the sibling whose roll it follows.
+#[derive(Debug, Clone, Copy)]
+struct Twist {
+    entity: Entity,
+    follows: Entity,
+    /// Rest rotation of `follows` in the common parent's space.
+    follows_rest: Quat,
+    /// Roll axis in the common parent's space: towards `follows`.
+    axis: Vec3,
+    amount: f32,
+}
+
 /// One bone change of an expression at weight 1.
 #[derive(Debug, Clone, Copy)]
 struct Delta {
@@ -159,6 +181,8 @@ pub struct GlbRig {
     expressions: HashMap<ExpressionName, Vec<Delta>>,
     /// Rest pose corrections from `[rest]`, applied right after the reset.
     rest_deltas: Vec<Delta>,
+    /// Twist bones from `[twist]`.
+    twists: Vec<Twist>,
     /// Avatar-space transform of every node at load time (the rest pose), for placing props.
     rest_spaces: HashMap<Entity, Affine3A>,
     /// Materials with an emission texture, whose emission follows the expression `glow`, and its colour at weight 1.
@@ -178,7 +202,7 @@ pub struct GlbAvatarPlugin;
 impl Plugin for GlbAvatarPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_avatar)
-            .add_systems(Update, (reset_bones.in_set(AvatarSet::Reset), apply_expressions.in_set(AvatarSet::Apply), reload_mapping, dump_nodes));
+            .add_systems(Update, (reset_bones.in_set(AvatarSet::Reset), apply_expressions.in_set(AvatarSet::Apply), follow_twists.after(AvatarSet::Pose).before(AvatarSet::Express), reload_mapping, dump_nodes));
     }
 }
 
@@ -275,6 +299,7 @@ fn resolve_avatar(
         driven: HashMap::new(),
         expressions: HashMap::new(),
         rest_deltas: Vec::new(),
+        twists: Vec::new(),
         rest_spaces,
         glowing: Vec::new(),
         glow_color: {
@@ -390,7 +415,33 @@ impl GlbRig {
 
     fn set_expressions(&mut self, mapping: &Mapping, tree: &TransformTree) {
         self.rest_deltas = self.deltas("rest", &mapping.rest, tree);
+        self.twists = self.twists(mapping, tree);
         self.expressions = mapping.expressions.iter().map(|(name, deltas)| (name.parse().unwrap(), self.deltas(name, deltas, tree))).collect();
+    }
+
+    /// Resolves `[twist]`; the twist bones are from now on reset to rest each frame.
+    fn twists(&mut self, mapping: &Mapping, tree: &TransformTree) -> Vec<Twist> {
+        let mut twists = Vec::new();
+        for (node, spec) in &mapping.twist {
+            let (Some(&entity), Some(&follows)) = (self.nodes.get(node), self.nodes.get(&spec.follows)) else {
+                warn!("twist: node '{node}' or '{}' not found in the model", spec.follows);
+                continue;
+            };
+            let (Ok((_, Some(a), _)), Ok((_, Some(b), _))) = (tree.get(entity), tree.get(follows)) else { continue };
+            if a.parent() != b.parent() {
+                warn!("twist: '{node}' and '{}' have different parents", spec.follows);
+                continue;
+            }
+            let Some(bone) = self.driven.get(&entity).copied().or_else(|| pose_bone(entity, tree)) else { continue };
+            let Some(follows_bone) = self.driven.get(&follows).copied().or_else(|| pose_bone(follows, tree)) else { continue };
+            let axis = follows_bone.rest.translation.normalize_or_zero();
+            if axis == Vec3::ZERO {
+                continue;
+            }
+            self.driven.insert(entity, bone);
+            twists.push(Twist { entity, follows, follows_rest: follows_bone.rest.rotation, axis, amount: spec.amount });
+        }
+        twists
     }
 
     /// Resolves node names to bones, which from now on are reset to rest each frame.
@@ -541,4 +592,23 @@ mod tests {
         assert!(motion.spin.keys().all(|part| machine.parts.contains_key(part)));
         assert!(machine.material.emission.is_some());
     }
+}
+
+/// Turns each twist bone by its share of its sibling's roll this frame.
+fn follow_twists(rigs: Query<&GlbRig>, mut transforms: Query<&mut Transform>) {
+    for twist in rigs.iter().flat_map(|rig| &rig.twists) {
+        let Ok(follows) = transforms.get(twist.follows) else { continue };
+        let turn = follows.rotation * twist.follows_rest.inverse();
+        let roll = roll_about(turn, twist.axis);
+        if let Ok(mut t) = transforms.get_mut(twist.entity) {
+            t.rotation = Quat::IDENTITY.slerp(roll, twist.amount) * t.rotation;
+        }
+    }
+}
+
+/// The part of `q` that turns about `axis` (a unit vector): the twist of a swing-twist decomposition.
+fn roll_about(q: Quat, axis: Vec3) -> Quat {
+    let along = axis * Vec3::new(q.x, q.y, q.z).dot(axis);
+    let twist = Quat::from_xyzw(along.x, along.y, along.z, q.w);
+    if twist.length_squared() < 1e-12 { Quat::IDENTITY } else { twist.normalize() }
 }
