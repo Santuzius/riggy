@@ -141,6 +141,8 @@ pub struct IdleConfig {
     pub arm_angle: f32,
     /// Bend of the elbows.
     pub elbow_angle: f32,
+    /// Curl of each finger joint towards the palm, so the hands hang relaxed.
+    pub finger_curl: f32,
     /// Sway and head drift while speaking, as a fraction of their size in silence.
     pub speaking_calm: f32,
     /// Weight of the expression `happy` while idle, and while speaking.
@@ -160,6 +162,7 @@ impl Default for IdleConfig {
             head_angle: 3.0,
             arm_angle: 12.0,
             elbow_angle: 8.0,
+            finger_curl: 15.0,
             speaking_calm: 0.3,
             smile: 0.5,
             speaking_smile: 0.15,

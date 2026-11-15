@@ -23,6 +23,11 @@ impl Retargeted {
         self.frames.saturating_sub(1) as f32 / self.fps
     }
 
+    /// Whether the clip moves `bone`.
+    pub fn moves(&self, bone: B) -> bool {
+        self.bones.iter().any(|(b, _)| *b == bone)
+    }
+
     /// The rotations at `time` seconds, between the two nearest frames.
     pub fn sample(&self, time: f32) -> impl Iterator<Item = (B, Quat)> + '_ {
         let at = (time * self.fps).clamp(0.0, self.frames.saturating_sub(1) as f32);
@@ -93,6 +98,27 @@ fn chain_child(bone: B) -> Option<B> {
     }
 }
 
+/// The knuckles (index, little) that set the roll of a hand or forearm.
+fn palm_side(bone: B) -> Option<(B, B)> {
+    match bone {
+        B::LeftHand | B::LeftLowerArm => Some((B::LeftIndexProximal, B::LeftLittleProximal)),
+        B::RightHand | B::RightLowerArm => Some((B::RightIndexProximal, B::RightLittleProximal)),
+        _ => None,
+    }
+}
+
+/// The rotation that turns direction `from` onto `to` and, about it, `from_side` onto `to_side` as far as they stand across the directions; the shortest arc where a side runs along its direction.
+fn aligned(from: Vec3, from_side: Vec3, to: Vec3, to_side: Vec3) -> Quat {
+    let basis = |dir: Vec3, side: Vec3| {
+        let z = (side - dir * side.dot(dir)).normalize_or_zero();
+        (z != Vec3::ZERO).then(|| Mat3::from_cols(dir, z.cross(dir), z))
+    };
+    match (basis(from, from_side), basis(to, to_side)) {
+        (Some(a), Some(b)) => Quat::from_mat3(&(b * a.transpose())).normalize(),
+        _ => Quat::from_rotation_arc(from, to),
+    }
+}
+
 /// The clip `clip` as rotations of the bones `include` picks among those that both the avatar `h` and the clip have.
 pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retargeted {
     let bones: HashMap<B, &riggy::clips::ClipBone> = clip.bones.iter().filter_map(|(name, bone)| Some((name.parse::<B>().ok()?, bone))).filter(|(b, _)| h.get(*b).is_some()).collect();
@@ -115,7 +141,20 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
             Some(tip) => {
                 let from = (bones[&tip].rest_position - bones[&b].rest_position).normalize_or_zero();
                 let to = (h.position(tip).unwrap() - h.position(b).unwrap()).normalize_or_zero();
-                if from == Vec3::ZERO || to == Vec3::ZERO { None } else { Some(Quat::from_rotation_arc(from, to)) }
+                if from == Vec3::ZERO || to == Vec3::ZERO {
+                    None
+                } else {
+                    // Hand and forearm also match the way the palm faces, from the knuckles of index and little finger.
+                    let knuckles = palm_side(b).and_then(|(index, little)| {
+                        let clip = bones.get(&little)?.rest_position - bones.get(&index)?.rest_position;
+                        let avatar = h.position(little)? - h.position(index)?;
+                        Some((clip, avatar))
+                    });
+                    Some(match knuckles {
+                        Some((clip, avatar)) => aligned(from, clip, to, avatar),
+                        None => Quat::from_rotation_arc(from, to),
+                    })
+                }
             }
             None => None,
         };
@@ -162,6 +201,13 @@ mod tests {
             h.bones.insert(b, PoseBone::new(Entity::PLACEHOLDER, Transform::from_translation(p), Affine3A::IDENTITY));
         }
         h
+    }
+
+    #[test]
+    fn alignment_matches_direction_and_side() {
+        let q = aligned(Vec3::NEG_Y, Vec3::Z, Vec3::X, Vec3::NEG_Y);
+        assert!((q * Vec3::NEG_Y - Vec3::X).length() < 1e-5);
+        assert!((q * Vec3::Z - Vec3::NEG_Y).length() < 1e-5);
     }
 
     #[test]
@@ -232,4 +278,5 @@ mod tests {
         assert!(worst < 1.0, "a bone points {worst:.2}° away from the clip");
     }
 }
+
 

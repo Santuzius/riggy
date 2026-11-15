@@ -6,6 +6,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
+use super::clips::ClipCover;
 use super::stance::{self, Stance};
 use crate::avatar::{AvatarSet, ExpressionPreset, Expressions, Humanoid, HumanoidBone as B};
 use crate::config::Config;
@@ -48,14 +49,15 @@ impl Default for Liveliness {
     }
 }
 
-fn idle(time: Res<Time>, config: Res<Config>, voice: Res<Voice>, mut liveliness: Local<Liveliness>, avatars: Query<(&Humanoid, Option<&Stance>)>, mut transforms: Query<&mut Transform>) {
+fn idle(time: Res<Time>, config: Res<Config>, voice: Res<Voice>, mut liveliness: Local<Liveliness>, avatars: Query<(&Humanoid, Option<&Stance>, Option<&ClipCover>)>, mut transforms: Query<&mut Transform>) {
     let c = &config.idle;
     let t = time.elapsed_secs();
     let rad = f32::to_radians;
     let wanted = if voice.speaking { c.speaking_calm.clamp(0.0, 1.0) } else { 1.0 };
     liveliness.0 += (wanted - liveliness.0) * (1.0 - (-time.delta_secs() / CALM_TIME).exp());
     let live = liveliness.0;
-    for (h, stance) in &avatars {
+    for (h, stance, cover) in &avatars {
+        let cover = cover.copied().unwrap_or_default();
         // Breathing: the chest lifts and leans back a little on the in-breath.
         let breath = (TAU * c.breath_rate * t).sin();
         let lift = Quat::from_rotation_x(-rad(c.breath_angle) * 0.5 * breath);
@@ -89,14 +91,53 @@ fn idle(time: Res<Time>, config: Res<Config>, voice: Res<Voice>, mut liveliness:
         h.rotate(B::Neck, half, &mut transforms);
         h.rotate(B::Head, half.inverse() * head, &mut transforms);
 
-        // Arms: bring the upper arms to `arm_angle` from vertical, bend the elbows a little; they swing slightly with the breath.
+        // Arms: bring the upper arms to `arm_angle` from vertical, bend the elbows a little; they swing slightly with the breath. A clip that poses the arms takes over.
+        let free = 1.0 - cover.arms;
         for (upper, lower, side) in [(B::LeftUpperArm, B::LeftLowerArm, 1.0), (B::RightUpperArm, B::RightLowerArm, -1.0)] {
             let (Some(shoulder), Some(elbow)) = (h.position(upper), h.position(lower)) else { continue };
             let arm = elbow - shoulder;
             let rest = (arm.x * side).atan2(-arm.y);
             let target = rad(c.arm_angle) + rad(0.3 * c.breath_angle) * breath;
-            h.rotate(upper, Quat::from_rotation_z(side * (target - rest)), &mut transforms);
-            h.rotate(lower, Quat::from_rotation_x(-rad(c.elbow_angle)), &mut transforms);
+            h.rotate(upper, Quat::from_rotation_z(side * (target - rest) * free), &mut transforms);
+            h.rotate(lower, Quat::from_rotation_x(-rad(c.elbow_angle) * free), &mut transforms);
+        }
+
+        // Fingers: curl each joint by `finger_curl` towards the palm, unless a clip poses them.
+        let curl = rad(c.finger_curl) * (1.0 - cover.fingers);
+        if curl != 0.0 {
+            for (bone, axis) in finger_axes(h) {
+                h.rotate(bone, Quat::from_axis_angle(axis, curl), &mut transforms);
+            }
         }
     }
+}
+
+/// Every finger joint (thumbs left out) with the avatar-space axis about which it curls towards the palm, from the rest positions of hand and fingers.
+fn finger_axes(h: &Humanoid) -> Vec<(B, Vec3)> {
+    use B::*;
+    let hands = [
+        (LeftHand, 1.0, [[LeftIndexProximal, LeftIndexIntermediate, LeftIndexDistal], [LeftMiddleProximal, LeftMiddleIntermediate, LeftMiddleDistal], [LeftRingProximal, LeftRingIntermediate, LeftRingDistal], [LeftLittleProximal, LeftLittleIntermediate, LeftLittleDistal]]),
+        (RightHand, -1.0, [[RightIndexProximal, RightIndexIntermediate, RightIndexDistal], [RightMiddleProximal, RightMiddleIntermediate, RightMiddleDistal], [RightRingProximal, RightRingIntermediate, RightRingDistal], [RightLittleProximal, RightLittleIntermediate, RightLittleDistal]]),
+    ];
+    let mut axes = Vec::new();
+    for (hand, side, fingers) in hands {
+        let (Some(wrist), Some(index), Some(middle), Some(little)) = (h.position(hand), h.position(fingers[0][0]), h.position(fingers[1][0]), h.position(fingers[3][0])) else { continue };
+        // The palm's normal: across the knuckles crossed with the hand's direction, mirrored for the right hand.
+        let palm = (side * (little - index).cross(middle - wrist)).normalize_or_zero();
+        for finger in fingers {
+            let joints: Vec<(B, Vec3)> = finger.iter().filter_map(|&b| Some((b, h.position(b)?))).collect();
+            for (i, &(bone, at)) in joints.iter().enumerate() {
+                let along = match (joints.get(i + 1), i.checked_sub(1).map(|j| joints[j].1)) {
+                    (Some(&(_, next)), _) => next - at,
+                    (None, Some(before)) => at - before,
+                    (None, None) => middle - wrist,
+                };
+                let axis = along.cross(palm).normalize_or_zero();
+                if axis != Vec3::ZERO {
+                    axes.push((bone, axis));
+                }
+            }
+        }
+    }
+    axes
 }

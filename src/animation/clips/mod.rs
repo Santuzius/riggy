@@ -1,6 +1,6 @@
 //! Animation clips on humanoid avatars, as the behaviour files say: a turn clip while the avatar turns, talking clips while riggy speaks, now and then an idle clip in silence.
 //!
-//! A clip blends in and out over its set's `fade` and moves the avatar's bones only `intensity` of the way; riggy's procedural idle, stance and lip sync stay on top. Sets whose clips are not installed play nothing. The behaviour files, the installed clips and their bone maps are polled once a second; a change takes effect at once.
+//! A clip blends in and out over its set's `fade` and moves the avatar's bones only `intensity` of the way; riggy's procedural idle, stance and lip sync stay on top, except that the procedural arm and hand pose gives way to a clip that moves arms or fingers ([`ClipCover`]). Sets whose clips are not installed play nothing. The behaviour files, the installed clips and their bone maps are polled once a second; a change takes effect at once.
 
 mod behaviour;
 mod retarget;
@@ -18,7 +18,7 @@ use riggy::clips::{self, Clip, ClipFile};
 use self::behaviour::{Behaviour, Bones, Playing};
 use self::retarget::{Retargeted, retarget};
 use super::stance::Stance;
-use crate::avatar::{AvatarSet, Humanoid};
+use crate::avatar::{AvatarSet, Humanoid, HumanoidBone as B};
 use crate::config::Config;
 use crate::speech::Voice;
 
@@ -105,6 +105,13 @@ struct Layer {
     fade: f32,
 }
 
+/// How strongly the clips pose an avatar's arms and fingers now, from 0 to 1, on the avatar root: riggy's procedural arm and hand pose gives way by as much.
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct ClipCover {
+    pub arms: f32,
+    pub fingers: f32,
+}
+
 /// What an avatar plays, on the avatar root.
 #[derive(Component, Default)]
 struct Player {
@@ -172,13 +179,13 @@ fn play(
     time: Res<Time>,
     library: Res<Library>,
     voice: Res<Voice>,
-    mut avatars: Query<(Entity, &Humanoid, Option<&Stance>, Option<&mut Player>)>,
+    mut avatars: Query<(Entity, &Humanoid, Option<&Stance>, Option<&mut Player>, Option<&mut ClipCover>)>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
-    for (entity, h, stance, player) in &mut avatars {
-        let Some(mut player) = player else {
-            commands.entity(entity).insert(Player::default());
+    for (entity, h, stance, player, cover) in &mut avatars {
+        let (Some(mut player), Some(mut cover)) = (player, cover) else {
+            commands.entity(entity).insert((Player::default(), ClipCover::default()));
             continue;
         };
         if player.generation != library.generation {
@@ -191,6 +198,7 @@ fn play(
             player.layers.iter_mut().for_each(|l| l.on = false);
         }
 
+        *cover = ClipCover::default();
         for layer in &mut player.layers {
             layer.time += dt;
             if layer.time >= layer.clip.duration() - layer.fade {
@@ -199,6 +207,12 @@ fn play(
             let step = dt / layer.fade;
             layer.weight = if layer.on { (layer.weight + step).min(1.0) } else { (layer.weight - step).max(0.0) };
             let amount = smooth(layer.weight) * layer.intensity;
+            if layer.clip.moves(B::LeftUpperArm) || layer.clip.moves(B::RightUpperArm) {
+                cover.arms = (cover.arms + amount).min(1.0);
+            }
+            if layer.clip.moves(B::LeftIndexProximal) || layer.clip.moves(B::RightIndexProximal) {
+                cover.fingers = (cover.fingers + amount).min(1.0);
+            }
             for (bone, rotation) in layer.clip.sample(layer.time) {
                 h.rotate(bone, Quat::IDENTITY.slerp(rotation, amount), &mut transforms);
             }
