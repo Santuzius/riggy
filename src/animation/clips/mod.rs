@@ -5,6 +5,8 @@
 mod behaviour;
 mod clearance;
 mod reach;
+#[cfg(test)]
+mod test_avatar;
 mod retarget;
 
 use std::collections::HashMap;

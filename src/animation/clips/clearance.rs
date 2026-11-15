@@ -7,17 +7,22 @@ use bevy::prelude::*;
 use super::retarget::parent;
 use crate::avatar::{Humanoid, HumanoidBone as B};
 
-/// Swings each upper arm out about the figure's forward axis until its hand is at least `reach` times half the distance between the hip joints from the body's middle; `pose` holds every bone's rotation (avatar space, relative to its parent) and gets the upper arms' change.
+/// Swings each upper arm whose hand hangs below the chest out about the figure's forward axis until the hand is at least `reach` times half the distance between the hip joints from the body's middle; `pose` holds every bone's rotation (avatar space, relative to its parent) and gets the upper arms' change.
 pub fn clear_hips(h: &Humanoid, pose: &mut HashMap<B, Quat>, reach: f32) {
     let (Some(left_leg), Some(right_leg)) = (h.position(B::LeftUpperLeg), h.position(B::RightUpperLeg)) else { return };
     let middle = (left_leg.x + right_leg.x) / 2.0;
     let half = (left_leg.x - right_leg.x).abs() / 2.0 * reach;
+    let Some(waist) = h.position(B::Chest).or(h.position(B::Spine)).map(|p| p.y) else { return };
     for (upper, lower, hand, side) in [(B::LeftUpperArm, B::LeftLowerArm, B::LeftHand, 1.0), (B::RightUpperArm, B::RightLowerArm, B::RightHand, -1.0)] {
         let (Some(shoulder), Some(elbow), Some(wrist)) = (h.position(upper), h.position(lower), h.position(hand)) else { continue };
         let above = world(pose, parent(upper));
         let arm = above * pose.get(&upper).copied().unwrap_or_default();
         let forearm = arm * pose.get(&lower).copied().unwrap_or_default();
         let reach_out = arm * (elbow - shoulder) + forearm * (wrist - elbow);
+        // Only a hand down by the hips, below the chest joint; one held up in front of the body (arms crossed) is left alone.
+        if shoulder.y + reach_out.y > waist {
+            continue;
+        }
         // Out to the side and down, mirrored for the right arm: the hand should be `half` out from the middle.
         let (x, y) = (side * reach_out.x, reach_out.y);
         let wanted = half - side * (shoulder.x - middle);
@@ -61,6 +66,7 @@ mod tests {
         for (b, p) in [(B::LeftUpperLeg, Vec3::new(0.1, 0.9, 0.0)), (B::RightUpperLeg, Vec3::new(-0.1, 0.9, 0.0)), (B::LeftUpperArm, Vec3::new(0.15, 1.4, 0.0)), (B::LeftLowerArm, Vec3::new(0.15, 1.1, 0.0)), (B::LeftHand, Vec3::new(0.15, 0.85, 0.0))] {
             h.bones.insert(b, PoseBone::new(Entity::PLACEHOLDER, Transform::from_translation(p), Affine3A::IDENTITY));
         }
+        h.bones.insert(B::Chest, PoseBone::new(Entity::PLACEHOLDER, Transform::from_translation(Vec3::new(0.0, 1.15, 0.0)), Affine3A::IDENTITY));
         // The arm hangs straight down, its hand 0.15 out; the hips reach 0.2.
         let mut pose = HashMap::new();
         clear_hips(&h, &mut pose, 2.0);
@@ -71,5 +77,9 @@ mod tests {
         let mut pose = HashMap::new();
         clear_hips(&h, &mut pose, 1.0);
         assert!(pose.is_empty());
+        // A hand raised across the chest is left alone.
+        let mut pose = HashMap::from([(B::LeftUpperArm, Quat::from_rotation_x(-1.2))]);
+        clear_hips(&h, &mut pose, 2.0);
+        assert_eq!(pose[&B::LeftUpperArm], Quat::from_rotation_x(-1.2));
     }
 }

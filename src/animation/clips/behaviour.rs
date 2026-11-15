@@ -20,7 +20,7 @@ pub struct Behaviour {
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct Arms {
-    /// How far out from the body's middle the hips reach, in halves of the distance between the hip joints; a hand closer in swings out to it.
+    /// How far out from the body's middle the hips reach, in halves of the distance between the hip joints; a hand below the chest that comes closer in swings out to it.
     pub hip_reach: f32,
 }
 

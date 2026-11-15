@@ -112,3 +112,60 @@ mod installed_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod dump {
+    use super::*;
+    use bevy::math::Vec3;
+    use std::collections::HashMap;
+
+    /// Writes the joint positions of a clip per frame as CSV (frame,bone,x,y,z) for plotting: `CLIP=name OUT=file cargo test -- --ignored dump_clip`.
+    #[test]
+    #[ignore = "writes a file"]
+    fn dump_clip() {
+        let (Ok(name), Ok(out)) = (std::env::var("CLIP"), std::env::var("OUT")) else { return };
+        let clips = installed();
+        let file = find(&clips, &name).unwrap();
+        let clip = Clip::load(&file.path, &file.skeletons_dir()).unwrap();
+        let parent = |b: &str| -> Option<&'static str> {
+            Some(match b {
+                "spine" | "leftUpperLeg" | "rightUpperLeg" => "hips",
+                "chest" => "spine",
+                "upperChest" => "chest",
+                "neck" | "leftShoulder" | "rightShoulder" => "upperChest",
+                "head" => "neck",
+                "leftUpperArm" => "leftShoulder",
+                "rightUpperArm" => "rightShoulder",
+                "leftLowerArm" => "leftUpperArm",
+                "rightLowerArm" => "rightUpperArm",
+                "leftHand" => "leftLowerArm",
+                "rightHand" => "rightLowerArm",
+                "leftLowerLeg" => "leftUpperLeg",
+                "rightLowerLeg" => "rightUpperLeg",
+                "leftFoot" => "leftLowerLeg",
+                "rightFoot" => "rightLowerLeg",
+                "leftMiddleProximal" => "leftHand",
+                "rightMiddleProximal" => "rightHand",
+                _ => return None,
+            })
+        };
+        let names = ["hips", "spine", "chest", "upperChest", "neck", "head", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand", "leftMiddleProximal", "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand", "rightMiddleProximal", "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
+        let mut csv = String::from("frame,bone,parent,x,y,z\n");
+        for f in 0..clip.frames {
+            let mut pos: HashMap<&str, Vec3> = HashMap::new();
+            for n in names {
+                let Some(b) = clip.bones.get(n) else { continue };
+                let p = match parent(n).filter(|p| clip.bones.contains_key(*p)) {
+                    None => b.rest_position,
+                    Some(p) => {
+                        let pb = &clip.bones[p];
+                        pos[p] + pb.rotations[f] * pb.rest_rotation.inverse() * (b.rest_position - pb.rest_position)
+                    }
+                };
+                pos.insert(n, p);
+                csv += &format!("{f},{n},{},{},{},{}\n", parent(n).unwrap_or(""), p.x, p.y, p.z);
+            }
+        }
+        std::fs::write(out, csv).unwrap();
+    }
+}

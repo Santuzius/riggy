@@ -1,6 +1,6 @@
 //! Retargeting: turns a clip's bone rotations into rotations of an avatar's bones, whatever pose either skeleton rests in.
 //!
-//! Let W(t) be a clip bone's rotation at time t and W₀ its rest rotation. The clip turns the bone by M(t) = W(t)·W₀⁻¹. The avatar's bone rests in another pose; the shortest rotation C that turns the clip bone's rest direction (towards its child) onto the avatar bone's rest direction aligns the two. The avatar bone then turns by D(t) = M(t)·C⁻¹, so it points where the clip bone points; in the clip's rest pose D = C⁻¹ puts the avatar into that pose. Each bone is turned on top of its parent's turn: R(t) = D_parent(t)⁻¹·D(t), which is what [`crate::avatar::Humanoid::rotate`] applies.
+//! Let W(t) be a clip bone's rotation at time t and W₀ its rest rotation. The clip turns the bone by M(t) = W(t)·W₀⁻¹. The avatar's bone rests in another pose; the shortest rotation C that turns the clip bone's rest direction (towards its child) onto the avatar bone's rest direction aligns the two. The avatar bone then turns by D(t) = M(t)·C⁻¹, so it points where the clip bone points; in the clip's rest pose D = C⁻¹ puts the avatar into that pose. Each bone is turned on top of its parent's turn: R(t) = D_parent(t)⁻¹·D(t), which is what [`crate::avatar::Humanoid::rotate`] applies. A parent the avatar does not play (the hips under `bones = "upper"`) stands for only its heading, so the bones above keep the clip's directions instead of their angle to the clip's pelvis.
 
 use std::collections::HashMap;
 
@@ -98,6 +98,12 @@ fn chain_child(bone: B) -> Option<B> {
     }
 }
 
+/// The turn about the vertical axis in `q`: where it turns the forward direction (+Z), seen from above.
+fn heading(q: Quat) -> Quat {
+    let forward = q * Vec3::Z;
+    if forward.x.hypot(forward.z) < 1e-6 { Quat::IDENTITY } else { Quat::from_rotation_y(forward.x.atan2(forward.z)) }
+}
+
 /// The knuckles (index, little) that set the roll of a hand or forearm.
 fn palm_side(bone: B) -> Option<(B, B)> {
     match bone {
@@ -167,6 +173,8 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
         let bone = bones[&b];
         bone.rotations[f] * bone.rest_rotation.inverse() * align[&b].inverse()
     };
+    // What the avatar's bone does: the clip's turn for a bone it plays; for one it leaves out (the hips under "upper"), only the clip bone's heading, since riggy's stance turns the avatar. The bones above then point as in the clip, less that heading.
+    let held = |b: B, f: usize| if include(b) { turn(b, f) } else { heading(bones[&b].rotations[f] * bones[&b].rest_rotation.inverse()) };
     let mut out: Vec<(B, Vec<Quat>)> = B::ALL
         .iter()
         .copied()
@@ -177,7 +185,7 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
                 .map(|f| {
                     let d = turn(b, f);
                     let r = match above {
-                        Some(p) => turn(p, f).inverse() * d,
+                        Some(p) => held(p, f).inverse() * d,
                         None => d,
                     };
                     r.normalize()
@@ -186,7 +194,9 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
             (b, rotations)
         })
         .collect();
-    super::reach::reach_hands(&mut out, clip, h, align.get(&B::Hips).copied().unwrap_or(Quat::IDENTITY));
+    // The turn from the clip's space to the avatar's for the hand targets: none where the hips are played, else the hips' heading taken out.
+    let frame: Vec<Quat> = (0..clip.frames).map(|f| if !shared(B::Hips) || include(B::Hips) { Quat::IDENTITY } else { held(B::Hips, f).inverse() }).collect();
+    super::reach::reach_hands(&mut out, clip, h, &frame);
     Retargeted { fps: clip.fps, frames: clip.frames, bones: out }
 }
 
