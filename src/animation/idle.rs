@@ -72,7 +72,7 @@ fn idle(time: Res<Time>, config: Res<Config>, voice: Res<Voice>, mut liveliness:
         let sway = live * drift(t, c.sway_rate, 0.0) * torso;
         let shift = Vec3::X * c.sway_shift * h.height * sway;
         let roll = rad(c.sway_angle) * sway;
-        match stance {
+        match stance.filter(|_| cover.legs <= 0.0) {
             Some(stance) => stance::stand(h, stance, shift, Quat::from_rotation_z(roll), cover.hips, &mut transforms),
             None => {
                 h.translate(B::Hips, shift, &mut transforms);

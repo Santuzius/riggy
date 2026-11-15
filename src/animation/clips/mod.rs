@@ -196,6 +196,8 @@ struct Layer {
     on: bool,
     intensity: f32,
     fade: f32,
+    /// A turn clip's turn of the hips about the vertical (radians) handed to the stance when it began to fade out, and the clip's amount then.
+    taken: Option<(f32, f32)>,
 }
 
 /// How strongly the clips pose each part of an avatar now, from 0 to 1, on the avatar root: riggy's procedural idle motion of that part gives way by as much, so it does not add to the clip's. The stance, which keeps the feet on the floor, stays.
@@ -209,7 +211,12 @@ pub struct ClipCover {
     pub arms: f32,
     /// The clips' turn of the hips (avatar space), from which the stance bends the legs to the feet.
     pub hips: Quat,
+    /// Hips and legs: 1 where the clips pose the legs (on avatars playing the base idle clip), so the stance does not anchor the feet.
+    pub legs: f32,
 }
+
+/// The hips and legs, which the stance poses unless the base idle clip does.
+const LEGS: [B; 7] = [B::Hips, B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot, B::RightUpperLeg, B::RightLowerLeg, B::RightFoot];
 
 /// What an avatar plays, on the avatar root.
 #[derive(Component, Default)]
@@ -225,6 +232,8 @@ struct Player {
     /// Seconds until the next idle clip.
     idle_wait: Option<f32>,
     last: Option<String>,
+    /// Whether the clips pose the legs too: on avatars where the base idle clip plays. Turn clips then step and turn the body themselves.
+    legs: bool,
 }
 
 impl Player {
@@ -233,11 +242,12 @@ impl Player {
         self.built
             .entry((name.to_owned(), bones))
             .or_insert_with(|| {
+                let legs = self.legs;
                 let file = clips::find(&library.clips, name)?;
                 match Clip::load(&file.path, &file.skeletons_dir()) {
                     Ok(clip) => {
                         let calibration = calibration(library, file, &clip);
-                        Some(Arc::new(retarget(&clip, calibration.as_ref(), h, |b| bones.includes(b) && !is_leg(b) && !is_face(b))))
+                        Some(Arc::new(retarget(&clip, calibration.as_ref(), h, |b| bones.includes(b) && (legs || !is_leg(b)) && !is_face(b))))
                     }
                     Err(err) => {
                         eprintln!("riggy: animation {}: {err}", file.key());
@@ -264,7 +274,7 @@ impl Player {
             layer.on = false;
             layer.fade = layer.fade.min(fade);
         }
-        self.layers.push(Layer { kind, clip, time, weight: 0.0, on: true, intensity: playing.intensity.clamp(0.0, 1.0), fade });
+        self.layers.push(Layer { kind, clip, time, weight: 0.0, on: true, intensity: playing.intensity.clamp(0.0, 1.0), fade, taken: None });
         self.last = Some(name);
         true
     }
@@ -287,7 +297,7 @@ fn play(
     library: Res<Library>,
     mut requests: ResMut<Requests>,
     voice: Res<Voice>,
-    mut avatars: Query<(Entity, &Humanoid, Option<&Stance>, Option<&mut Player>, Option<&mut ClipCover>)>,
+    mut avatars: Query<(Entity, &Humanoid, Option<&mut Stance>, Option<&mut Player>, Option<&mut ClipCover>)>,
     mut transforms: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs();
@@ -301,13 +311,14 @@ fn play(
         return;
     }
     let asked = std::mem::take(&mut requests.play);
-    for (entity, h, stance, player, cover) in &mut avatars {
+    for (entity, h, mut stance, player, cover) in &mut avatars {
         let (Some(mut player), Some(mut cover)) = (player, cover) else {
             commands.entity(entity).insert((Player::default(), ClipCover::default()));
             continue;
         };
-        if player.generation != library.generation {
-            *player = Player { generation: library.generation, ..Default::default() };
+        let legs = base_name(&library, requests.unapproved).is_some();
+        if player.generation != library.generation || player.legs != legs {
+            *player = Player { generation: library.generation, legs, ..Default::default() };
         }
         for name in &asked {
             if !player.start(&library, Kind::Asked, std::slice::from_ref(name), &ASKED, h, false) {
@@ -320,7 +331,7 @@ fn play(
         let asked_playing = player.current().is_some_and(|l| l.kind == Kind::Asked);
         if !asked_playing {
             if b.enabled && requests.clips_on {
-                choose(&mut player, &library, h, stance, voice.speaking, dt);
+                choose(&mut player, &library, h, stance.as_deref(), voice.speaking, dt);
             } else {
                 player.layers.iter_mut().for_each(|l| l.on = false);
             }
@@ -332,19 +343,39 @@ fn play(
         let base_wanted = b.enabled && requests.clips_on && !asked_playing;
         update_base(&mut player, &library, h, base_wanted, dt);
         let over: f32 = player.layers.iter().map(|l| smooth(l.weight) * l.intensity).sum();
+        let over_legs: f32 = player.layers.iter().filter(|l| l.clip.moves_any(&LEGS[1..])).map(|l| smooth(l.weight) * l.intensity).sum();
+        cover.legs = if player.legs && player.base.is_some() { 1.0 } else { 0.0 };
         if let Some(base) = &player.base {
             let amount = smooth(base.weight) * (1.0 - over).clamp(0.0, 1.0);
+            let legs = smooth(base.weight) * (1.0 - over_legs).clamp(0.0, 1.0);
             cover.torso = cover.torso.max(if base.clip.moves_any(&[B::Hips, B::Spine, B::Chest, B::UpperChest]) { amount } else { 0.0 });
             cover.head = cover.head.max(if base.clip.moves_any(&[B::Neck, B::Head]) { amount } else { 0.0 });
             cover.arms = cover.arms.max(if base.clip.moves_any(&[B::LeftUpperArm, B::RightUpperArm]) { amount } else { 0.0 });
             for (bone, rotation) in base.sample() {
-                pose.insert(bone, Quat::IDENTITY.slerp(rotation, amount));
+                pose.insert(bone, Quat::IDENTITY.slerp(rotation, if LEGS.contains(&bone) { legs } else { amount }));
             }
         }
+        let legs_mode = player.legs;
         for layer in &mut player.layers {
             layer.time += dt;
             if layer.time >= layer.clip.duration() - layer.fade {
                 layer.on = false;
+            }
+            // A stepping turn hands its turn of the hips to the stance as it begins to fade out, so the avatar stays turned.
+            if legs_mode && layer.kind == Kind::Turn && !layer.on && layer.taken.is_none() {
+                let a0 = (smooth(layer.weight) * layer.intensity).max(1e-3);
+                let hips = layer.clip.sample(layer.time).find(|(b, _)| *b == B::Hips).map(|(_, q)| Quat::IDENTITY.slerp(q, a0));
+                let yaw = hips.map_or(0.0, |q| {
+                    let f = q * Vec3::Z;
+                    f.x.atan2(f.z)
+                });
+                layer.taken = Some((yaw, a0));
+                if let Some(stance) = stance.as_deref_mut() {
+                    stance.turn_by(yaw);
+                    if let Ok(mut t) = transforms.get_mut(entity) {
+                        stance.place(&mut t);
+                    }
+                }
             }
             let step = dt / layer.fade;
             layer.weight = if layer.on { (layer.weight + step).min(1.0) } else { (layer.weight - step).max(0.0) };
@@ -354,9 +385,16 @@ fn play(
             cover.head = (cover.head + covers(&[B::Neck, B::Head])).min(1.0);
             cover.arms = (cover.arms + covers(&[B::LeftUpperArm, B::RightUpperArm, B::LeftLowerArm, B::RightLowerArm])).min(1.0);
             for (bone, rotation) in layer.clip.sample(layer.time) {
+                let turned = match layer.taken {
+                    Some((yaw, a0)) if bone == B::Hips => Quat::IDENTITY.slerp(Quat::from_rotation_y(-yaw) * Quat::IDENTITY.slerp(rotation, a0), (amount / a0).min(1.0)),
+                    _ => Quat::IDENTITY.slerp(rotation, amount),
+                };
                 let q = pose.entry(bone).or_default();
-                *q = Quat::IDENTITY.slerp(rotation, amount) * *q;
+                *q = turned * *q;
             }
+        }
+        if let Some(stance) = stance.as_deref_mut() {
+            stance.held = legs_mode && player.layers.iter().any(|l| l.kind == Kind::Turn && l.taken.is_none());
         }
         cover.hips = pose.get(&B::Hips).copied().unwrap_or_default();
         for (bone, rotation) in pose {
@@ -389,10 +427,15 @@ impl Base {
     }
 }
 
+/// The base idle clip (`[idle] base`) where it is installed and allowed on the avatar.
+fn base_name(library: &Library, unapproved: bool) -> Option<String> {
+    library.behaviour.idle.base.as_ref().and_then(|n| clips::find(&library.clips, n)).filter(|c| unapproved || library.approved.contains(&c.key())).map(ClipFile::key)
+}
+
 /// Blends the base idle clip (`[idle] base`) in while `wanted` and it is installed and allowed on the avatar, out otherwise, and moves it on.
 fn update_base(player: &mut Player, library: &Library, h: &Humanoid, wanted: bool, dt: f32) {
     let b = &library.behaviour;
-    let name = b.idle.base.as_ref().filter(|_| wanted).and_then(|n| clips::find(&library.clips, n)).filter(|c| player.unapproved || library.approved.contains(&c.key())).map(ClipFile::key);
+    let name = base_name(library, player.unapproved).filter(|_| wanted);
     if let Some(name) = &name
         && player.base.as_ref().is_none_or(|base| base.name != *name && base.weight <= 0.0)
         && let Some(clip) = player.clip(library, name, Bones::All, h)
@@ -435,7 +478,9 @@ fn choose(player: &mut Player, library: &Library, h: &Humanoid, stance: Option<&
         } else {
             &b.turn.right
         };
-        if player.start(library, Kind::Turn, names, &b.turn.playing, h, false) {
+        // Where the clips pose the legs, a turn clip steps and turns the body itself.
+        let playing = if player.legs { Playing { bones: Bones::All, intensity: 1.0, ..b.turn.playing.clone() } } else { b.turn.playing.clone() };
+        if player.start(library, Kind::Turn, names, &playing, h, false) {
             return;
         }
     }
