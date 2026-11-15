@@ -102,6 +102,8 @@ rightLittleDistal = "pinky3.r"
 # Rest pose corrections: the lips are slightly apart in the model; close the jaw a little.
 [rest]
 "c_jawbone.x" = { rotate = [-1.5, 0, 0] }
+# Her bind pose leans the upper body forward over hips pushed back; straighten it from the lowest spine bone.
+"spine_01.x" = { rotate = [-10, 0, 0] }
 
 # The model has no mouth interior: a dark cavity in two halves (upper on the head, lower on the jaw) and two rows of teeth fill the opening.
 [[props]]
