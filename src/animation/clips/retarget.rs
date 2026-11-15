@@ -158,7 +158,8 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
             }
             None => None,
         };
-        let inherited = || nearest(parent(b), parent).and_then(|p| align.get(&p).copied()).unwrap_or(Quat::IDENTITY);
+        // The head has no bone to point along; both skeletons rest with the face upright and ahead, so it needs no alignment, whatever its neck's.
+        let inherited = || if b == B::Head { Quat::IDENTITY } else { nearest(parent(b), parent).and_then(|p| align.get(&p).copied()).unwrap_or(Quat::IDENTITY) };
         align.insert(b, c.unwrap_or_else(inherited));
     }
 
@@ -166,7 +167,7 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
         let bone = bones[&b];
         bone.rotations[f] * bone.rest_rotation.inverse() * align[&b].inverse()
     };
-    let out = B::ALL
+    let mut out: Vec<(B, Vec<Quat>)> = B::ALL
         .iter()
         .copied()
         .filter(|&b| shared(b) && include(b))
@@ -185,6 +186,7 @@ pub fn retarget(clip: &Clip, h: &Humanoid, include: impl Fn(B) -> bool) -> Retar
             (b, rotations)
         })
         .collect();
+    super::reach::reach_hands(&mut out, clip, h, align.get(&B::Hips).copied().unwrap_or(Quat::IDENTITY));
     Retargeted { fps: clip.fps, frames: clip.frames, bones: out }
 }
 
@@ -241,7 +243,7 @@ mod tests {
         assert!(r.bones[1].1.iter().all(|q| q.angle_between(Quat::IDENTITY) < 1e-4));
     }
 
-    /// Retargets a Mixamo-named mocap clip onto the rest pose of a Motifect skeleton and checks, through the parent chain, that every bone with a child points where the clip's bone points: `cargo test -- --ignored a_real_clip`.
+    /// Retargets a Mixamo-named mocap clip onto the rest pose of a Motifect skeleton and checks, through the parent chain, that every bone with a child outside the arms points where the clip's bone points: `cargo test -- --ignored a_real_clip`.
     #[test]
     #[ignore = "reads the user's installed clips"]
     fn a_real_clip_points_the_bones_where_it_points_them() {
@@ -258,6 +260,10 @@ mod tests {
         let mut worst = 0.0f32;
         for f in (0..clip.frames).step_by(37) {
             for (&b, _) in &rotations {
+                // The arms reach for hand targets instead of copying directions (see `reach`).
+                if matches!(b, B::LeftUpperArm | B::LeftLowerArm | B::LeftHand | B::RightUpperArm | B::RightLowerArm | B::RightHand) {
+                    continue;
+                }
                 let Some(tip) = chain_child(b).filter(|t| rotations.contains_key(t)) else { continue };
                 // The avatar bone's turn: its own and its ancestors', the outermost applied last.
                 let mut world = Quat::IDENTITY;
@@ -278,5 +284,6 @@ mod tests {
         assert!(worst < 1.0, "a bone points {worst:.2}° away from the clip");
     }
 }
+
 
 

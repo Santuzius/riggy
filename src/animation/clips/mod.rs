@@ -4,6 +4,7 @@
 
 mod behaviour;
 mod clearance;
+mod reach;
 mod retarget;
 
 use std::collections::HashMap;

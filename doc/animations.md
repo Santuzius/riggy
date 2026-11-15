@@ -35,7 +35,7 @@ leftLowerLeg = "LeftLeg"
 
 Riggy reads a clip through the first map in the folder whose nodes all exist in the clip. When installing, it adds its own map for the skeletons it knows (Motifect, and Mixamo-style names). For any other skeleton the install prints a hint, and a map written by hand into `skeletons/` takes effect at once. Bones a map leaves out stay still.
 
-Clip and avatar may rest in different poses (an A-pose clip on a T-pose avatar): riggy aligns each clip bone's rest direction with the avatar bone's, so every bone points where the clip's bone points.
+Clip and avatar may rest in different poses (an A-pose clip on a T-pose avatar): riggy aligns each clip bone's rest direction with the avatar bone's, so every bone points where the clip's bone points; hands and forearms also match the way the palm faces. The arms instead reach for the clip's hand positions, taken relative to the hips and scaled by the ratio of body heights, so hands on the hips stay on the hips even where the avatar's arms or shoulders differ from the actor's.
 
 ## Behaviour files
 
