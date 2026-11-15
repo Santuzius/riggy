@@ -36,3 +36,8 @@ bones = "upper"
 # Degrees left to turn from which a clip starts; from `around_angle` on, the clip for turning around.
 min_angle = 40.0
 around_angle = 135.0
+
+# How clips may hold the arms.
+[arms]
+# How far out from the body's middle the hips reach, in halves of the distance between the hip joints; a hand closer in swings out to it, so it does not sink into the hips. Wider hips want more.
+hip_reach = 2.0

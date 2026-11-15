@@ -1,0 +1,5 @@
+# The cyborg girl's changes to behaviour.toml.
+
+# Her hips are wide: hands held as close as a clip's actor holds them would sink into them.
+[arms]
+hip_reach = 3.0

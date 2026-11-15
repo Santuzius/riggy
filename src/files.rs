@@ -13,6 +13,9 @@ const DEFAULT_CONFIG: &str = include_str!("../riggy.toml");
 /// The behaviour file riggy starts with.
 pub const DEFAULT_BEHAVIOUR: &str = include_str!("../assets/behaviour/behaviour.toml");
 
+/// Behaviour files riggy brings for single avatars, by avatar name.
+const DEFAULT_AVATAR_BEHAVIOURS: [(&str, &str); 1] = [("cyborg_girl", include_str!("../assets/behaviour/cyborg_girl.toml"))];
+
 const DEFAULT_MAPPINGS: [(&str, &str); 3] = [
     ("cyborg_girl", include_str!("../assets/avatars/cyborg_girl.toml")),
     ("cyber_ver101", include_str!("../assets/avatars/cyber_ver101.toml")),
@@ -166,15 +169,19 @@ fn default_mapping(name: &str) -> Option<String> {
 pub fn ensure_user_files(name: &str) -> io::Result<()> {
     write_new(&user_config(), USER_CONFIG_TEMPLATE)?;
     write_new(&behaviour(), DEFAULT_BEHAVIOUR)?;
+    for (avatar, text) in DEFAULT_AVATAR_BEHAVIOURS {
+        write_new(&avatar_behaviour(avatar), text)?;
+    }
     if let Some(text) = default_mapping(name) {
         write_new(&mapping(name), &text)?;
     }
     Ok(())
 }
 
-/// Puts the user's config, the behaviour file, every mapping file riggy has a default for, and the tray's choices back to the defaults. The replaced files are kept as `*.old` next to them.
+/// Puts the user's config, the behaviour files, every mapping file riggy has a default for, and the tray's choices back to the defaults. The replaced files are kept as `*.old` next to them.
 pub fn reset_to_defaults() -> io::Result<()> {
     let mut files = vec![(user_config(), USER_CONFIG_TEMPLATE.to_string()), (config_dir().join("settings.toml"), String::new()), (behaviour(), DEFAULT_BEHAVIOUR.to_string())];
+    files.extend(DEFAULT_AVATAR_BEHAVIOURS.iter().map(|(avatar, text)| (avatar_behaviour(avatar), text.to_string())));
     let avatars = data_dir().join("avatars");
     for entry in std::fs::read_dir(&avatars).into_iter().flatten().flatten() {
         let path = entry.path();

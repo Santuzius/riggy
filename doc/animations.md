@@ -62,4 +62,6 @@ Every set also has:
 - `fade`: seconds a clip takes to blend in and out; a clip that replaces another also fades the other out at least this fast.
 - `bones`: `"upper"` (spine, head, arms, hands) or `"all"`. The legs and hips are best left to riggy's stance, which keeps the feet on the floor.
 
+`[arms]` sets how clips may hold the arms. A clip's actor may hold the hands closer to the body than an avatar with wider hips can; `hip_reach` is how far out from the body's middle the hips reach, in halves of the distance between the hip joints (default 2), and a hand closer in swings out to it. Riggy brings `cyborg_girl.toml` with a larger value for her wide hips.
+
 A clip is named by its file name without `.glb`, or as `pack/clip` where two packs have one of that name. Clips that are not installed are left out, and a set without any plays nothing.

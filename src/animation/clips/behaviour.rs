@@ -13,6 +13,21 @@ pub struct Behaviour {
     pub talk: Set,
     pub idle: IdleSet,
     pub turn: TurnSet,
+    pub arms: Arms,
+}
+
+/// How clips may hold the arms.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct Arms {
+    /// How far out from the body's middle the hips reach, in halves of the distance between the hip joints; a hand closer in swings out to it.
+    pub hip_reach: f32,
+}
+
+impl Default for Arms {
+    fn default() -> Self {
+        Self { hip_reach: 2.0 }
+    }
 }
 
 /// How a set's clips are played.
@@ -76,7 +91,7 @@ impl Bones {
 
 impl Default for Behaviour {
     fn default() -> Self {
-        Self { enabled: true, talk: Set::default(), idle: IdleSet::default(), turn: TurnSet::default() }
+        Self { enabled: true, talk: Set::default(), idle: IdleSet::default(), turn: TurnSet::default(), arms: Arms::default() }
     }
 }
 

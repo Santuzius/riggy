@@ -3,6 +3,7 @@
 //! A clip blends in and out over its set's `fade` and moves the avatar's bones only `intensity` of the way; riggy's procedural idle, stance and lip sync stay on top, except that the procedural arm and hand pose gives way to a clip that moves arms or fingers ([`ClipCover`]). Sets whose clips are not installed play nothing. The behaviour files, the installed clips and their bone maps are polled once a second; a change takes effect at once.
 
 mod behaviour;
+mod clearance;
 mod retarget;
 
 use std::collections::HashMap;
@@ -199,6 +200,7 @@ fn play(
         }
 
         *cover = ClipCover::default();
+        let mut pose: HashMap<B, Quat> = HashMap::new();
         for layer in &mut player.layers {
             layer.time += dt;
             if layer.time >= layer.clip.duration() - layer.fade {
@@ -214,8 +216,15 @@ fn play(
                 cover.fingers = (cover.fingers + amount).min(1.0);
             }
             for (bone, rotation) in layer.clip.sample(layer.time) {
-                h.rotate(bone, Quat::IDENTITY.slerp(rotation, amount), &mut transforms);
+                let q = pose.entry(bone).or_default();
+                *q = Quat::IDENTITY.slerp(rotation, amount) * *q;
             }
+        }
+        if cover.arms > 0.0 {
+            clearance::clear_hips(h, &mut pose, b.arms.hip_reach);
+        }
+        for (bone, rotation) in pose {
+            h.rotate(bone, rotation, &mut transforms);
         }
         player.layers.retain(|l| l.on || l.weight > 0.0);
     }
