@@ -156,6 +156,11 @@ impl Part {
     }
 
     /// Number of surface vertices.
+    /// The part's vertices, in the bone's frame.
+    pub fn vertices(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.surface.iter().map(|&(v, _)| v)
+    }
+
     pub fn surface_len(&self) -> usize {
         self.surface.len()
     }
@@ -495,7 +500,7 @@ pub struct Penetration {
 }
 
 /// `transform` without its scale: a bone's frame in metres, whatever units the model's nodes use.
-fn rigid(transform: Affine3A) -> Affine3A {
+pub fn rigid(transform: Affine3A) -> Affine3A {
     let (_, rotation, translation) = transform.to_scale_rotation_translation();
     Affine3A::from_rotation_translation(rotation, translation)
 }
