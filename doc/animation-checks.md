@@ -17,6 +17,11 @@ Which clip has been checked on which avatar. How a pair is checked: [animation-a
 
 - `RIGGY_CLIP=<clip> RIGGY_VRM=<model.vrm> nix develop -c cargo test --bin riggy -- --ignored write_sticks --nocapture` prints each bone's largest direction and twist error and writes `temp/sticks/<clip>.{clip,avatar}.csv`.
 - `tools/clip_sticks.py temp/sticks/<clip> out.png` draws the clip (grey) and the avatar (colour) over each other (needs matplotlib).
-- `[TURN=90] tools/clip_shots.sh OUTDIR <clip> [model] [seconds ...]` takes screenshots of the app playing the clip on a virtual screen and logs the posed bones (`RIGGY_POSE_LOG`).
+- `[TURN=90] [HOLD=1] tools/clip_shots.sh OUTDIR <clip> [model] [seconds ...]` takes screenshots of the app playing the clip on a virtual screen and logs the posed bones (`RIGGY_POSE_LOG`). With `HOLD=1` each shot shows the clip frozen at that second, so it shows exactly a frame the collision report names.
+- Collision report (`src/animation/clips/collisions.rs`, body shapes in `src/clips/body.rs`): each humanoid bone's part of the avatar mesh becomes a shape, and every frame lists where a part goes into another one that is not its neighbour, beyond how deep it lies in the rest pose. Spring-bone parts (hair, coat skirts, bust) are left out; hands and feet are checked only with their points. `idle_neutral` of the Motifect locomotion pack is the reference: depths up to its own on the same pair of parts count as acceptable. With `RIGGY_CLIP=<clip> RIGGY_VRM=<model>`:
+  - `cargo test --release --bin riggy -- --ignored collision_report --nocapture` lists the clip's colliding pairs, deepest first, with the second of the deepest frame and the time ranges;
+  - `... collision_survey` gives every installed clip's worst collisions beyond the reference;
+  - `... clearing_arm_hang` finds, per arm, the smallest swing at the shoulder (`actor.arm_hang` in the pack's calibration) that clears the clip's arm collisions;
+  - `... print_parts` prints each part's shape size.
 - `tools/clip_balance.py CSV ...` prints body centre over the feet, trunk lean and heel height of stick or pose-log CSVs.
 - `nix develop -c cargo test -- --ignored` runs the regression tests of all checked pairs.

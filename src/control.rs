@@ -54,6 +54,8 @@ pub enum Command {
     ClipLegs(bool),
     /// Plays an installed clip once, by `pack/clip`, whether clips are on or not.
     Play(String),
+    /// Shows an installed clip, by `pack/clip`, frozen at `at` seconds, until another clip is played or held: for comparing one frame in the app with a check's report.
+    Hold { clip: String, at: f32 },
     /// Close the avatar.
     Quit,
 }
@@ -94,6 +96,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&Command::Zoom(0.5)).unwrap(), r#"{"zoom":0.5}"#);
         assert_eq!(serde_json::to_string(&Command::Turn(-20.0)).unwrap(), r#"{"turn":-20.0}"#);
         assert_eq!(serde_json::to_string(&Command::Play("pack/wave".into())).unwrap(), r#"{"play":"pack/wave"}"#);
+        assert_eq!(serde_json::to_string(&Command::Hold { clip: "pack/wave".into(), at: 1.5 }).unwrap(), r#"{"hold":{"clip":"pack/wave","at":1.5}}"#);
         assert_eq!(serde_json::to_string(&Command::Quit).unwrap(), r#""quit""#);
     }
 
