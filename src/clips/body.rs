@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use bevy::math::{Affine3A, Mat4, Vec3};
+use bevy::math::{Affine3A, IVec3, Mat4, Vec3};
 use serde_json::Value;
 
 use super::rig::Rig;
@@ -60,6 +60,14 @@ fn axis_targets(part: &str) -> &'static [&'static str] {
 /// Parts that move together through the trunk and may press into each other by bending: their pairs are not checked.
 const TRUNK: [&str; 8] = ["hips", "spine", "chest", "upperChest", "neck", "head", "leftShoulder", "rightShoulder"];
 
+/// Grid cell size and the farthest distance to a part's vertex that counts, in metres.
+const CELL: f32 = 0.02;
+const SEARCH: f32 = 0.06;
+
+fn cell(p: Vec3) -> IVec3 {
+    (p / CELL).floor().as_ivec3()
+}
+
 /// Parts whose shape is too coarse to collide with: only their points are checked.
 const HOLLOW: [&str; 4] = ["leftHand", "rightHand", "leftFoot", "rightFoot"];
 
@@ -83,11 +91,59 @@ pub struct Part {
     radii: Vec<[f32; SECTORS]>,
     /// Test points on the part's surface, in the bone's frame.
     pub points: Vec<Vec3>,
+    /// The part's vertices with their outward normals, in the bone's frame, and a grid of them for finding the nearest.
+    surface: Vec<(Vec3, Vec3)>,
+    grid: HashMap<IVec3, Vec<u32>>,
 }
 
 impl Part {
-    /// How deep the bone-frame point `p` lies inside the part, in metres; negative or `None` outside.
+    /// How deep the bone-frame point `p` lies inside the part, in metres; `None` outside. Inside the star shape, the point is measured against the nearest vertex of the part: behind it along its normal by the depth. A point farther than [`SEARCH`] from every vertex lies deep inside and keeps the star's depth.
     pub fn depth(&self, p: Vec3) -> Option<f32> {
+        let star = self.star_depth(p)?;
+        if self.surface.is_empty() {
+            return Some(star);
+        }
+        match self.nearest(p) {
+            Some((v, n)) => {
+                let behind = -(p - v).dot(n);
+                (behind > 0.0).then_some(behind)
+            }
+            None => Some(star),
+        }
+    }
+
+    /// For checking: the star's depth of `p`, and the distance to the nearest vertex within [`SEARCH`] with how far `p` lies behind it.
+    pub fn explain(&self, p: Vec3) -> (Option<f32>, Option<(f32, f32)>) {
+        (self.star_depth(p), self.nearest(p).map(|(v, n)| (v.distance(p), -(p - v).dot(n))))
+    }
+
+    /// Number of surface vertices.
+    pub fn surface_len(&self) -> usize {
+        self.surface.len()
+    }
+
+    /// The vertex nearest to `p` within [`SEARCH`], with its normal.
+    fn nearest(&self, p: Vec3) -> Option<(Vec3, Vec3)> {
+        let c = cell(p);
+        let reach = (SEARCH / CELL).ceil() as i32;
+        let mut best: Option<(f32, usize)> = None;
+        for x in -reach..=reach {
+            for y in -reach..=reach {
+                for z in -reach..=reach {
+                    for &i in self.grid.get(&(c + IVec3::new(x, y, z))).into_iter().flatten() {
+                        let d = self.surface[i as usize].0.distance_squared(p);
+                        if d <= SEARCH * SEARCH && best.is_none_or(|b| d < b.0) {
+                            best = Some((d, i as usize));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, i)| self.surface[i])
+    }
+
+    /// How deep the bone-frame point `p` lies inside the star shape (slices and sectors), in metres; `None` outside.
+    fn star_depth(&self, p: Vec3) -> Option<f32> {
         let d = p - self.origin;
         let t = d.dot(self.axis);
         if t < self.from || t > self.to {
@@ -165,7 +221,7 @@ impl Body {
         }
 
         // Every vertex in the rest pose, with its part.
-        let mut vertices: Vec<Vec<(Vec3, bool)>> = vec![Vec::new(); names.len()];
+        let mut vertices: Vec<Vec<(Vec3, Option<Vec3>, bool)>> = vec![Vec::new(); names.len()];
         for (node_index, node) in glb.gltf["nodes"].as_array().into_iter().flatten().enumerate() {
             let Some(mesh) = node["mesh"].as_u64() else { continue };
             let skin = node["skin"].as_u64().map(|s| &glb.gltf["skins"][s as usize]);
@@ -181,14 +237,19 @@ impl Body {
                 let attributes = &primitive["attributes"];
                 let Some(position) = attributes["POSITION"].as_u64() else { continue };
                 let positions = read_accessor::<3>(&glb.gltf, &glb.binary, position as usize)?;
+                let normals = match attributes["NORMAL"].as_u64() {
+                    Some(n) => read_accessor::<3>(&glb.gltf, &glb.binary, n as usize)?,
+                    None => Vec::new(),
+                };
                 let skinning = match (skin, attributes["JOINTS_0"].as_u64(), attributes["WEIGHTS_0"].as_u64()) {
                     (Some(_), Some(j), Some(w)) => Some((read_accessor::<4>(&glb.gltf, &glb.binary, j as usize)?, read_accessor::<4>(&glb.gltf, &glb.binary, w as usize)?)),
                     _ => None,
                 };
                 for (i, p) in positions.iter().enumerate() {
                     let p = Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+                    let n = normals.get(i).map(|n| Vec3::new(n[0] as f32, n[1] as f32, n[2] as f32));
                     // The part of the strongest joint, and how much of the vertex's weight lies on that part's joints: 1 where the part alone moves it.
-                    let (world, owner, share) = match &skinning {
+                    let world = match &skinning {
                         Some((js, ws)) => {
                             let mut matrix = Mat4::ZERO;
                             let mut by_part: Vec<(Option<usize>, f64)> = Vec::new();
@@ -215,12 +276,13 @@ impl Body {
                             }
                             let total: f64 = by_part.iter().map(|e| e.1).sum();
                             let share = by_part.iter().find(|e| e.0 == strongest.0).map_or(0.0, |e| e.1 / total.max(1e-9));
-                            (matrix.transform_point3(p), strongest.0, share)
+                            (matrix.transform_point3(p), n.map(|n| matrix.transform_vector3(n).normalize_or_zero()), strongest.0, share)
                         }
-                        None => (rest[node_index].transform_point3(p), node_part(node_index), 1.0),
+                        None => (rest[node_index].transform_point3(p), n.map(|n| rest[node_index].transform_vector3(n).normalize_or_zero()), node_part(node_index), 1.0),
                     };
+                    let (world, normal, owner, share) = (world.0, world.1, world.2, world.3);
                     if let Some(part) = owner {
-                        vertices[part].push((world, share >= RIGID));
+                        vertices[part].push((world, normal, share >= RIGID));
                     }
                 }
             }
@@ -232,7 +294,7 @@ impl Body {
             let node = part_nodes[index];
             let frame = rigid(rest[node]);
             let to_bone = frame.inverse();
-            let local: Vec<Vec3> = vertices[index].iter().map(|&(v, _)| to_bone.transform_point3(v)).collect();
+            let local: Vec<Vec3> = vertices[index].iter().map(|&(v, _, _)| to_bone.transform_point3(v)).collect();
             if local.len() < 8 {
                 continue;
             }
@@ -244,7 +306,11 @@ impl Body {
             let ts: Vec<f32> = local.iter().map(|v| (*v - origin).dot(axis)).collect();
             let from = ts.iter().copied().fold(f32::MAX, f32::min);
             let to = ts.iter().copied().fold(f32::MIN, f32::max);
-            let mut part = Part { name: name.clone(), node, parent: None, origin, axis, across, from, to: to.max(from + 1e-4), radii: vec![[0.0; SECTORS]; SLICES], points: Vec::new() };
+            let mut part = Part { name: name.clone(), node, parent: None, origin, axis, across, from, to: to.max(from + 1e-4), radii: vec![[0.0; SECTORS]; SLICES], points: Vec::new(), surface: Vec::new(), grid: HashMap::new() };
+            part.surface = local.iter().zip(&vertices[index]).filter_map(|(&v, &(_, n, _))| Some((v, to_bone.transform_vector3(n?).normalize_or_zero()))).collect();
+            for (i, &(v, _)) in part.surface.iter().enumerate() {
+                part.grid.entry(cell(v)).or_default().push(i as u32);
+            }
             for (v, &t) in local.iter().zip(&ts) {
                 let slice = (((t - part.from) / (part.to - part.from)) * SLICES as f32).min(SLICES as f32 - 1.0) as usize;
                 let radial = *v - origin - axis * t;
@@ -253,7 +319,7 @@ impl Body {
             }
             fill_gaps(&mut part.radii);
             // Test points only where the part alone moves the skin: near a joint the skin blends between bones, and a point carried rigidly by one bone would sink into its neighbour.
-            let rigid_points: Vec<Vec3> = local.iter().zip(&vertices[index]).filter(|(_, (_, rigid))| *rigid).map(|(v, _)| *v).collect();
+            let rigid_points: Vec<Vec3> = local.iter().zip(&vertices[index]).filter(|(_, (_, _, rigid))| *rigid).map(|(v, _)| *v).collect();
             let step = rigid_points.len().div_ceil(POINTS).max(1);
             part.points = rigid_points.into_iter().step_by(step).collect();
             parts.push(part);
@@ -300,6 +366,13 @@ impl Body {
                 if one.depth >= other.depth { one } else { other }
             })
             .collect()
+    }
+
+    /// For checking: every point of part `points` inside part `shape` at `worlds`, with [`Part::explain`]'s values.
+    pub fn explain(&self, points: usize, shape: usize, worlds: &[Affine3A]) -> Vec<(Vec3, Option<f32>, Option<(f32, f32)>)> {
+        let (p, s) = (&self.parts[points], &self.parts[shape]);
+        let posed = rigid(worlds[s.node]).inverse() * rigid(worlds[p.node]);
+        p.points.iter().map(|&q| posed.transform_point3(q)).filter_map(|q| { let (star, near) = s.explain(q); star.map(|_| (q, star, near)) }).collect()
     }
 
     fn deepest(&self, points: usize, shape: usize, worlds: &[Affine3A], rest: &[Affine3A]) -> Penetration {
@@ -361,7 +434,7 @@ mod tests {
     use super::*;
 
     fn cylinder() -> Part {
-        Part { name: "test".into(), node: 0, parent: None, origin: Vec3::ZERO, axis: Vec3::Y, across: Vec3::X, from: 0.0, to: 1.0, radii: vec![[0.1; SECTORS]; SLICES], points: Vec::new() }
+        Part { name: "test".into(), node: 0, parent: None, origin: Vec3::ZERO, axis: Vec3::Y, across: Vec3::X, from: 0.0, to: 1.0, radii: vec![[0.1; SECTORS]; SLICES], points: Vec::new(), surface: Vec::new(), grid: HashMap::new() }
     }
 
     #[test]

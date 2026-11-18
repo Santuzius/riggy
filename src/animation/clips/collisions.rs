@@ -11,7 +11,8 @@ use riggy::clips::Calibration;
 use riggy::clips::body::Body;
 use riggy::clips::rig::Rig;
 
-use super::retarget::{Retargeted, retarget};
+use super::clearance::Clearance;
+use super::retarget::{Retargeted, retarget, retarget_with};
 use super::sticks::{humanoid, load_clip, load_rig};
 use super::{is_face, is_leg};
 use crate::avatar::{Humanoid, HumanoidBone as B};
@@ -70,7 +71,16 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     let clip = load_clip(name);
     let (h, nodes) = humanoid(&rig);
     let legs = clip_legs();
-    let r = retarget(&clip, calibration, &h, |b| (legs || !is_leg(b)) && !is_face(b));
+    let include = |b| (legs || !is_leg(b)) && !is_face(b);
+    let mut r = retarget(&clip, calibration, &h, include);
+    if std::env::var("RIGGY_CLEAR").map_or(true, |v| v != "0") {
+        let swings = Clearance::new(rig.clone(), body.clone()).swings(&h, &r);
+        if !swings.is_empty() {
+            let most = swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max);
+            println!("arms swung out by up to {:.0}°", most.to_degrees());
+            r = retarget_with(&clip, calibration, &h, include, &swings);
+        }
+    }
 
     let rest = rig.worlds(&HashMap::new());
     let pairs = body.pairs();
@@ -189,4 +199,32 @@ fn clearing_arm_hang() {
         }
     }
     println!("actor.arm_hang = [{:.1}, {:.1}] (was {:?})", found[0], found[1], base.actor.arm_hang);
+}
+
+/// For checking one collision: `RIGGY_PARTS=leftLowerArm,leftUpperLeg RIGGY_AT=15.8` prints each point of the first part inside the second at that second.
+#[test]
+#[ignore = "reads the user's installed clips and avatar"]
+fn explain_collision() {
+    let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_neutral".into());
+    let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
+    let parts = std::env::var("RIGGY_PARTS").unwrap();
+    let (a, b) = parts.split_once(',').unwrap();
+    let at: f32 = std::env::var("RIGGY_AT").unwrap().parse().unwrap();
+    let rig = load_rig(&avatar);
+    let path = avatar.replacen('~', &std::env::var("HOME").unwrap(), 1);
+    let body = Body::new(&std::fs::read(&path).unwrap(), &rig).unwrap();
+    let clip = load_clip(&name);
+    let (h, nodes) = humanoid(&rig);
+    let legs = clip_legs();
+    let r = retarget(&clip, pack_calibration(&name, &avatar).as_ref(), &h, |b| (legs || !is_leg(b)) && !is_face(b));
+    let worlds = pose_worlds(&rig, &h, &nodes, &r, (at * clip.fps).round() as usize);
+    let index = |n: &str| body.parts.iter().position(|p| p.name == n).unwrap();
+    for bone in [B::Hips, B::LeftUpperLeg, B::LeftLowerLeg, B::LeftLowerArm, B::LeftHand] {
+        let t = worlds[nodes[&bone]].translation * 1000.0;
+        println!("{bone:?}: {:.1} {:.1} {:.1} mm", t.x, t.y, t.z);
+    }
+    println!("{b}: {} surface vertices", body.parts[index(b)].surface_len());
+    for (q, star, near) in body.explain(index(a), index(b), &worlds) {
+        println!("  point {:.3?}: star depth {:.1?} cm, nearest vertex {:?}", q * 100.0, star.map(|d| d * 100.0), near.map(|(d, behind)| format!("{:.1} cm away, {:.1} cm behind", d * 100.0, behind * 100.0)));
+    }
 }

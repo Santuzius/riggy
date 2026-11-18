@@ -21,6 +21,8 @@ Which clip has been checked on which avatar. How a pair is checked: [animation-a
 - Collision report (`src/animation/clips/collisions.rs`, body shapes in `src/clips/body.rs`): each humanoid bone's part of the avatar mesh becomes a shape, and every frame lists where a part goes into another one that is not its neighbour, beyond how deep it lies in the rest pose. Spring-bone parts (hair, coat skirts, bust) are left out; hands and feet are checked only with their points. `idle_neutral` of the Motifect locomotion pack is the reference: depths up to its own on the same pair of parts count as acceptable. The legs follow the clip as the user's legs switch (`clip_legs`) says, or `RIGGY_LEGS=0`/`1`; otherwise they stay in the rest pose. With `RIGGY_CLIP=<clip> RIGGY_VRM=<model>`:
   - `cargo test --release --bin riggy -- --ignored collision_report --nocapture` lists the clip's colliding pairs, deepest first, with the second of the deepest frame and the time ranges;
   - `... collision_survey` gives every installed clip's worst collisions beyond the reference;
+  - the report poses the arms as riggy plays them, kept out of the hips and legs (`src/animation/clips/clearance.rs`); `RIGGY_CLEAR=0` shows the clip without that;
+  - `... explain_collision` with `RIGGY_PARTS=<part>,<part> RIGGY_AT=<seconds>` prints each point of the first part inside the second at that second;
   - `... clearing_arm_hang` finds, per arm, the smallest swing at the shoulder (`actor.arm_hang` in the pack's calibration) that clears the clip's arm collisions;
   - `... print_parts` prints each part's shape size.
 - `tools/clip_balance.py CSV ...` prints body centre over the feet, trunk lean and heel height of stick or pose-log CSVs.

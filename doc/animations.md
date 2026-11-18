@@ -66,6 +66,8 @@ riggy then calibrates every clip of that skeleton on it, for each avatar:
 - **Arms**: the line from shoulder to wrist hangs out from vertical as riggy's idle holds the arms (`[idle] arm_angle`) where the actor's hangs as in the neutral clip; each arm swings out about the shoulder by the difference, fully while it hangs down and not at all once raised to horizontal, so the hands stay clear of wide hips or a coat.
 - **Legs** stay with riggy's stance, which bends them from the clip's pelvis to where the feet stand. The calibration also holds the actor's natural leg turns, so clips that move the legs can keep the avatar's own stance (straight legs, the feet flat or on their toes as the avatar is built). With Advanced settings → "Animations move the legs" every clip moves the legs instead, and riggy's stance (weight shift, feet kept on the floor, stepping after a turn) only poses them while no clip plays: in riggy's own idle and turning.
 
+On top of the calibration, riggy keeps the arms out of the avatar's hips and legs, with or without a calibration: when it first plays a clip, it checks every frame against the avatar's body, built from the model's mesh (one shape per bone, from the vertices that bone moves), and swings each arm out at the shoulder only where its upper arm, forearm or hand would go more than 1 cm into the hips or legs, and only as far as that takes. The arm moves out 0.3 s before such a contact and back 0.3 s after it, smoothly. riggy's log names each clip it changed and the largest swing.
+
 riggy keeps these values in one file per pack and avatar, `<pack>/calibration/<avatar>.toml`:
 
 ```toml
