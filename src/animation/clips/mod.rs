@@ -22,7 +22,7 @@ use riggy::clips::{self, Clip, ClipFile};
 
 use self::behaviour::{Behaviour, Bones, Playing};
 pub use self::retarget::parent as parent_bone;
-use self::retarget::{Retargeted, retarget, retarget_with};
+use self::retarget::{Retargeted, retarget};
 use riggy::clips::calibration::Calibration;
 use super::stance::Stance;
 use crate::avatar::{AvatarSet, Humanoid, HumanoidBone as B};
@@ -42,7 +42,49 @@ pub struct ClipsPlugin;
 
 impl Plugin for ClipsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Library>().init_resource::<Requests>().add_systems(Update, (reload, listen, play.in_set(AvatarSet::Pose).in_set(ClipPose)).chain());
+        app.init_resource::<Library>()
+            .init_resource::<Requests>()
+            .add_systems(Update, (reload, listen, play.in_set(AvatarSet::Pose).in_set(ClipPose)).chain())
+            .add_systems(Update, contact.after(AvatarSet::Apply).in_set(Contact));
+    }
+}
+
+/// Where riggy lands the arms on the body's surface, after the whole pose is built ([`clearance`]).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Contact;
+
+/// An avatar's body for [`contact`], on the avatar root, loaded once per avatar; `None` inside where it could not be read.
+#[derive(Component)]
+struct Body(String, Option<Arc<clearance::Clearance>>);
+
+/// Lands every avatar's arms on its body's surface instead of through it (not with `RIGGY_NO_CONTACT=1`, for comparing).
+fn contact(mut commands: Commands, library: Res<Library>, avatars: Query<(Entity, &Humanoid, Option<&Body>)>, mut transforms: Query<&mut Transform>) {
+    if std::env::var_os("RIGGY_NO_CONTACT").is_some() {
+        return;
+    }
+    for (entity, h, body) in &avatars {
+        let Some(Body(name, clearance)) = body.filter(|b| b.0 == library.avatar) else {
+            if library.avatar.is_empty() {
+                continue;
+            }
+            let loaded = match clearance::Clearance::load(&riggy::files::model(&library.avatar)) {
+                Ok(c) => Some(Arc::new(c)),
+                Err(err) => {
+                    eprintln!("riggy: the arms are not kept out of the body: {err}");
+                    None
+                }
+            };
+            commands.entity(entity).insert(Body(library.avatar.clone(), loaded));
+            continue;
+        };
+        let _ = name;
+        let Some(clearance) = clearance else { continue };
+        let rotations: HashMap<B, Quat> = clearance.nodes.keys().filter_map(|&b| Some((b, transforms.get(h.get(b)?.entity).ok()?.rotation))).collect();
+        for (bone, rotation) in clearance.corrections(&rotations) {
+            if let Some(mut t) = h.get(bone).and_then(|pb| transforms.get_mut(pb.entity).ok()) {
+                t.rotation = rotation;
+            }
+        }
     }
 }
 
@@ -242,8 +284,6 @@ struct Player {
     legs: bool,
     /// Seconds until the next idle clip.
     idle_wait: Option<f32>,
-    /// The avatar's body for keeping the arms out of its hips and legs, loaded once; `None` inside where it could not be read.
-    clearance: Option<Option<Arc<clearance::Clearance>>>,
     last: Option<String>,
 }
 
@@ -270,22 +310,7 @@ impl Player {
         };
         let calibration = calibration(library, file, &clip);
         let include = |b| bones.includes(b) && (legs || !is_leg(b)) && !is_face(b);
-        let plain = retarget(&clip, calibration.as_ref(), h, include);
-        // The arms swing out where they would go into the hips or legs.
-        let clearance = self.clearance.get_or_insert_with(|| match clearance::Clearance::load(&riggy::files::model(&library.avatar)) {
-            Ok(c) => Some(Arc::new(c)),
-            Err(err) => {
-                eprintln!("riggy: the arms cannot be kept out of the body: {err}");
-                None
-            }
-        });
-        let swings = clearance.as_ref().map(|c| c.swings(h, &plain)).unwrap_or_default();
-        if swings.is_empty() {
-            return Some(Arc::new(plain));
-        }
-        let most = swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max);
-        eprintln!("riggy: animation {}: arms swung out by up to {:.0}° to keep them out of the hips and legs", file.key(), most.to_degrees());
-        Some(Arc::new(retarget_with(&clip, calibration.as_ref(), h, include, &swings)))
+        Some(Arc::new(retarget(&clip, calibration.as_ref(), h, include)))
     }
 
     /// Starts a random clip of `names` that is installed, another than the last one where there is a choice, and blends the others out over its fade or quicker.

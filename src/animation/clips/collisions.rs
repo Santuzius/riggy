@@ -12,7 +12,7 @@ use riggy::clips::body::Body;
 use riggy::clips::rig::Rig;
 
 use super::clearance::Clearance;
-use super::retarget::{Retargeted, retarget, retarget_with};
+use super::retarget::{Retargeted, retarget};
 use super::sticks::{humanoid, load_clip, load_rig};
 use super::{is_face, is_leg};
 use crate::avatar::{Humanoid, HumanoidBone as B};
@@ -72,24 +72,33 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     let (h, nodes) = humanoid(&rig);
     let legs = clip_legs();
     let include = |b| (legs || !is_leg(b)) && !is_face(b);
-    let mut r = retarget(&clip, calibration, &h, include);
-    if std::env::var("RIGGY_CLEAR").map_or(true, |v| v != "0") {
-        let swings = Clearance::new(rig.clone(), body.clone()).swings(&h, &r);
-        if !swings.is_empty() {
-            let most = swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max);
-            println!("arms swung out by up to {:.0}°", most.to_degrees());
-            r = retarget_with(&clip, calibration, &h, include, &swings);
-        }
-    }
+    let r = retarget(&clip, calibration, &h, include);
+    // The arms land on the body's surface as riggy lands them (`RIGGY_CLEAR=0`: as the clip has them).
+    let clearance = std::env::var("RIGGY_CLEAR").map_or(true, |v| v != "0").then(|| Clearance::new(rig.clone(), body.clone()));
+    let mut most = 0.0f32;
 
     let rest = rig.worlds(&HashMap::new());
     let pairs = body.pairs();
     let mut depths: Vec<Vec<(f32, String)>> = vec![Vec::new(); pairs.len()];
     for f in 0..clip.frames {
-        let worlds = pose_worlds(&rig, &h, &nodes, &r, f);
+        let mut worlds = pose_worlds(&rig, &h, &nodes, &r, f);
+        if let Some(c) = &clearance {
+            let before = worlds.clone();
+            let turned = c.resolve(&mut worlds);
+            for (side, t) in turned.into_iter().enumerate() {
+                if t.to_degrees() > 25.0 && std::env::var("RIGGY_VERBOSE").is_ok() {
+                    let first = body.penetrations(&pairs, &before, &rest).into_iter().filter(|p| p.depth > 0.005).map(|p| format!("{:.1} cm {} into {}", p.depth * 100.0, body.parts[p.point].name, body.parts[p.shape].name)).collect::<Vec<_>>().join("; ");
+                    println!("  {:.2} s side {side}: {:.0}° for {first}", f as f32 / clip.fps, t.to_degrees());
+                }
+                most = most.max(t.to_degrees());
+            }
+        }
         for (i, p) in body.penetrations(&pairs, &worlds, &rest).into_iter().enumerate() {
             depths[i].push((p.depth, format!("{} into {} ({:.0} % down {})", body.parts[p.point].name, body.parts[p.shape].name, p.along * 100.0, body.parts[p.point].name)));
         }
+    }
+    if clearance.is_some() {
+        println!("arm joints turned by up to {most:.0}° in all to land on the body");
     }
     let mut out = Vec::new();
     for (i, &(a, b)) in pairs.iter().enumerate() {
@@ -226,5 +235,43 @@ fn explain_collision() {
     println!("{b}: {} surface vertices", body.parts[index(b)].surface_len());
     for (q, star, near) in body.explain(index(a), index(b), &worlds) {
         println!("  point {:.3?}: star depth {:.1?} cm, nearest vertex {:?}", q * 100.0, star.map(|d| d * 100.0), near.map(|(d, behind)| format!("{:.1} cm away, {:.1} cm behind", d * 100.0, behind * 100.0)));
+    }
+}
+
+/// Collisions in what the app showed: reads a pose log with rotations (`RIGGY_POSE_CSV`, written with `RIGGY_POSE_LOG`, e.g. by `tools/clip_shots.sh`) and lists, for each logged moment from `RIGGY_FROM` seconds of app time on, the pairs of parts that go more than [`TOLERANCE`] into each other beyond the rest pose.
+#[test]
+#[ignore = "reads a pose log of the app and the user's avatar"]
+fn app_collisions() {
+    let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
+    let csv = std::env::var("RIGGY_POSE_CSV").unwrap();
+    let from: f32 = std::env::var("RIGGY_FROM").ok().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let rig = load_rig(&avatar);
+    let path = avatar.replacen('~', &std::env::var("HOME").unwrap(), 1);
+    let body = Body::new(&std::fs::read(&path).unwrap(), &rig).unwrap();
+    let (_, nodes) = humanoid(&rig);
+    let mut moments: Vec<(f32, HashMap<usize, Quat>)> = Vec::new();
+    for line in std::fs::read_to_string(&csv).unwrap().lines().skip(1) {
+        let f: Vec<&str> = line.split(',').collect();
+        let (Ok(t), Ok(b)) = (f[0].parse::<f32>(), f[1].parse::<B>()) else { continue };
+        let Some(&node) = nodes.get(&b) else { continue };
+        let q: Vec<f32> = f[6..10].iter().map(|x| x.parse().unwrap()).collect();
+        if moments.last().is_none_or(|m| m.0 != t) {
+            moments.push((t, HashMap::new()));
+        }
+        moments.last_mut().unwrap().1.insert(node, Quat::from_xyzw(q[0], q[1], q[2], q[3]));
+    }
+    let rest = rig.worlds(&HashMap::new());
+    let pairs = body.pairs();
+    for (t, rotations) in moments.iter().filter(|m| m.0 >= from) {
+        let worlds = rig.worlds(rotations);
+        let hits: Vec<String> = body
+            .penetrations(&pairs, &worlds, &rest)
+            .iter()
+            .filter(|p| p.depth > TOLERANCE)
+            .map(|p| format!("{:.1} cm {} into {} ({:.0} %)", p.depth * 100.0, body.parts[p.point].name, body.parts[p.shape].name, p.along * 100.0))
+            .collect();
+        if !hits.is_empty() {
+            println!("{t:6.2} s: {}", hits.join("; "));
+        }
     }
 }

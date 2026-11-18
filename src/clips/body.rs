@@ -101,16 +101,25 @@ pub struct Part {
 impl Part {
     /// How deep the bone-frame point `p` lies inside the part, in metres; `None` outside. Inside the star shape, the point is measured against the nearest vertex of the part: behind it along its normal by the depth. A point farther than [`SEARCH`] from every vertex lies deep inside and keeps the star's depth.
     pub fn depth(&self, p: Vec3) -> Option<f32> {
+        self.contact(p).map(|(depth, _)| depth)
+    }
+
+    /// [`Part::depth`] with the outward direction of the surface there (bone frame): the nearest vertex's normal, or straight out from the axis deep inside.
+    pub fn contact(&self, p: Vec3) -> Option<(f32, Vec3)> {
         let star = self.star_depth(p)?;
+        let outward = || {
+            let d = p - self.origin;
+            (d - self.axis * d.dot(self.axis)).normalize_or(self.across)
+        };
         if self.surface.is_empty() {
-            return Some(star);
+            return Some((star, outward()));
         }
         match self.nearest(p) {
             Some((v, n)) => {
                 let behind = -(p - v).dot(n);
-                (behind > 0.0).then_some(behind)
+                (behind > 0.0).then_some((behind, n))
             }
-            None => Some(star),
+            None => Some((star, outward())),
         }
     }
 
@@ -381,16 +390,16 @@ impl Body {
         let (p, s) = (&self.parts[points], &self.parts[shape]);
         // Spread fingers and toes fill a star about the bone's axis far beyond the hand or foot: these parts only touch others with their points.
         if HOLLOW.contains(&s.name.as_str()) || is_finger(&s.name) {
-            return Penetration { depth: 0.0, point: points, shape, at: Vec3::ZERO, along: 0.0 };
+            return Penetration { depth: 0.0, point: points, shape, at: Vec3::ZERO, along: 0.0, normal: Vec3::ZERO };
         }
         let posed = rigid(worlds[s.node]).inverse() * rigid(worlds[p.node]);
         let still = rigid(rest[s.node]).inverse() * rigid(rest[p.node]);
-        let mut worst = Penetration { depth: 0.0, point: points, shape, at: Vec3::ZERO, along: 0.0 };
+        let mut worst = Penetration { depth: 0.0, point: points, shape, at: Vec3::ZERO, along: 0.0, normal: Vec3::ZERO };
         for &q in &p.points {
-            let Some(depth) = s.depth(posed.transform_point3(q)) else { continue };
+            let Some((depth, normal)) = s.contact(posed.transform_point3(q)) else { continue };
             let before = s.depth(still.transform_point3(q)).unwrap_or(0.0).max(0.0);
             if depth - before > worst.depth {
-                worst = Penetration { depth: depth - before, point: points, shape, at: rigid(worlds[p.node]).transform_point3(q), along: p.along(q) };
+                worst = Penetration { depth: depth - before, point: points, shape, at: rigid(worlds[p.node]).transform_point3(q), along: p.along(q), normal: rigid(worlds[s.node]).transform_vector3(normal) };
             }
         }
         worst
@@ -406,6 +415,8 @@ pub struct Penetration {
     pub at: Vec3,
     /// Where along its own part the point lies: 0 at the part's joint, 1 at its far end.
     pub along: f32,
+    /// The outward direction of `shape`'s surface there (avatar space).
+    pub normal: Vec3,
 }
 
 /// `transform` without its scale: a bone's frame in metres, whatever units the model's nodes use.
