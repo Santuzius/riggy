@@ -1,4 +1,4 @@
-//! Keeps a clip's arms out of the avatar's hips and legs: an actor with narrower hips than the avatar lets the hands hang or rest where the avatar's hips are.
+//! Keeps a clip's arms out of the avatar's hips and legs, and the upper arms out of the trunk: an actor with narrower hips or a slimmer chest than the avatar lets the hands hang or rest where the avatar's hips are and presses the upper arms into its ribs.
 //!
 //! The avatar's body parts come from its mesh ([`riggy::clips::body`]). For every frame of a retargeted clip and each arm, the smallest swing out at the shoulder (about the avatar's front axis, as the calibration's arm hang swings it) is found at which the arm's upper arm, forearm and hand go no deeper than [`ALLOWED`] into the hips and legs. The swings are widened by [`RAMP`] on both sides and then averaged over as much, so the arm moves out before the contact and back after it, smoothly, and is out far enough at every colliding frame. The clip is then retargeted again with these swings ([`retarget_with`]).
 
@@ -21,7 +21,9 @@ const MOST: f32 = 0.7;
 pub const RAMP: f32 = 0.3;
 /// The parts the arms are kept out of.
 const OBSTACLES: [&str; 5] = ["hips", "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg"];
-const ARMS: [[B; 3]; 2] = [[B::LeftUpperArm, B::LeftLowerArm, B::LeftHand], [B::RightUpperArm, B::RightLowerArm, B::RightHand]];
+/// The parts only the upper arm is kept out of: pressed against the ribs it swings out, while a hand or forearm in front of the chest is a gesture (arms crossed, a hand on the heart) that a swing to the side would spoil.
+const FLANKS: [&str; 3] = ["spine", "chest", "upperChest"];
+const ARMS: [[B; 1]; 2] = [[B::LeftUpperArm], [B::RightUpperArm]];
 
 /// The rig of the avatar file `path`: a VRM's own, or a GLB's with riggy's mapping file of the same name.
 pub fn load_rig(path: &Path) -> Result<Rig, String> {
@@ -37,6 +39,11 @@ pub fn load_rig(path: &Path) -> Result<Rig, String> {
     Rig::from_glb(&bytes, &mapping.humanoid, mapping.scale, &rest)
 }
 
+/// Humanoid bone → node in `rig`.
+fn nodes_of(rig: &Rig) -> HashMap<B, usize> {
+    rig.humanoid.iter().filter_map(|(name, &node)| Some((name.parse::<B>().ok()?, node))).collect()
+}
+
 /// An avatar's rig and body, for keeping clips' arms out of it.
 pub struct Clearance {
     rig: Rig,
@@ -44,8 +51,10 @@ pub struct Clearance {
     rest: Vec<Affine3A>,
     /// Humanoid bone → node in the rig.
     pub nodes: HashMap<B, usize>,
-    /// For each arm, the pairs of its parts with the obstacles.
+    /// For each arm, the pairs of its parts (upper arm, forearm, hand, fingers) with the obstacles.
     pairs: [Vec<(usize, usize)>; 2],
+    /// For each arm, every node from the upper arm down.
+    arm_nodes: [Vec<usize>; 2],
 }
 
 impl Clearance {
@@ -58,14 +67,30 @@ impl Clearance {
 
     pub fn new(rig: Rig, body: Body) -> Self {
         let rest = rig.worlds(&HashMap::new());
-        let nodes = rig.humanoid.iter().filter_map(|(name, &node)| Some((name.parse::<B>().ok()?, node))).collect();
+        let nodes = nodes_of(&rig);
         let index = |name: &str| body.parts.iter().position(|p| p.name == name);
+        let below = |node: usize, top: usize| {
+            let mut n = Some(node);
+            while let Some(x) = n {
+                if x == top {
+                    return true;
+                }
+                n = rig.parents[x];
+            }
+            false
+        };
+        let upper_arms: [Option<usize>; 2] = std::array::from_fn(|side| nodes_of(&rig).get(&ARMS[side][0]).copied());
+        let arm_nodes: [Vec<usize>; 2] = std::array::from_fn(|side| upper_arms[side].map_or(Vec::new(), |top| (0..rig.parents.len()).filter(|&n| below(n, top)).collect()));
         let pairs = std::array::from_fn(|side| {
-            let arm: Vec<usize> = ARMS[side].iter().filter_map(|b| index(b.as_str())).collect();
+            let arm: Vec<usize> = (0..body.parts.len()).filter(|&i| arm_nodes[side].contains(&body.parts[i].node)).collect();
             let obstacles: Vec<usize> = OBSTACLES.iter().filter_map(|n| index(n)).collect();
-            arm.iter().flat_map(|&a| obstacles.iter().map(move |&o| (a, o))).collect()
+            let flanks: Vec<usize> = FLANKS.iter().filter_map(|n| index(n)).collect();
+            let upper = upper_arms[side].and_then(|n| body.parts.iter().position(|p| p.node == n));
+            let mut pairs: Vec<(usize, usize)> = arm.iter().flat_map(|&a| obstacles.iter().map(move |&o| (a, o))).collect();
+            pairs.extend(upper.into_iter().flat_map(|u| flanks.iter().map(move |&f| (u, f))));
+            pairs
         });
-        Self { rig, body, rest, nodes, pairs }
+        Self { rig, body, rest, nodes, pairs, arm_nodes }
     }
 
     /// Every node's world transform at `frame` of `clip` on `h`, played fully.
@@ -92,10 +117,8 @@ impl Clearance {
         let pivot = Vec3::from(worlds[shoulder].translation);
         let turn = Affine3A::from_translation(pivot) * Affine3A::from_rotation_z(if side == 0 { angle } else { -angle }) * Affine3A::from_translation(-pivot);
         let mut out = worlds.to_vec();
-        for b in ARMS[side] {
-            if let Some(&n) = self.nodes.get(&b) {
-                out[n] = turn * worlds[n];
-            }
+        for &n in &self.arm_nodes[side] {
+            out[n] = turn * worlds[n];
         }
         out
     }

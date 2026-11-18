@@ -17,13 +17,10 @@ const POINTS: usize = 600;
 /// Share of a vertex's skin weight its part must hold for the vertex to be a test point.
 const RIGID: f64 = 0.95;
 
-/// Humanoid bones whose vertices count to another part.
+/// Humanoid bones whose vertices count to another part. Each mapped finger bone is a part of its own, so curled fingers are checked where they are.
 fn part_name(bone: &str) -> &str {
     for side in ["left", "right"] {
         if let Some(rest) = bone.strip_prefix(side) {
-            if ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| rest.starts_with(f)) {
-                return if side == "left" { "leftHand" } else { "rightHand" };
-            }
             if rest == "Toes" {
                 return if side == "left" { "leftFoot" } else { "rightFoot" };
             }
@@ -70,6 +67,11 @@ fn cell(p: Vec3) -> IVec3 {
 
 /// Parts whose shape is too coarse to collide with: only their points are checked.
 const HOLLOW: [&str; 4] = ["leftHand", "rightHand", "leftFoot", "rightFoot"];
+
+/// Whether the part is a finger bone's.
+fn is_finger(name: &str) -> bool {
+    ["left", "right"].iter().filter_map(|side| name.strip_prefix(side)).any(|rest| ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| rest.starts_with(f)))
+}
 
 /// One body part in its bone's rest frame.
 #[derive(Debug, Clone)]
@@ -378,7 +380,7 @@ impl Body {
     fn deepest(&self, points: usize, shape: usize, worlds: &[Affine3A], rest: &[Affine3A]) -> Penetration {
         let (p, s) = (&self.parts[points], &self.parts[shape]);
         // Spread fingers and toes fill a star about the bone's axis far beyond the hand or foot: these parts only touch others with their points.
-        if HOLLOW.contains(&s.name.as_str()) {
+        if HOLLOW.contains(&s.name.as_str()) || is_finger(&s.name) {
             return Penetration { depth: 0.0, point: points, shape, at: Vec3::ZERO, along: 0.0 };
         }
         let posed = rigid(worlds[s.node]).inverse() * rigid(worlds[p.node]);
@@ -450,8 +452,9 @@ mod tests {
     }
 
     #[test]
-    fn fingers_count_to_the_hand_and_the_jaw_to_the_head() {
-        assert_eq!(part_name("leftIndexProximal"), "leftHand");
+    fn toes_count_to_the_foot_and_the_jaw_to_the_head() {
+        assert_eq!(part_name("leftIndexProximal"), "leftIndexProximal");
+        assert!(is_finger("leftIndexProximal"));
         assert_eq!(part_name("rightToes"), "rightFoot");
         assert_eq!(part_name("jaw"), "head");
         assert_eq!(part_name("leftUpperArm"), "leftUpperArm");

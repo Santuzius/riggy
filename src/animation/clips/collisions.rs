@@ -55,7 +55,7 @@ pub fn clip_legs() -> bool {
 pub fn pack_calibration(name: &str, avatar: &str) -> Option<Calibration> {
     let stem = Path::new(avatar).file_stem().unwrap().to_str().unwrap().to_string();
     let clips = riggy::clips::installed();
-    riggy::clips::find(&clips, name).unwrap().calibration(&stem)
+    riggy::clips::find(&clips, name).unwrap().calibration(&stem).or_else(|| load_clip(name).neutral.is_none().then(|| Calibration::of_itself(&load_clip(name), 12.0)))
 }
 
 /// The clip `name` on the avatar file `avatar`, played as the tray plays it: the pack's calibration for the avatar (the user's file, else the default), else none.
