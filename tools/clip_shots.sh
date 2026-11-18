@@ -2,6 +2,7 @@
 # Screenshots of the avatar while it plays one installed clip, asked for over the control socket as the tray does, on a virtual X screen (agent-screenshot from portable-nixos).
 # Usage: tools/clip_shots.sh OUTDIR CLIP [MODEL] [SECONDS ...]   (default model cyber_ver101, shots 1 2 4 s after the clip starts)
 # HOLD=1 shows the clip frozen at each SECONDS instead (`hold` command), so a shot shows exactly that frame of the clip, as the collision report gives it.
+# LEGS=1 lets the clip move the legs (the legs switch, `clip_legs`).
 # TURN=degrees turns the avatar first (positive to its left, e.g. 90 for a side view), as the tray's turn does.
 # Writes OUTDIR/<clip>_<s>.pose.csv (every bone's position as posed in the app, see src/animation/pose_log.rs), OUTDIR/<clip>_<s>.png (with TURN: <clip>_<turn>_<s>.png) and OUTDIR/<clip>.log. Riggy's own idle motion runs as configured by default, as in the app.
 set -euo pipefail
@@ -25,7 +26,7 @@ stem=${stem// /_}
 for t in "${times[@]}"; do
   # The clip is asked for 10 s after the window opens, when the avatar has loaded.
   if [ -n "${HOLD:-}" ]; then ask="{\"hold\":{\"clip\":\"$clip\",\"at\":$t}}"; wait=2; else ask="{\"play\":\"$clip\"}"; wait=$t; fi
-  { [ -z "${TURN:-}" ] || echo "{\"turn\":$TURN}"; echo "$ask"; } >"$run/play.json"
+  { [ -z "${LEGS:-}" ] || echo '{"clip_legs":true}'; [ -z "${TURN:-}" ] || echo "{\"turn\":$TURN}"; echo "$ask"; } >"$run/play.json"
   CMD="RIGGY_POSE_LOG=$out/${stem}_$t.pose.csv XDG_RUNTIME_DIR=$run RIGGY_CONFIG=$run/riggy.toml nix develop -c target/debug/riggy" \
     GRAB=root LOG="$out/$stem.log" agent-screenshot "$out/${stem}_$t.png" "sleep 10" "exec --sync sh -c 'nc -U -N $run/riggy-control.sock <$run/play.json'" "sleep $wait" | tail -1
 done

@@ -42,6 +42,14 @@ pub struct Collision {
     pub ranges: Vec<(usize, usize)>,
 }
 
+/// Whether the clips move the legs, as with the legs switch on (`clip_legs`): the user's setting, or `RIGGY_LEGS=0`/`1`. Off, the legs stay in the rest pose, where riggy's stance would bend them.
+pub fn clip_legs() -> bool {
+    match std::env::var("RIGGY_LEGS") {
+        Ok(v) => v != "0",
+        Err(_) => riggy::settings::Settings::load().clip_legs,
+    }
+}
+
 /// The pack's calibration of the clip `name` for the avatar file `avatar`, as the tray reads it: the user's file, else the default.
 pub fn pack_calibration(name: &str, avatar: &str) -> Option<Calibration> {
     let stem = Path::new(avatar).file_stem().unwrap().to_str().unwrap().to_string();
@@ -61,7 +69,8 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     let body = Body::new(&std::fs::read(&path).unwrap(), &rig).unwrap();
     let clip = load_clip(name);
     let (h, nodes) = humanoid(&rig);
-    let r = retarget(&clip, calibration, &h, |b| !is_leg(b) && !is_face(b));
+    let legs = clip_legs();
+    let r = retarget(&clip, calibration, &h, |b| (legs || !is_leg(b)) && !is_face(b));
 
     let rest = rig.worlds(&HashMap::new());
     let pairs = body.pairs();
@@ -106,6 +115,7 @@ fn collision_report() {
     let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_neutral".into());
     let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
     let (found, frames, fps) = collisions(&name, &avatar);
+    println!("legs from the clip: {}", clip_legs());
     println!("{name} on {avatar}: {frames} frames at {fps} fps, {} colliding pairs (deeper than {} cm)", found.len(), TOLERANCE * 100.0);
     for c in &found {
         let seconds: Vec<String> = c.ranges.iter().map(|&(s, e)| format!("{:.2}–{:.2} s", s as f32 / fps, e as f32 / fps)).collect();
