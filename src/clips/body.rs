@@ -60,6 +60,11 @@ const TRUNK: [&str; 8] = ["hips", "spine", "chest", "upperChest", "neck", "head"
 /// Grid cell size and the farthest distance to a part's vertex that counts, in metres.
 const CELL: f32 = 0.02;
 const SEARCH: f32 = 0.06;
+/// Length, in metres, over which a part's smooth shape fades out at its ends.
+const TAPER: f32 = 0.03;
+
+/// The star shape's weight against the nearby vertices' (each up to 1), which only counts where hardly a vertex is near.
+const STAR_WEIGHT: f32 = 0.02;
 
 fn cell(p: Vec3) -> IVec3 {
     (p / CELL).floor().as_ivec3()
@@ -114,12 +119,34 @@ impl Part {
         if self.surface.is_empty() {
             return Some((star, outward()));
         }
-        match self.nearest(p) {
-            Some((v, n)) => {
-                let behind = -(p - v).dot(n);
-                (behind > 0.0).then_some((behind, n))
+        // The surface near `p`: every vertex within [`SEARCH`], weighted down to nothing at that distance, so depth and direction change smoothly as `p` moves past sparse vertices. Deep inside, where no vertex is near, the star's depth and the direction away from the axis take over, also smoothly.
+        let (mut behind, mut normal, mut weight) = (STAR_WEIGHT * star, STAR_WEIGHT * outward(), STAR_WEIGHT);
+        self.near(p, |v, n, d| {
+            let w = (1.0 - d / SEARCH).powi(2);
+            behind += w * -(p - v).dot(n);
+            normal += w * n;
+            weight += w;
+        });
+        let behind = behind / weight;
+        (behind > 0.0).then_some((behind, normal.normalize_or(outward())))
+    }
+
+    /// Calls `visit` with every vertex within [`SEARCH`] of `p`: position, normal and distance.
+    fn near(&self, p: Vec3, mut visit: impl FnMut(Vec3, Vec3, f32)) {
+        let c = cell(p);
+        let reach = (SEARCH / CELL).ceil() as i32;
+        for x in -reach..=reach {
+            for y in -reach..=reach {
+                for z in -reach..=reach {
+                    for &i in self.grid.get(&(c + IVec3::new(x, y, z))).into_iter().flatten() {
+                        let (v, n) = self.surface[i as usize];
+                        let d = v.distance(p);
+                        if d < SEARCH {
+                            visit(v, n, d);
+                        }
+                    }
+                }
             }
-            None => Some((star, outward())),
         }
     }
 
@@ -165,6 +192,35 @@ impl Part {
         let r = radial.length();
         let radius = self.radii[slice][self.sector(radial)];
         (r < radius).then_some(radius - r)
+    }
+
+    /// How deep the bone-frame point `p` lies in the part's smooth shape, and the direction out of it (bone frame); `None` outside. The smooth shape interpolates the star's radii between slice and sector centres, and tapers to nothing at the ends of the slices, so depth and direction change continuously with `p` and the direction points away from the axis however deep `p` lies. For pushing points out; [`Part::depth`] measures more exactly near the surface.
+    pub fn field(&self, p: Vec3) -> Option<(f32, Vec3)> {
+        let d = p - self.origin;
+        let t = d.dot(self.axis);
+        if t <= self.from || t >= self.to {
+            return None;
+        }
+        let radial = d - self.axis * t;
+        let r = radial.length();
+        let u = ((t - self.from) / (self.to - self.from) * SLICES as f32 - 0.5).clamp(0.0, SLICES as f32 - 1.0);
+        let side = self.axis.cross(self.across);
+        let angle = radial.dot(side).atan2(radial.dot(self.across));
+        let v = (angle + std::f32::consts::PI) / std::f32::consts::TAU * SECTORS as f32 - 0.5;
+        let (u0, v0) = (u.floor() as usize, v.floor());
+        let (fu, fv) = (u - u0 as f32, v - v0);
+        let u1 = (u0 + 1).min(SLICES - 1);
+        let wrap = |s: f32| (s as i32).rem_euclid(SECTORS as i32) as usize;
+        let (s0, s1) = (wrap(v0), wrap(v0 + 1.0));
+        let radius = (1.0 - fu) * ((1.0 - fv) * self.radii[u0][s0] + fv * self.radii[u0][s1]) + fu * ((1.0 - fv) * self.radii[u1][s0] + fv * self.radii[u1][s1]);
+        let sideways = radius - r;
+        let along = (t - self.from).min(self.to - t);
+        if sideways <= 0.0 {
+            return None;
+        }
+        // The way out is always away from the axis; towards an end of the part the depth fades out over [`TAPER`], so a point passing an end leaves without a jump.
+        let fade = (along / TAPER).min(1.0);
+        Some((sideways * fade * fade * (3.0 - 2.0 * fade), radial.normalize_or(self.across)))
     }
 
     /// Name, axis range and largest radius per slice, in centimetres, for checking the shapes by eye.
@@ -365,6 +421,25 @@ impl Body {
             }
         }
         pairs
+    }
+
+    /// Every point of part `points` inside part `shape`'s smooth shape ([`Part::field`]) at `worlds`, deeper than it lies there in the rest pose `rest`: avatar-space position, outward direction and depth beyond the rest pose.
+    pub fn pushes(&self, points: usize, shape: usize, worlds: &[Affine3A], rest: &[Affine3A]) -> Vec<(Vec3, Vec3, f32)> {
+        let (p, s) = (&self.parts[points], &self.parts[shape]);
+        if HOLLOW.contains(&s.name.as_str()) || is_finger(&s.name) {
+            return Vec::new();
+        }
+        let (shape_world, point_world) = (rigid(worlds[s.node]), rigid(worlds[p.node]));
+        let posed = shape_world.inverse() * point_world;
+        let still = rigid(rest[s.node]).inverse() * rigid(rest[p.node]);
+        p.points
+            .iter()
+            .filter_map(|&q| {
+                let (depth, out) = s.field(posed.transform_point3(q))?;
+                let before = s.field(still.transform_point3(q)).map_or(0.0, |f| f.0);
+                (depth > before).then(|| (point_world.transform_point3(q), shape_world.transform_vector3(out), depth - before))
+            })
+            .collect()
     }
 
     /// For each pair of [`Body::pairs`], the deepest point of either part inside the other with every node posed at `worlds`, beyond how deep it lies in the rest pose `rest`; in metres, 0 when apart.

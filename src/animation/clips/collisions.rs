@@ -12,7 +12,7 @@ use riggy::clips::body::Body;
 use riggy::clips::rig::Rig;
 
 use super::clearance::Clearance;
-use super::retarget::{Retargeted, retarget};
+use super::retarget::{Retargeted, retarget, retarget_with};
 use super::sticks::{humanoid, load_clip, load_rig};
 use super::{is_face, is_leg};
 use crate::avatar::{Humanoid, HumanoidBone as B};
@@ -72,9 +72,16 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     let (h, nodes) = humanoid(&rig);
     let legs = clip_legs();
     let include = |b| (legs || !is_leg(b)) && !is_face(b);
-    let r = retarget(&clip, calibration, &h, include);
-    // The arms land on the body's surface as riggy lands them (`RIGGY_CLEAR=0`: as the clip has them).
+    let mut r = retarget(&clip, calibration, &h, include);
+    // The clip adapted to the avatar's body and the arms landed on its surface as riggy does (`RIGGY_CLEAR=0`: as the clip has them).
     let clearance = std::env::var("RIGGY_CLEAR").map_or(true, |v| v != "0").then(|| Clearance::new(rig.clone(), body.clone()));
+    if let Some(c) = &clearance {
+        let swings = c.swings(&h, &r);
+        if !swings.is_empty() {
+            println!("adapted: arms swung out by up to {:.0}°", swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max).to_degrees());
+            r = retarget_with(&clip, calibration, &h, include, &swings);
+        }
+    }
     let mut most = 0.0f32;
 
     let rest = rig.worlds(&HashMap::new());
@@ -274,4 +281,74 @@ fn app_collisions() {
             println!("{t:6.2} s: {}", hits.join("; "));
         }
     }
+}
+
+/// How smoothly the contact rule moves the arms: plays the clip at its frame rate with [`Clearance::corrections`] smoothed as riggy smooths them (`CONTACT_LAG`), and prints the largest frame-to-frame jumps of the correction's own displacement of the hands and fingertips (second differences, in millimetres).
+#[test]
+#[ignore = "reads the user's installed clips and avatar"]
+fn contact_smoothness() {
+    let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_neutral".into());
+    let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
+    let lag: f32 = std::env::var("RIGGY_LAG").ok().and_then(|s| s.parse().ok()).unwrap_or(super::CONTACT_LAG);
+    let rig = load_rig(&avatar);
+    let path = avatar.replacen('~', &std::env::var("HOME").unwrap(), 1);
+    let body = Body::new(&std::fs::read(&path).unwrap(), &rig).unwrap();
+    let clearance = Clearance::new(rig.clone(), body);
+    let clip = load_clip(&name);
+    let (h, nodes) = humanoid(&rig);
+    let legs = clip_legs();
+    let include = |b| (legs || !is_leg(b)) && !is_face(b);
+    let calibration = pack_calibration(&name, &avatar);
+    let mut r = retarget(&clip, calibration.as_ref(), &h, include);
+    let swings = clearance.swings(&h, &r);
+    if !swings.is_empty() {
+        r = retarget_with(&clip, calibration.as_ref(), &h, include, &swings);
+    }
+    let tips = [B::LeftHand, B::RightHand, B::LeftIndexDistal, B::RightIndexDistal, B::LeftMiddleDistal, B::RightMiddleDistal, B::LeftThumbDistal, B::RightThumbDistal];
+    let follow = 1.0 - (-1.0 / clip.fps / lag).exp();
+    let mut applied: HashMap<B, Quat> = HashMap::new();
+    let mut offsets: Vec<HashMap<B, Vec3>> = Vec::new();
+    for f in 0..clip.frames {
+        let plain = pose_worlds(&rig, &h, &nodes, &r, f);
+        let rotations: HashMap<B, Quat> = nodes.iter().map(|(&b, &n)| (b, plain_local(&rig, &plain, n))).collect();
+        let mut wanted: HashMap<B, Quat> = clearance.corrections(&rotations).into_iter().map(|(b, q)| (b, (q * rotations[&b].inverse()).normalize())).collect();
+        if let Ok(range) = std::env::var("RIGGY_AT") {
+            let (from, to) = range.split_once('-').unwrap();
+            let t = f as f32 / clip.fps;
+            if t >= from.parse().unwrap() && t <= to.parse().unwrap() {
+                let mut list: Vec<String> = wanted.iter().map(|(b, q)| format!("{b:?} {:.0}°", q.to_axis_angle().1.to_degrees())).collect();
+                list.sort();
+                let worlds = clearance.worlds_of(&rotations);
+                let hits = clearance.contacts(&worlds);
+                println!("{t:.2} s: {} | {hits}", list.join(", "));
+            }
+        }
+        for &b in applied.keys() {
+            wanted.entry(b).or_insert(Quat::IDENTITY);
+        }
+        applied = wanted.into_iter().map(|(b, t)| (b, applied.get(&b).copied().unwrap_or(Quat::IDENTITY).slerp(t, follow))).collect();
+        let corrected: HashMap<B, Quat> = rotations.iter().map(|(&b, &q)| (b, applied.get(&b).map_or(q, |a| (*a * q).normalize()))).collect();
+        let worlds = clearance.worlds_of(&corrected);
+        offsets.push(tips.iter().filter_map(|b| Some((*b, (Vec3::from(worlds[*nodes.get(b)?].translation) - Vec3::from(plain[*nodes.get(b)?].translation)) * 1000.0))).collect());
+    }
+    let mut kicks: Vec<(f32, usize, B)> = Vec::new();
+    for f in 1..offsets.len().saturating_sub(1) {
+        for b in tips {
+            let (Some(a), Some(m), Some(c)) = (offsets[f - 1].get(&b), offsets[f].get(&b), offsets[f + 1].get(&b)) else { continue };
+            kicks.push(((*c - 2.0 * *m + *a).length(), f, b));
+        }
+    }
+    kicks.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let largest = offsets.iter().flat_map(|o| o.values()).map(|v| v.length()).fold(0.0, f32::max);
+    println!("{name}, lag {lag} s: largest displacement {largest:.0} mm; frames with a jump over 5/10/20 mm: {}/{}/{}", kicks.iter().filter(|k| k.0 > 5.0).count(), kicks.iter().filter(|k| k.0 > 10.0).count(), kicks.iter().filter(|k| k.0 > 20.0).count());
+    for (d, f, b) in kicks.iter().take(8) {
+        println!("  {d:5.1} mm at {:.2} s {b:?}", *f as f32 / clip.fps);
+    }
+}
+
+/// Node `n`'s local rotation in `worlds`.
+fn plain_local(rig: &Rig, worlds: &[Affine3A], n: usize) -> Quat {
+    let rotation = |a: &Affine3A| a.to_scale_rotation_translation().1;
+    let parent = rig.parents[n].map_or(Quat::IDENTITY, |p| rotation(&worlds[p]));
+    (parent.inverse() * rotation(&worlds[n])).normalize()
 }
