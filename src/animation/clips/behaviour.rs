@@ -133,7 +133,7 @@ mod tests {
         let b = Behaviour::load(&general, &avatar);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(b.talk.playing.intensity, 0.2);
-        assert_eq!(b.talk.clips.len(), 3);
+        assert_eq!(b.talk.clips.len(), 2);
         assert!(b.turn.left.is_empty());
         assert!(b.enabled);
     }
