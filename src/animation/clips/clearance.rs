@@ -28,11 +28,27 @@ const ARMS: [B; 2] = [B::LeftUpperArm, B::RightUpperArm];
 /// The adaptation of a clip: depth into the hips and legs (and of the upper arm into the trunk's side) left to the runtime contact, in metres; the largest swing, in radians; and the seconds it moves out before such a contact and back after it.
 pub const ADAPT_ALLOWED: f32 = 0.01;
 const ADAPT_MOST: f32 = 0.7;
+/// The largest turn forward at the shoulders, in radians (about 35°).
+const FORWARD_MOST: f32 = 0.6;
 const RAMP: f32 = 0.3;
-/// The parts a clip is adapted to keep the arms out of, and those only the upper arm is kept out of (a hand or forearm in front of the chest is a gesture a swing to the side would spoil).
+/// The parts a clip is adapted to keep the arms out of, and those only the upper arm is kept out of by a swing to the side (a hand or forearm in front of the trunk is a gesture a swing to the side would spoil; the arms turn forward instead).
 const OBSTACLES: [&str; 5] = ["hips", "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg"];
 const FLANKS: [&str; 3] = ["spine", "chest", "upperChest"];
 const HANDS: [B; 2] = [B::LeftHand, B::RightHand];
+
+/// How far an arm turns at the shoulder to adapt a clip to the avatar's body ([`Clearance::swings`]), in radians: out to the side, and forward (the turn forward applied after the one out).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swing {
+    pub out: f32,
+    pub forward: f32,
+}
+
+impl Swing {
+    /// The larger of the two turns.
+    pub fn most(self) -> f32 {
+        self.out.max(self.forward)
+    }
+}
 
 /// The rig of the avatar file `path`: a VRM's own, or a GLB's with riggy's mapping file of the same name.
 pub fn load_rig(path: &Path) -> Result<Rig, String> {
@@ -77,8 +93,10 @@ pub struct Clearance {
     arm_nodes: [Vec<usize>; 2],
     /// Node → humanoid bone.
     bones: HashMap<usize, B>,
-    /// For each arm, the pairs a clip is adapted for: its parts with the hips and legs, its upper arm with the trunk's side.
+    /// For each arm, the pairs a clip is adapted for by a swing to the side: its parts with the hips and legs, its upper arm with the trunk's side.
     adapt: [Vec<(usize, usize)>; 2],
+    /// For each arm, the pairs a clip is adapted for by a turn forward: its forearm, hand and fingers with the trunk.
+    front: [Vec<(usize, usize)>; 2],
     /// Each foot's sole: its vertices on the floor at rest, in the foot's frame (metres, without scale).
     pub soles: Vec<(B, Vec<Vec3>)>,
 }
@@ -130,8 +148,13 @@ impl Clearance {
             pairs.extend(upper.into_iter().flat_map(|u| FLANKS.iter().filter_map(|n| index(n)).map(move |f| (u, f))));
             pairs
         });
+        let front = std::array::from_fn(|side: usize| {
+            let upper = nodes.get(&ARMS[side]).and_then(|&n| body.parts.iter().position(|p| p.node == n));
+            let below: Vec<usize> = (0..body.parts.len()).filter(|&i| in_arm(i, side) && Some(i) != upper).collect();
+            below.iter().flat_map(|&a| FLANKS.iter().filter_map(|n| index(n)).map(move |f| (a, f))).collect()
+        });
         let soles = soles(&body, &rest, &nodes);
-        Self { rig, body, rest, nodes, pairs, arm_nodes, bones, adapt, soles }
+        Self { rig, body, rest, nodes, pairs, arm_nodes, bones, adapt, front, soles }
     }
 
     /// Rest position of a humanoid bone, in metres.
@@ -152,16 +175,16 @@ impl Clearance {
         self.rig.worlds(&rotations)
     }
 
-    /// How deep the arm of `side` goes into what a clip is adapted for ([`Clearance::swings`]) at `worlds`, beyond the rest pose, in metres.
-    fn adapt_depth(&self, worlds: &[Affine3A], side: usize) -> f32 {
-        self.body.penetrations(&self.adapt[side], worlds, &self.rest).iter().map(|p| p.depth).fold(0.0, f32::max)
+    /// How deep the arm of `side` goes into `pairs` at `worlds`, beyond the rest pose, in metres.
+    fn depth(&self, pairs: &[(usize, usize)], worlds: &[Affine3A]) -> f32 {
+        self.body.penetrations(pairs, worlds, &self.rest).iter().map(|p| p.depth).fold(0.0, f32::max)
     }
 
-    /// `worlds` with the arm of `side` swung out at the shoulder by `angle` radians about the avatar's front axis.
-    fn swung(&self, worlds: &[Affine3A], side: usize, angle: f32) -> Vec<Affine3A> {
+    /// `worlds` with the arm of `side` turned at the shoulder by `turn` (avatar space).
+    fn turned(&self, worlds: &[Affine3A], side: usize, turn: Quat) -> Vec<Affine3A> {
         let Some(&shoulder) = self.nodes.get(&ARMS[side]) else { return worlds.to_vec() };
         let pivot = Vec3::from(worlds[shoulder].translation);
-        let turn = Affine3A::from_translation(pivot) * Affine3A::from_rotation_z(if side == 0 { angle } else { -angle }) * Affine3A::from_translation(-pivot);
+        let turn = Affine3A::from_translation(pivot) * Affine3A::from_quat(turn) * Affine3A::from_translation(-pivot);
         let mut out = worlds.to_vec();
         for &n in &self.arm_nodes[side] {
             out[n] = turn * worlds[n];
@@ -169,34 +192,48 @@ impl Clearance {
         out
     }
 
-    /// Adapts a clip to the avatar's body: for each frame of `clip` on `h`, the swing out at the shoulder of the left and right arm, in radians, that keeps hands, forearms and fingers out of the hips and legs and the upper arms out of the trunk's side where the actor's slimmer body let them in. The swings are widened by [`RAMP`] on both sides and averaged over as much, so the arm moves out smoothly before such a contact and back after it, far enough at every frame. Empty where no frame needs one. The runtime contact ([`Clearance::resolve`]) handles what is left.
-    pub fn swings(&self, h: &Humanoid, clip: &Retargeted) -> Vec<[f32; 2]> {
-        let needed: Vec<[f32; 2]> = (0..clip.frames)
+    /// The smallest angle up to `most` at which `depth(angle)` is within [`ADAPT_ALLOWED`]: 0 where it already is, and also where no angle up to `most` brings it there (the turn would not help, and the runtime contact does what it can).
+    fn least(depth: impl Fn(f32) -> f32, most: f32) -> f32 {
+        if depth(0.0) <= ADAPT_ALLOWED || depth(most) > ADAPT_ALLOWED {
+            return 0.0;
+        }
+        let (mut low, mut high) = (0.0, most);
+        for _ in 0..8 {
+            let mid = 0.5 * (low + high);
+            if depth(mid) > ADAPT_ALLOWED { low = mid } else { high = mid }
+        }
+        high
+    }
+
+    /// Adapts a clip to the avatar's body where the actor's slimmer body let the arms in: for each frame of `clip` on `h`, how far each arm turns at the shoulder.
+    ///
+    /// - Forward, where forearm, hand or fingers go into the trunk (arms folded or a hand on the chest in front of a fuller chest or belly): the arm turns forward just far enough, both arms by the same angle where both need it, so arms that hold each other keep their hold (both turn about the one line through the shoulders).
+    /// - Out to the side, then, where hands, forearms and fingers go into the hips and legs, or the upper arm into the trunk's side.
+    ///
+    /// A turn is taken only where it clears the contact within its largest angle. The turns are widened by [`RAMP`] on both sides and averaged over as much, so the arm moves smoothly before such a contact and back after it, far enough at every frame. Empty where no frame needs one. The runtime contact ([`Clearance::resolve`]) handles what is left.
+    pub fn swings(&self, h: &Humanoid, clip: &Retargeted) -> Vec<[Swing; 2]> {
+        let forward = |angle: f32| Quat::from_rotation_x(-angle);
+        let out = |side: usize, angle: f32| Quat::from_rotation_z(if side == 0 { angle } else { -angle });
+        let needed: Vec<[Swing; 2]> = (0..clip.frames)
             .map(|f| {
                 let worlds = self.worlds(h, clip, f);
+                let mut ahead: [f32; 2] = std::array::from_fn(|side| Self::least(|a| self.depth(&self.front[side], &self.turned(&worlds, side, forward(a))), FORWARD_MOST));
+                if ahead[0] > 0.0 && ahead[1] > 0.0 {
+                    ahead = [ahead[0].max(ahead[1]); 2];
+                }
                 std::array::from_fn(|side| {
-                    if self.adapt_depth(&worlds, side) <= ADAPT_ALLOWED {
-                        return 0.0;
-                    }
-                    if self.adapt_depth(&self.swung(&worlds, side, ADAPT_MOST), side) > ADAPT_ALLOWED {
-                        return ADAPT_MOST;
-                    }
-                    let (mut low, mut high) = (0.0, ADAPT_MOST);
-                    for _ in 0..8 {
-                        let mid = 0.5 * (low + high);
-                        if self.adapt_depth(&self.swung(&worlds, side, mid), side) > ADAPT_ALLOWED { low = mid } else { high = mid }
-                    }
-                    high
+                    let worlds = self.turned(&worlds, side, forward(ahead[side]));
+                    let aside = Self::least(|a| self.depth(&self.adapt[side], &self.turned(&worlds, side, out(side, a))), ADAPT_MOST);
+                    Swing { out: aside, forward: ahead[side] }
                 })
             })
             .collect();
-        if needed.iter().all(|n| n[0] == 0.0 && n[1] == 0.0) {
+        if needed.iter().all(|n| n.iter().all(|s| *s == Swing::default())) {
             return Vec::new();
         }
         let reach = (RAMP * clip.fps).round().max(1.0) as usize;
         let window = |len: usize, f: usize| f.saturating_sub(reach)..(f + reach + 1).min(len);
-        let per_side: [Vec<f32>; 2] = std::array::from_fn(|side| {
-            let values: Vec<f32> = needed.iter().map(|n| n[side]).collect();
+        let smoothed = |values: Vec<f32>| -> Vec<f32> {
             let widened: Vec<f32> = (0..values.len()).map(|f| values[window(values.len(), f)].iter().copied().fold(0.0, f32::max)).collect();
             (0..widened.len())
                 .map(|f| {
@@ -204,8 +241,9 @@ impl Clearance {
                     w.iter().sum::<f32>() / w.len() as f32
                 })
                 .collect()
-        });
-        (0..clip.frames).map(|f| [per_side[0][f], per_side[1][f]]).collect()
+        };
+        let per_side: [(Vec<f32>, Vec<f32>); 2] = std::array::from_fn(|side| (smoothed(needed.iter().map(|n| n[side].out).collect()), smoothed(needed.iter().map(|n| n[side].forward).collect())));
+        (0..clip.frames).map(|f| std::array::from_fn(|side| Swing { out: per_side[side].0[f], forward: per_side[side].1[f] })).collect()
     }
 
     /// Every node's world transform with the humanoid bones' local rotations `rotations`.

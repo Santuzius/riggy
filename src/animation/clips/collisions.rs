@@ -78,7 +78,8 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     if let Some(c) = &clearance {
         let swings = c.swings(&h, &r);
         if !swings.is_empty() {
-            println!("adapted: arms swung out by up to {:.0}°", swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max).to_degrees());
+            let most = |part: fn(&super::clearance::Swing) -> f32| swings.iter().flat_map(|s| s.iter()).map(part).fold(0.0, f32::max).to_degrees();
+            println!("adapted: arms swung out by up to {:.0}°, forward by up to {:.0}°", most(|s| s.out), most(|s| s.forward));
             r = retarget_with(&clip, calibration, &h, include, &swings);
         }
     }

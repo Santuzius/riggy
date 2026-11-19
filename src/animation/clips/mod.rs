@@ -338,8 +338,8 @@ impl Player {
         if swings.is_empty() {
             return Some(Arc::new(plain));
         }
-        let most = swings.iter().flat_map(|s| s.iter()).copied().fold(0.0, f32::max);
-        eprintln!("riggy: animation {}: arms swung out by up to {:.0}° for the avatar's body", file.key(), most.to_degrees());
+        let most = swings.iter().flat_map(|s| s.iter()).map(|s| s.most()).fold(0.0, f32::max);
+        eprintln!("riggy: animation {}: arms turned at the shoulder by up to {:.0}° for the avatar's body", file.key(), most.to_degrees());
         Some(Arc::new(retarget_with(&clip, calibration.as_ref(), h, include, &swings)))
     }
 
