@@ -1,5 +1,7 @@
 //! Off-screen collision report of a clip on an avatar: poses the avatar as `play` does, with the pack's calibration for the avatar, and lists where body parts go into each other ([`riggy::clips::body`]).
 //!
+//! It also lists the joints bent beyond what a body can do ([`super::joints`]).
+//!
 //! `RIGGY_CLIP=idle_neutral RIGGY_VRM=~/.local/share/riggy/models/cyborg_girl.glb cargo test --bin riggy -- --ignored collision_report --nocapture`
 
 use std::collections::HashMap;
@@ -65,6 +67,50 @@ pub fn collisions(name: &str, avatar: &str) -> (Vec<Collision>, usize, f32) {
 
 /// The clip `name` on the avatar file `avatar` with `calibration`.
 pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibration>) -> (Vec<Collision>, usize, f32) {
+    let r = report_with(name, avatar, calibration);
+    (r.collisions, r.frames, r.fps)
+}
+
+/// A joint limit a clip goes beyond on an avatar ([`super::joints`]).
+#[derive(Debug, Clone)]
+pub struct Beyond {
+    pub what: String,
+    /// The most degrees beyond the limit, and the frame.
+    pub by: f32,
+    pub frame: usize,
+    pub ranges: Vec<(usize, usize)>,
+}
+
+/// What the report finds in a clip on an avatar.
+pub struct Report {
+    pub collisions: Vec<Collision>,
+    pub beyond: Vec<Beyond>,
+    pub frames: usize,
+    pub fps: f32,
+}
+
+/// The frame ranges where `over(frame)` holds.
+fn ranges(frames: usize, over: impl Fn(usize) -> bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for f in 0..frames {
+        match (start, over(f)) {
+            (None, true) => start = Some(f),
+            (Some(s), false) => {
+                out.push((s, f - 1));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        out.push((s, frames - 1));
+    }
+    out
+}
+
+/// The collisions and joint limits of the clip `name` on the avatar file `avatar` with `calibration`.
+pub fn report_with(name: &str, avatar: &str, calibration: Option<&Calibration>) -> Report {
     let rig = load_rig(avatar);
     let path = avatar.replacen('~', &std::env::var("HOME").unwrap(), 1);
     let body = Body::new(&std::fs::read(&path).unwrap(), &rig).unwrap();
@@ -88,6 +134,7 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
     let rest = rig.worlds(&HashMap::new());
     let pairs = body.pairs();
     let mut depths: Vec<Vec<(f32, String)>> = vec![Vec::new(); pairs.len()];
+    let mut limits: Vec<HashMap<String, f32>> = Vec::new();
     for f in 0..clip.frames {
         let mut worlds = pose_worlds(&rig, &h, &nodes, &r, f);
         if let Some(c) = &clearance {
@@ -101,6 +148,7 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
                 most = most.max(t.to_degrees());
             }
         }
+        limits.push(super::joints::beyond_limits(&worlds, &rest, &nodes).into_iter().collect());
         for (i, p) in body.penetrations(&pairs, &worlds, &rest).into_iter().enumerate() {
             depths[i].push((p.depth, format!("{} into {} ({:.0} % down {})", body.parts[p.point].name, body.parts[p.shape].name, p.along * 100.0, body.parts[p.point].name)));
         }
@@ -114,25 +162,23 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
         if depth < TOLERANCE {
             continue;
         }
-        let mut ranges = Vec::new();
-        let mut start = None;
-        for (f, (d, _)) in depths[i].iter().enumerate() {
-            match (start, *d >= TOLERANCE) {
-                (None, true) => start = Some(f),
-                (Some(s), false) => {
-                    ranges.push((s, f - 1));
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-        if let Some(s) = start {
-            ranges.push((s, clip.frames - 1));
-        }
+        let ranges = ranges(clip.frames, |f| depths[i][f].0 >= TOLERANCE);
         out.push(Collision { parts: (body.parts[a].name.clone(), body.parts[b].name.clone()), depth, frame, into, ranges });
     }
     out.sort_by(|x, y| y.depth.total_cmp(&x.depth));
-    (out, clip.frames, clip.fps)
+    let mut names: Vec<&String> = limits.iter().flat_map(|l| l.keys()).collect();
+    names.sort();
+    names.dedup();
+    let mut beyond: Vec<Beyond> = names
+        .into_iter()
+        .map(|what| {
+            let at = |f: usize| limits[f].get(what).copied().unwrap_or(0.0);
+            let frame = (0..clip.frames).max_by(|&a, &b| at(a).total_cmp(&at(b))).unwrap_or(0);
+            Beyond { what: what.clone(), by: at(frame), frame, ranges: ranges(clip.frames, |f| at(f) > 0.0) }
+        })
+        .collect();
+    beyond.sort_by(|x, y| y.by.total_cmp(&x.by));
+    Report { collisions: out, beyond, frames: clip.frames, fps: clip.fps }
 }
 
 /// See the module documentation.
@@ -141,12 +187,16 @@ pub fn collisions_with(name: &str, avatar: &str, calibration: Option<&Calibratio
 fn collision_report() {
     let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_neutral".into());
     let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
-    let (found, frames, fps) = collisions(&name, &avatar);
+    let Report { collisions: found, beyond, frames, fps } = report_with(&name, &avatar, pack_calibration(&name, &avatar).as_ref());
     println!("legs from the clip: {}", clip_legs());
+    let during = |ranges: &[(usize, usize)]| ranges.iter().map(|&(s, e)| format!("{:.2}–{:.2} s", s as f32 / fps, e as f32 / fps)).collect::<Vec<_>>().join(", ");
     println!("{name} on {avatar}: {frames} frames at {fps} fps, {} colliding pairs (deeper than {} cm)", found.len(), TOLERANCE * 100.0);
     for c in &found {
-        let seconds: Vec<String> = c.ranges.iter().map(|&(s, e)| format!("{:.2}–{:.2} s", s as f32 / fps, e as f32 / fps)).collect();
-        println!("  {:.1} cm  {} at {:.2} s; during {}", c.depth * 100.0, c.into, c.frame as f32 / fps, seconds.join(", "));
+        println!("  {:.1} cm  {} at {:.2} s; during {}", c.depth * 100.0, c.into, c.frame as f32 / fps, during(&c.ranges));
+    }
+    println!("{} joints beyond what a body can do", beyond.len());
+    for b in &beyond {
+        println!("  {:.0}° beyond: {} at {:.2} s; during {}", b.by, b.what, b.frame as f32 / fps, during(&b.ranges));
     }
 }
 
@@ -162,7 +212,7 @@ fn print_parts() {
     }
 }
 
-/// Prints, for every installed clip, its deepest collisions on the avatar beyond the reference clip `idle_neutral`'s on the same pair of parts.
+/// Prints, for every installed clip, its deepest collisions on the avatar beyond the reference clip `idle_neutral`'s on the same pair of parts, and the joint limits it goes beyond.
 #[test]
 #[ignore = "reads the user's installed clips and avatar"]
 fn collision_survey() {
@@ -171,8 +221,9 @@ fn collision_survey() {
     let allowed = |c: &Collision| reference.iter().find(|r| r.parts == c.parts).map_or(0.0, |r| r.depth);
     for file in riggy::clips::installed() {
         let key = file.key();
-        let (found, _, fps) = collisions(&key, &avatar);
-        let worse: Vec<String> = found.iter().filter(|c| c.depth > allowed(c) + TOLERANCE).take(3).map(|c| format!("{:.1} cm {} at {:.2} s", (c.depth - allowed(c)) * 100.0, c.into, c.frame as f32 / fps)).collect();
+        let Report { collisions: found, beyond, fps, .. } = report_with(&key, &avatar, pack_calibration(&key, &avatar).as_ref());
+        let mut worse: Vec<String> = found.iter().filter(|c| c.depth > allowed(c) + TOLERANCE).take(3).map(|c| format!("{:.1} cm {} at {:.2} s", (c.depth - allowed(c)) * 100.0, c.into, c.frame as f32 / fps)).collect();
+        worse.extend(beyond.iter().take(3).map(|b| format!("{:.0}° beyond: {} at {:.2} s", b.by, b.what, b.frame as f32 / fps)));
         println!("{key}: {}", if worse.is_empty() { "clean".into() } else { worse.join("; ") });
     }
 }
@@ -361,4 +412,21 @@ fn standing_clips() {
         let clip = riggy::clips::Clip::load(&file.path, &file.skeletons_dir()).unwrap();
         println!("{:5} {}", riggy::clips::calibration::stands(&clip), file.key());
     }
+}
+
+/// The joint limits the actor of a clip goes beyond, on the clip's own skeleton, for telling the clip's from the retargeting's: `RIGGY_CLIP=idle_looking_around cargo test --bin riggy -- --ignored actor_limits --nocapture`.
+#[test]
+#[ignore = "reads the user's installed clips"]
+fn actor_limits() {
+    let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_looking_around".into());
+    let clip = load_clip(&name);
+    let mut worst: HashMap<String, (f32, usize)> = HashMap::new();
+    for f in 0..clip.frames {
+        let turn = |b: B| clip.bones.get(b.as_str()).map(|c| c.rotations[f] * c.rest_rotation.inverse());
+        for (w, by) in super::joints::limits_of(turn, |b| clip.bones.get(b.as_str()).map(|c| c.rest_position)) {
+            let e = worst.entry(w).or_insert((0.0, 0));
+            if by > e.0 { *e = (by, f); }
+        }
+    }
+    println!("{name} actor: {worst:?}");
 }

@@ -7,6 +7,8 @@ mod behaviour;
 mod clearance;
 #[cfg(test)]
 mod collisions;
+#[cfg(test)]
+mod joints;
 mod retarget;
 #[cfg(test)]
 mod sticks;
