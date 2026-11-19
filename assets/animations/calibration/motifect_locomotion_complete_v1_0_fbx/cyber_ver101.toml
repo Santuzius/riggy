@@ -8,6 +8,11 @@ arm_hang = [
     3.71,
     3.52,
 ]
+hips_shift = [
+    0.0007,
+    0.0,
+    -0.0006,
+]
 
 [actor.posture.chest]
 x = 0.31

@@ -24,6 +24,8 @@ pub struct Retargeted {
     #[cfg_attr(not(test), allow(dead_code))]
     /// Per frame, the swing of the left and right arm about the shoulder that brings the actor's hanging arms to the avatar's natural hang (see [`retarget`]).
     pub arm_swings: Vec<[Quat; 2]>,
+    /// Per frame, how far the clip moves the hips from where they stand at rest (avatar space); empty where it leaves them in place.
+    pub hips_shifts: Vec<Vec3>,
 }
 
 /// The arm, 0 left and 1 right, that `bone` belongs to, from the upper arm down to the fingers.
@@ -47,12 +49,23 @@ impl Retargeted {
         self.bones.iter().any(|(b, _)| bones.contains(b))
     }
 
-    /// The rotations at `time` seconds, between the two nearest frames.
-    pub fn sample(&self, time: f32) -> impl Iterator<Item = (B, Quat)> + '_ {
+    /// The two frames around `time` seconds and how far it lies from the first to the second.
+    fn frames_at(&self, time: f32) -> (usize, usize, f32) {
         let at = (time * self.fps).clamp(0.0, self.frames.saturating_sub(1) as f32);
         let (i, f) = (at.floor() as usize, at.fract());
-        let j = (i + 1).min(self.frames.saturating_sub(1));
+        (i, (i + 1).min(self.frames.saturating_sub(1)), f)
+    }
+
+    /// The rotations at `time` seconds, between the two nearest frames.
+    pub fn sample(&self, time: f32) -> impl Iterator<Item = (B, Quat)> + '_ {
+        let (i, j, f) = self.frames_at(time);
         self.bones.iter().map(move |(bone, q)| (*bone, q[i].slerp(q[j], f)))
+    }
+
+    /// The hips' shift at `time` seconds, `None` where the clip leaves the hips in place.
+    pub fn hips_shift(&self, time: f32) -> Option<Vec3> {
+        let (i, j, f) = self.frames_at(time);
+        Some(self.hips_shifts.get(i)?.lerp(*self.hips_shifts.get(j)?, f))
     }
 }
 
@@ -277,6 +290,12 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
             None => d,
         }
     };
+    let mut hips_shifts = hips_shifts(clip, calibration, h, include(B::Hips));
+    let planted = plant_feet(clip, calibration, h, &mut hips_shifts, |b, f| (shared(b) && include(b)).then(|| turn(b, f)));
+    let turn = |b: B, f: usize| match planted.get(f).and_then(|p| p.get(&b)) {
+        Some(&fix) => (fix * turn(b, f)).normalize(),
+        None => turn(b, f),
+    };
     let out = B::ALL
         .iter()
         .copied()
@@ -296,7 +315,101 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
             (b, rotations)
         })
         .collect();
-    Retargeted { fps: clip.fps, frames: clip.frames, bones: out, calibrated: !trunk_posture.is_empty(), arm_swings }
+    Retargeted { fps: clip.fps, frames: clip.frames, bones: out, calibrated: !trunk_posture.is_empty(), arm_swings, hips_shifts }
+}
+
+/// The legs: hip joint, knee, ankle.
+const LEGS: [[B; 3]; 2] = [[B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot], [B::RightUpperLeg, B::RightLowerLeg, B::RightFoot]];
+
+/// Feet: the avatar's legs, posed as the clip's, put the ankles elsewhere than the actor's where the two bodies differ (wider hips, other proportions), so the feet slide as the hips move. Each ankle is moved to where the actor's ankle stands, measured from its place in the actor's natural posture (the calibration's mean turns of hips and legs and its hips shift; the rest pose without one) and scaled to the avatar's legs, from the avatar's ankle at rest. The thigh and the shin turn so the knee stays in the plane the clip bends it in (two-bone inverse kinematics); the foot keeps its angle. Where a leg cannot reach that far, the hips sink until it can. `turn(bone, frame)` is each bone's turn in avatar space as retargeted, `None` for a bone not posed. Per frame, the turns to put before the thighs' and shins'; none where the legs or the hips are not posed.
+fn plant_feet(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, hips_shifts: &mut [Vec3], turn: impl Fn(B, usize) -> Option<Quat>) -> Vec<HashMap<B, Quat>> {
+    let actor = |b: B| clip.bones.get(b.as_str());
+    let Some(actor_hips) = actor(B::Hips) else { return Vec::new() };
+    let rest = |b: B| actor(b).map(|bone| bone.rest_position);
+    let (Some(actor_legs), Some(avatar_legs)) = (leg_length(rest), leg_length(|b| h.position(b))) else { return Vec::new() };
+    if hips_shifts.len() != clip.frames || clip.hips_positions.len() != clip.frames || actor_legs <= 0.0 {
+        return Vec::new();
+    }
+    let scale = avatar_legs / actor_legs;
+    let natural = |b: B| calibration.and_then(|c| c.actor.posture.get(b.as_str())).map_or(Quat::IDENTITY, |t| t.quat());
+    let natural_hips = actor_hips.rest_position + calibration.and_then(|c| c.actor.hips_shift).map_or(Vec3::ZERO, Vec3::from_array);
+    // Per leg and frame: the ankle's target and the leg as retargeted, hip joint, knee and ankle, before the hips sink.
+    struct Leg {
+        target: Vec3,
+        hip: Vec3,
+        knee: Vec3,
+        ankle: Vec3,
+    }
+    let mut legs: Vec<(B, B, f32, f32, Vec<Leg>)> = Vec::new();
+    for [hip, knee, ankle] in LEGS {
+        let (Some(a_hip), Some(a_knee), Some(a_ankle)) = (actor(hip), actor(knee), actor(ankle)) else { continue };
+        let (Some(v_hips), Some(v_hip), Some(v_knee), Some(v_ankle)) = (h.position(B::Hips), h.position(hip), h.position(knee), h.position(ankle)) else { continue };
+        // The actor's ankle from the hips down, its hips at `hips` turned by `m(bone)`.
+        let actor_ankle = |hips: Vec3, m: &dyn Fn(B) -> Quat| hips + m(B::Hips) * (a_hip.rest_position - actor_hips.rest_position) + m(hip) * (a_knee.rest_position - a_hip.rest_position) + m(knee) * (a_ankle.rest_position - a_knee.rest_position);
+        let at_ease = actor_ankle(natural_hips, &natural);
+        let mut frames = Vec::with_capacity(clip.frames);
+        for f in 0..clip.frames {
+            let (Some(d_hips), Some(d_hip), Some(d_knee)) = (turn(B::Hips, f), turn(hip, f), turn(knee, f)) else { break };
+            let m = |b: B| clip.bones[b.as_str()].rotations[f] * clip.bones[b.as_str()].rest_rotation.inverse();
+            let p_hip = v_hips + hips_shifts[f] + d_hips * (v_hip - v_hips);
+            let p_knee = p_hip + d_hip * (v_knee - v_hip);
+            frames.push(Leg { target: v_ankle + scale * (actor_ankle(clip.hips_positions[f], &m) - at_ease), hip: p_hip, knee: p_knee, ankle: p_knee + d_knee * (v_ankle - v_knee) });
+        }
+        if frames.len() == clip.frames {
+            legs.push((hip, knee, v_hip.distance(v_knee), v_knee.distance(v_ankle), frames));
+        }
+    }
+    let mut out = vec![HashMap::new(); clip.frames];
+    for f in 0..clip.frames {
+        // How far the hips sink so each leg reaches its target, stretched no further than nearly straight.
+        let sink = legs
+            .iter()
+            .map(|(_, _, thigh, shin, frames)| {
+                let (leg, most) = (&frames[f], 0.995 * (thigh + shin));
+                let to = leg.target - leg.hip;
+                let flat = to.with_y(0.0).length_squared();
+                if to.length() <= most || flat >= most * most { 0.0 } else { -to.y - (most * most - flat).sqrt() }
+            })
+            .fold(0.0f32, f32::max);
+        hips_shifts[f].y -= sink;
+        for (hip, knee, thigh, shin, frames) in &legs {
+            let leg = &frames[f];
+            let (p_hip, p_knee, p_ankle) = (leg.hip - Vec3::Y * sink, leg.knee - Vec3::Y * sink, leg.ankle - Vec3::Y * sink);
+            let to = leg.target - p_hip;
+            let reach = to.length().clamp((thigh - shin).abs() + 1e-4, thigh + shin - 1e-4);
+            let along = to.normalize_or_zero();
+            let side = (p_knee - p_hip).reject_from_normalized(along).normalize_or_zero();
+            if along == Vec3::ZERO || side == Vec3::ZERO {
+                continue;
+            }
+            let x = (thigh * thigh - shin * shin + reach * reach) / (2.0 * reach);
+            let new_knee = p_hip + x * along + (thigh * thigh - x * x).max(0.0).sqrt() * side;
+            let new_ankle = p_hip + reach * along;
+            let upper = Quat::from_rotation_arc((p_knee - p_hip).normalize(), (new_knee - p_hip).normalize());
+            let lower = Quat::from_rotation_arc((upper * (p_ankle - p_knee)).normalize(), (new_ankle - new_knee).normalize()) * upper;
+            out[f].insert(*hip, upper);
+            out[f].insert(*knee, lower);
+        }
+    }
+    if out.iter().all(HashMap::is_empty) { Vec::new() } else { out }
+}
+
+/// Length of the left leg from the hip joint over the knee to the ankle, from the joints' places.
+fn leg_length(at: impl Fn(B) -> Option<Vec3>) -> Option<f32> {
+    let (hip, knee, ankle) = (at(B::LeftUpperLeg)?, at(B::LeftLowerLeg)?, at(B::LeftFoot)?);
+    Some(hip.distance(knee) + knee.distance(ankle))
+}
+
+/// Hips shift: where the clip moves the hips (`moved`), the avatar's hips move as far from their rest place as the actor's leave their natural place (the rest position moved by the calibration's `actor.hips_shift`), scaled from the actor's leg length to the avatar's. With the legs posed from the clip, the feet then stay where the actor's stand; with riggy's stance, the legs bend to them.
+fn hips_shifts(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, moved: bool) -> Vec<Vec3> {
+    let rest = |b: B| clip.bones.get(b.as_str()).map(|bone| bone.rest_position);
+    let (Some(hips), true) = (rest(B::Hips), moved) else { return Vec::new() };
+    let (Some(actor), Some(avatar)) = (leg_length(rest), leg_length(|b| h.position(b))) else { return Vec::new() };
+    if actor <= 0.0 {
+        return Vec::new();
+    }
+    let natural = hips + calibration.and_then(|c| c.actor.hips_shift).map_or(Vec3::ZERO, Vec3::from_array);
+    clip.hips_positions.iter().map(|&p| (p - natural) * (avatar / actor)).collect()
 }
 
 #[cfg(test)]
@@ -333,6 +446,7 @@ mod tests {
             ]
             .into(),
             neutral: None,
+            hips_positions: Vec::new(),
         };
         let h = humanoid(&[(B::LeftUpperArm, Vec3::new(0.2, 1.4, 0.0)), (B::LeftLowerArm, Vec3::new(0.5, 1.4, 0.0))]);
         let r = retarget(&clip, None, &h, |_| true);

@@ -3,6 +3,7 @@
 //! The actor of a pack stands in their own natural posture (in the neutral clip its bone map names), which an avatar should not copy: riggy keeps the avatar's posture and plays only how far a clip moves away from the actor's. The file holds what that takes:
 //!
 //! - `actor.posture`: each trunk, shoulder, upper arm and leg bone's mean turn in the neutral clip against the clip's rest pose, in avatar space (degrees about X, Y and Z, applied Y, X, Z);
+//! - `actor.hips_shift`: how far the actor's hips stand from the clip's rest position there, on average, in the clip's units (X to the figure's left, Y up, Z forward);
 //! - `actor.arm_hang`: degrees the line from the actor's shoulder to wrist hangs out from vertical there, seen from the front, left and right;
 //! - `approved`: the pack's clips checked on this avatar; riggy lists only these in the tray and plays only these from the behaviour;
 //! - `avatar.arm_hang`: degrees the avatar's arms hang out at ease (riggy's `[idle] arm_angle`).
@@ -62,6 +63,9 @@ pub struct Actor {
     /// Degrees the actor's arms hang out from vertical, left and right.
     #[serde(default)]
     pub arm_hang: Option<[f32; 2]>,
+    /// How far the actor's hips stand from the clip's rest position in their natural posture, in the clip's units; the hips move only as far as the actor leaves it. Without it they move from the rest position.
+    #[serde(default)]
+    pub hips_shift: Option<[f32; 3]>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -124,16 +128,21 @@ impl Calibration {
             (Some(l), Some(r)) => Some([l, r]),
             _ => None,
         };
-        Self { neutral: Some(name.to_owned()), approved: Vec::new(), actor: Actor { posture, arm_hang: arm_hang_actor }, avatar: Avatar { arm_hang } }
+        let hips_shift = neutral.bones.get("hips").filter(|_| !neutral.hips_positions.is_empty()).map(|hips| {
+            let mean = neutral.hips_positions.iter().sum::<Vec3>() / neutral.hips_positions.len() as f32 - hips.rest_position;
+            mean.to_array().map(|v| (v * 1e4).round() / 1e4)
+        });
+        Self { neutral: Some(name.to_owned()), approved: Vec::new(), actor: Actor { posture, arm_hang: arm_hang_actor, hips_shift }, avatar: Avatar { arm_hang } }
     }
 
-    /// The calibration of a clip whose pack has no neutral clip, measured on the clip itself: its mean posture stands in for the actor's natural one, which holds for clips where the actor mostly stands (talking, idling) and takes some of a lean that lasts the whole clip. Where the actor does not stand (sits, kneels, lies), the hips and legs are left out, so they follow the actor's. The arm hang is left out: riggy keeps the arms out of the body frame by frame instead.
+    /// The calibration of a clip whose pack has no neutral clip, measured on the clip itself: its mean posture stands in for the actor's natural one, which holds for clips where the actor mostly stands (talking, idling) and takes some of a lean that lasts the whole clip. Where the actor does not stand (sits, kneels, lies), the hips and legs are left out, so they follow the actor's, and the hips move from the rest position, so they sink as the actor's do. The arm hang is left out: riggy keeps the arms out of the body frame by frame instead.
     pub fn of_itself(clip: &Clip, arm_hang: f32) -> Self {
         let mut c = Self::measure(clip, "", arm_hang);
         c.neutral = None;
         c.actor.arm_hang = None;
         if !stands(clip) {
             c.actor.posture.retain(|name, _| !(name == "hips" || name.ends_with("Leg") || name.ends_with("Foot") || name.ends_with("Toes")));
+            c.actor.hips_shift = None;
         }
         c
     }
@@ -197,7 +206,7 @@ mod tests {
     #[test]
     fn a_turn_survives_the_file() {
         let q = Quat::from_euler(EulerRot::YXZ, 0.2, -0.1, 0.05);
-        let c = Calibration { neutral: Some("idle".into()), approved: vec!["idle".into()], actor: Actor { posture: [("hips".to_owned(), Turn::of(q))].into(), arm_hang: Some([5.0, 6.0]) }, avatar: Avatar::default() };
+        let c = Calibration { neutral: Some("idle".into()), approved: vec!["idle".into()], actor: Actor { posture: [("hips".to_owned(), Turn::of(q))].into(), arm_hang: Some([5.0, 6.0]), hips_shift: Some([0.01, -0.02, 0.0]) }, avatar: Avatar::default() };
         let back: Calibration = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(back, c);
         assert!(back.actor.posture["hips"].quat().angle_between(q) < 1e-3);

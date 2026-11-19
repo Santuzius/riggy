@@ -301,3 +301,39 @@ fn basic_motions_turn_right_on_cyber_ver101() {
 fn basic_motions_turn_right_on_cyborg_girl() {
     check("animation_pack_basic_motions/turn_right", "~/.local/share/riggy/models/cyborg_girl.glb");
 }
+
+/// How far each foot moves over a clip with the legs from the clip, as `play` poses it with the legs switch on: `RIGGY_CLIP=idle_relaxed_weight_shift cargo test --bin riggy -- --ignored feet_stay --nocapture`. For each ankle, the largest horizontal distance from its mean place and its vertical range, in centimetres for a figure 1.7 m tall, next to the actor's own (`RIGGY_UNCALIBRATED=1`: without the pack's calibration).
+#[test]
+#[ignore = "reads the user's installed clips and avatar"]
+fn feet_stay() {
+    let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_relaxed_weight_shift".into());
+    let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
+    let rig = load_rig(&avatar);
+    let clip = load_clip(&name);
+    let (h, nodes) = humanoid(&rig);
+    let calibration = super::collisions::pack_calibration(&name, &avatar).filter(|_| std::env::var_os("RIGGY_UNCALIBRATED").is_none());
+    let r = retarget(&clip, calibration.as_ref(), &h, |b| !is_face(b));
+    let spread = |places: &[Vec3], height: f32| {
+        let mean = places.iter().sum::<Vec3>() / places.len() as f32;
+        let across = places.iter().map(|p| (p - mean).with_y(0.0).length()).fold(0.0, f32::max);
+        let (lo, hi) = places.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+        format!("{:.1} cm across, {:.1} cm up and down", across / height * 170.0, (hi - lo) / height * 170.0)
+    };
+    let rest = rig.worlds(&HashMap::new());
+    let ys: Vec<f32> = nodes.values().map(|&n| rest[n].translation.y).collect();
+    let avatar_height = ys.iter().copied().fold(f32::MIN, f32::max) - ys.iter().copied().fold(f32::MAX, f32::min);
+    let actor_height = clip.bones.values().map(|b| b.rest_position.y).fold(f32::MIN, f32::max) - clip.bones.values().map(|b| b.rest_position.y).fold(f32::MAX, f32::min);
+    for (side, ankle) in [("left", B::LeftFoot), ("right", B::RightFoot)] {
+        let actor: Vec<Vec3> = (0..clip.frames).map(|f| clip_pose(&clip, f)[&ankle] + clip.hips_positions.get(f).map_or(Vec3::ZERO, |p| *p - clip.bones["hips"].rest_position)).collect();
+        let posed: Vec<Vec3> = (0..clip.frames)
+            .map(|f| {
+                let mut rig = rig.clone();
+                if let Some(shift) = r.hips_shifts.get(f) {
+                    rig.locals[nodes[&B::Hips]].translation += h.get(B::Hips).unwrap().local_offset(*shift);
+                }
+                avatar_pose(&rig, &h, &nodes, &r, f)[&ankle]
+            })
+            .collect();
+        println!("{name}, {side} ankle: actor {}; avatar {}", spread(&actor, actor_height), spread(&posed, avatar_height));
+    }
+}
