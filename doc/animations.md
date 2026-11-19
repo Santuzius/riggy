@@ -64,7 +64,8 @@ riggy then calibrates every clip of that skeleton on it, for each avatar:
 - **Trunk** (hips to head) and **shoulders**: the avatar keeps its own posture and moves only as far as the actor leaves theirs, so a bow or a slump still shows in full.
 - **Upper arms** roll about their own axes as the avatar's do at ease in the neutral clip, so shoulder pads and caps face where they face without a clip.
 - **Arms**: the line from shoulder to wrist hangs out from vertical as riggy's idle holds the arms (`[idle] arm_angle`) where the actor's hangs as in the neutral clip; each arm swings out about the shoulder by the difference, fully while it hangs down and not at all once raised to horizontal, so the hands stay clear of wide hips or a coat.
-- **Legs** stay with riggy's stance, which bends them from the clip's pelvis to where the feet stand. The calibration also holds the actor's natural leg turns, so clips that move the legs can keep the avatar's own stance (straight legs, the feet flat or on their toes as the avatar is built). With Advanced settings → "Animations move the legs" every clip moves the legs instead, and riggy's stance (weight shift, feet kept on the floor, stepping after a turn) only poses them while no clip plays: in riggy's own idle and turning.
+- **Legs** stay with riggy's stance, which bends them from the clip's pelvis to where the feet stand. The calibration also holds the actor's natural leg turns, so clips that move the legs can keep the avatar's own stance (straight legs, the feet flat or on their toes as the avatar is built). With Advanced settings → "Animations move the legs" every clip moves the legs instead, on the whole body whatever its set's `bones` say, and riggy's stance (weight shift, feet kept on the floor, stepping after a turn) only poses them while no clip plays: in riggy's own idle and turning.
+- **Hips and feet**: the hips move as far from their place at rest as the actor's leave their natural place (the rest position moved by `actor.hips_shift`), scaled from the actor's leg length to the avatar's; a weight shift moves the pelvis to the side. Where the clip moves the legs, each ankle is then put where the actor's stands, measured from its place in the actor's natural posture and scaled the same way: thigh and shin turn so the knee stays in the plane the clip bends it in, the foot keeps its angle, and where a leg cannot reach that far the hips sink. Without this the feet slide by several centimetres, as the avatar's wider or narrower hips carry the legs elsewhere than the actor's; with it they move no more than the actor's (a few millimetres in the Motifect idle clips). Where riggy's stance poses the legs, it bends them to the moved hips and keeps the feet in place.
 
 The arms do not pass through the body. riggy builds the avatar's body from the model's mesh (one shape per bone, from the vertices that bone moves; hair, coat skirts and the bust, which hang on spring bones, do not count) and keeps the arms out of it in two steps:
 
@@ -81,6 +82,7 @@ approved = ["idle_neutral"]  # clips checked on this avatar: listed in the tray,
 
 [actor]
 arm_hang = [4.71, 4.52]      # degrees the actor's shoulder-to-wrist lines hang out, left and right
+hips_shift = [0.0007, 0.0, -0.0006]  # the actor's mean hips position against the rest pose, in the clip's units (X left, Y up, Z forward)
 
 [actor.posture.chest]        # the actor's natural turn of each trunk, shoulder, upper arm and leg bone against the clip's rest pose,
 x = 0.31                     # degrees about X (positive leans forward), Y (turns left) and Z
@@ -97,7 +99,7 @@ Where the user has no file yet, riggy starts from its default in `assets/animati
 
 `[idle] base` in the behaviour file names a clip that loops whenever no other clip plays, in place of riggy's own idle motion (breathing, sway, head drift, arm pose); it blends into its own start over its last `fade` seconds, so the loop shows no seam. riggy's default is the Motifect pack's `idle_neutral`, used where it is approved on the avatar. Clips leave the eyes and the jaw to riggy's gaze and lip sync.
 
-While a clip moves the torso, the head or the arms, riggy's own breathing, weight shift, head drift and arm pose give way to it there; the stance, blinking and lip sync stay.
+Clips blend into each other bone by bone: the base clip blends in from the rest pose, and every other clip, oldest first, over the pose below it by its share (its fade times its set's `intensity`), each bone's rotation along the shortest arc and the hips' shift in a straight line. A talking clip at `intensity = 0.5` therefore puts the avatar halfway between the base clip's pose and its own; a clip fading out hands its bones back to the pose below. While clips move the torso, the head or the arms, riggy's own breathing, weight shift, head drift and arm pose give way to them there by the same share; the stance, blinking and lip sync stay.
 
 [animation-checks.md](animation-checks.md) lists which clips have been checked on which avatar.
 
@@ -122,8 +124,8 @@ There are three sets, each played only where none of higher priority plays (turn
 
 Every set also has:
 
-- `intensity`: how far the avatar follows the clip, from 0 (not at all) to 1 (fully).
+- `intensity`: how far the avatar follows the clip, from 0 (not at all: the pose below, the base clip or riggy's own motion) to 1 (fully).
 - `fade`: seconds a clip takes to blend in and out; a clip that replaces another also fades the other out at least this fast.
-- `bones`: `"upper"` (spine, head, arms, hands) or `"all"`. The legs and hips are best left to riggy's stance, which keeps the feet on the floor.
+- `bones`: `"upper"` (spine, head, arms, hands) or `"all"`. The legs and hips are best left to riggy's stance, which keeps the feet on the floor; with "Animations move the legs" on, every clip plays on all bones.
 
 A clip is named by its file name without `.glb`, or as `pack/clip` where two packs have one of that name. Clips that are not installed are left out, and a set without any plays nothing.

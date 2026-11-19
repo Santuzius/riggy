@@ -3,9 +3,9 @@
 # A clip is named by its file name without .glb, or as "pack/clip" where two packs have one of that name. Clips that are not installed are left out; a set without any plays nothing, and the avatar moves as without clips.
 #
 # Every set has:
-#   intensity  how far the avatar follows the clip, from 0 (not at all) to 1 (fully); riggy's own idle motion stays on top
+#   intensity  how far the avatar follows the clip, from 0 (not at all: the pose below, the base clip or riggy's own motion) to 1 (fully)
 #   fade       seconds a clip takes to blend in and out
-#   bones      "upper" (spine, head, arms, hands) or "all"; the legs and hips are best left to riggy's stance, which keeps the feet on the floor
+#   bones      "upper" (spine, head, arms, hands) or "all"; the legs and hips are best left to riggy's stance, which keeps the feet on the floor. With "Animations move the legs" on, every clip plays on all bones.
 
 enabled = true
 

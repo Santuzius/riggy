@@ -1,6 +1,6 @@
 //! Animation clips on humanoid avatars, as the behaviour files say: a turn clip while the avatar turns, talking clips while riggy speaks, now and then an idle clip in silence.
 //!
-//! A clip blends in and out over its set's `fade` and moves the avatar's bones only `intensity` of the way; riggy's procedural idle, stance and lip sync stay on top, except that the procedural arm pose gives way to a clip that moves the arms ([`ClipCover`]). Sets whose clips are not installed play nothing. The tray switches the behaviour's clips off and on (`Command::Clips`) and plays a single clip on request (`Command::Play`), also while they are off. The behaviour files, the installed clips and their bone maps are polled once a second; a change takes effect at once.
+//! A clip blends in and out over its set's `fade` and moves the avatar's bones `intensity` of the way from the pose below it (the base clip, or riggy's own motion) to its own ([`Pose::blend`]); riggy's procedural idle gives way where a clip moves the same bones ([`ClipCover`]), while stance and lip sync stay on top. Sets whose clips are not installed play nothing. The tray switches the behaviour's clips off and on (`Command::Clips`) and plays a single clip on request (`Command::Play`), also while they are off. The behaviour files, the installed clips and their bone maps are polled once a second; a change takes effect at once.
 
 mod balance;
 mod behaviour;
@@ -285,6 +285,8 @@ pub struct ClipCover {
     pub arms: f32,
     /// The clips' turn of the hips (avatar space), from which the stance bends the legs to the feet.
     pub hips: Quat,
+    /// How far the clips move the hips (avatar space) where the stance bends the legs; zero while the clips move the legs.
+    pub shift: Vec3,
     /// Whether the clips move the legs, so riggy's stance stays out.
     pub legs: bool,
 }
@@ -348,7 +350,9 @@ impl Player {
         let fresh: Vec<&String> = available.iter().copied().filter(|n| available.len() < 2 || Some(*n) != self.last.as_ref()).collect();
         let mut rng = rand::rng();
         let Some(name) = fresh.choose(&mut rng).map(|n| (*n).clone()) else { return false };
-        let Some(clip) = self.clip(library, &name, playing.bones, self.legs, h) else { return false };
+        // Where the clips move the legs, every clip plays on the whole body, so the legs and the hips' shift blend with the base clip's.
+        let bones = if self.legs { Bones::All } else { playing.bones };
+        let Some(clip) = self.clip(library, &name, bones, self.legs, h) else { return false };
         let fade = playing.fade.max(0.05);
         let room = clip.duration() - 2.0 * fade;
         let time = if from_anywhere && room > 1.0 { rng.random_range(0.0..room * 0.8) } else { 0.0 };
@@ -433,19 +437,13 @@ fn play(
         }
 
         *cover = ClipCover::default();
-        // The layers' rotations of each bone, combined, on top of the base clip.
-        let mut pose: HashMap<B, Quat> = HashMap::new();
+        // The clips' pose: the base clip blended in from the rest pose, then each layer, oldest first, blended over the pose below by its amount, bone by bone (rotations by spherical interpolation, the hips' shift linearly). A layer that leaves a bone alone leaves it as below.
+        let mut pose = Pose::default();
         let base_wanted = b.enabled && requests.clips_on && !asked_playing;
         update_base(&mut player, &library, h, base_wanted, dt);
-        let over: f32 = player.layers.iter().map(|l| smooth(l.weight) * l.intensity).sum();
         if let Some(base) = &player.base {
-            let amount = smooth(base.weight) * (1.0 - over).clamp(0.0, 1.0);
-            cover.torso = cover.torso.max(if base.clip.moves_any(&[B::Hips, B::Spine, B::Chest, B::UpperChest]) { amount } else { 0.0 });
-            cover.head = cover.head.max(if base.clip.moves_any(&[B::Neck, B::Head]) { amount } else { 0.0 });
-            cover.arms = cover.arms.max(if base.clip.moves_any(&[B::LeftUpperArm, B::RightUpperArm]) { amount } else { 0.0 });
-            for (bone, rotation) in base.sample() {
-                pose.insert(bone, Quat::IDENTITY.slerp(rotation, amount));
-            }
+            let (rotations, shift) = base.sample();
+            pose.blend(&mut cover, &base.clip, rotations, shift, smooth(base.weight));
         }
         let legs_mode = player.legs;
         // Without turn clips the stance turns and steps itself, also while the clips move the legs.
@@ -479,27 +477,30 @@ fn play(
             let step = dt / layer.fade;
             layer.weight = if layer.on { (layer.weight + step).min(1.0) } else { (layer.weight - step).max(0.0) };
             let amount = smooth(layer.weight) * layer.intensity;
-            let covers = |bones: &[B]| if layer.clip.moves_any(bones) { amount } else { 0.0 };
-            cover.torso = (cover.torso + covers(&[B::Hips, B::Spine, B::Chest, B::UpperChest])).min(1.0);
-            cover.head = (cover.head + covers(&[B::Neck, B::Head])).min(1.0);
-            cover.arms = (cover.arms + covers(&[B::LeftUpperArm, B::RightUpperArm, B::LeftLowerArm, B::RightLowerArm])).min(1.0);
-            for (bone, rotation) in layer.clip.sample(layer.time) {
-                let turned = match layer.taken {
-                    Some((yaw, a0)) if bone == B::Hips => Quat::IDENTITY.slerp(Quat::from_rotation_y(-yaw) * Quat::IDENTITY.slerp(rotation, a0), (amount / a0).min(1.0)),
-                    _ => Quat::IDENTITY.slerp(rotation, amount),
-                };
-                let q = pose.entry(bone).or_default();
-                *q = turned * *q;
-            }
+            let rotations: Vec<(B, Quat)> = match layer.taken {
+                // The hips' turn the stance took over leaves the clip, which fades out from where it was then.
+                Some((yaw, a0)) => layer
+                    .clip
+                    .sample(layer.time)
+                    .map(|(bone, rotation)| if bone == B::Hips { (bone, Quat::from_rotation_y(-yaw) * Quat::IDENTITY.slerp(rotation, a0)) } else { (bone, rotation) })
+                    .collect(),
+                None => layer.clip.sample(layer.time).collect(),
+            };
+            pose.blend(&mut cover, &layer.clip, rotations, layer.clip.hips_shift(layer.time), amount);
         }
         // With the clips moving the legs and turn clips installed, the body turns only through them: the stance waits for one, and takes its turn over at its end.
         if let Some(stance) = stance.as_deref_mut() {
             stance.held = legs_mode && turn_clips;
         }
-        cover.hips = pose.get(&B::Hips).copied().unwrap_or_default();
+        cover.hips = pose.rotations.get(&B::Hips).copied().unwrap_or_default();
         // The stance poses the legs only while no clip plays: riggy's own idle and turning.
         cover.legs = legs_mode && (player.base.is_some() || !player.layers.is_empty());
-        for (bone, rotation) in pose {
+        // With the legs from the clips, the hips move as the clips move them and the legs follow; otherwise the stance moves them and bends the legs to the feet.
+        cover.shift = if cover.legs { Vec3::ZERO } else { pose.shift };
+        if cover.legs {
+            h.translate(B::Hips, pose.shift, &mut transforms);
+        }
+        for (bone, rotation) in pose.rotations {
             h.rotate(bone, rotation, &mut transforms);
         }
         player.layers.retain(|l| l.on || l.weight > 0.0);
@@ -517,15 +518,17 @@ struct Base {
 }
 
 impl Base {
-    /// The clip's rotations now; over its last `fade` seconds it blends into its start, where it goes on, so the loop shows no seam.
-    fn sample(&self) -> Vec<(B, Quat)> {
+    /// The clip's rotations and hips shift now; over its last `fade` seconds it blends into its start, where it goes on, so the loop shows no seam.
+    fn sample(&self) -> (Vec<(B, Quat)>, Option<Vec3>) {
         let (d, f) = (self.clip.duration(), self.fade.min(self.clip.duration() / 3.0));
         let now: Vec<(B, Quat)> = self.clip.sample(self.time).collect();
+        let shift = self.clip.hips_shift(self.time);
         if self.time <= d - f {
-            return now;
+            return (now, shift);
         }
-        let k = smooth((self.time - (d - f)) / f);
-        now.into_iter().zip(self.clip.sample(self.time - (d - f))).map(|((b, q), (_, start))| (b, q.slerp(start, k))).collect()
+        let (k, start) = (smooth((self.time - (d - f)) / f), self.time - (d - f));
+        let rotations = now.into_iter().zip(self.clip.sample(start)).map(|((b, q), (_, s))| (b, q.slerp(s, k))).collect();
+        (rotations, shift.zip(self.clip.hips_shift(start)).map(|(a, s)| a.lerp(s, k)))
     }
 }
 
@@ -601,6 +604,39 @@ fn choose(player: &mut Player, library: &Library, h: &Humanoid, stance: Option<&
     if *wait <= 0.0 {
         player.idle_wait = None;
         player.start(library, Kind::Idle, &b.idle.clips, &b.idle.playing, h, false);
+    }
+}
+
+/// The clips' pose of an avatar as it is built up, layer by layer.
+#[derive(Default)]
+struct Pose {
+    /// Each bone's rotation, as [`Humanoid::rotate`] applies it; bones no clip moves are missing.
+    rotations: HashMap<B, Quat>,
+    /// How far the hips move from their rest place (avatar space).
+    shift: Vec3,
+}
+
+impl Pose {
+    /// Blends `clip`'s `rotations` and hips `shift` over the pose by `amount` (0 keeps it, 1 replaces it), and lets riggy's idle motion give way by as much where the clip moves it.
+    fn blend(&mut self, cover: &mut ClipCover, clip: &Retargeted, rotations: Vec<(B, Quat)>, shift: Option<Vec3>, amount: f32) {
+        if amount <= 0.0 {
+            return;
+        }
+        for (bone, rotation) in rotations {
+            let below = self.rotations.entry(bone).or_insert(Quat::IDENTITY);
+            *below = below.slerp(rotation, amount);
+        }
+        if let Some(shift) = shift {
+            self.shift = self.shift.lerp(shift, amount);
+        }
+        let over = |part: &mut f32, bones: &[B]| {
+            if clip.moves_any(bones) {
+                *part = 1.0 - (1.0 - *part) * (1.0 - amount);
+            }
+        };
+        over(&mut cover.torso, &[B::Hips, B::Spine, B::Chest, B::UpperChest]);
+        over(&mut cover.head, &[B::Neck, B::Head]);
+        over(&mut cover.arms, &[B::LeftUpperArm, B::RightUpperArm, B::LeftLowerArm, B::RightLowerArm]);
     }
 }
 
