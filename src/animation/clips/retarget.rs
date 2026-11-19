@@ -296,6 +296,37 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
         Some(&fix) => (fix * turn(b, f)).normalize(),
         None => turn(b, f),
     };
+    // Hinges: an elbow and a knee bend only one way, the forearm to the front of the upper arm and the shin to the back of the thigh (in the rest pose, a T-pose facing +Z). Retargeted, the upper arm or thigh may be rolled about its own axis against where the bent forearm or shin points (an actor's bone axes differ from the avatar's), so the joint would bend sideways or backwards. Once the joint bends by more than [`HINGE_FROM`], the upper bone rolls about its own axis until the lower one lies in its hinge plane, fully from [`HINGE_FULL`] on; the bones point where they pointed.
+    let hinge_roll = |b: B, f: usize| -> Option<Quat> {
+        let (child, tip, front) = match b {
+            B::LeftUpperArm => (B::LeftLowerArm, B::LeftHand, Vec3::Z),
+            B::RightUpperArm => (B::RightLowerArm, B::RightHand, Vec3::Z),
+            B::LeftUpperLeg => (B::LeftLowerLeg, B::LeftFoot, Vec3::NEG_Z),
+            B::RightUpperLeg => (B::RightLowerLeg, B::RightFoot, Vec3::NEG_Z),
+            _ => return None,
+        };
+        if !(shared(child) && include(child)) {
+            return None;
+        }
+        let a = (h.position(child)? - h.position(b)?).normalize_or_zero();
+        let c = (h.position(tip)? - h.position(child)?).normalize_or_zero();
+        let front = front.reject_from_normalized(a).normalize_or_zero();
+        let (upper, lower) = (turn(b, f), turn(child, f));
+        let (u, l) = (upper * a, lower * c);
+        let bend = u.angle_between(l).to_degrees();
+        let wanted = l.reject_from_normalized(u).normalize_or_zero();
+        let now = (upper * front).reject_from_normalized(u).normalize_or_zero();
+        if wanted == Vec3::ZERO || now == Vec3::ZERO || front == Vec3::ZERO {
+            return None;
+        }
+        let share = ((bend - HINGE_FROM) / (HINGE_FULL - HINGE_FROM)).clamp(0.0, 1.0);
+        let angle = now.cross(wanted).dot(u).atan2(now.dot(wanted));
+        Some(Quat::from_axis_angle(u, share * share * (3.0 - 2.0 * share) * angle))
+    };
+    let turn = |b: B, f: usize| match hinge_roll(b, f) {
+        Some(roll) => (roll * turn(b, f)).normalize(),
+        None => turn(b, f),
+    };
     let out = B::ALL
         .iter()
         .copied()
@@ -318,6 +349,10 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
     Retargeted { fps: clip.fps, frames: clip.frames, bones: out, calibrated: !trunk_posture.is_empty(), arm_swings, hips_shifts }
 }
 
+/// Degrees an elbow or knee bends from which its upper bone rolls to its hinge, and from which fully (see `retarget_with`). Nearly straight, the bend does not tell the hinge's direction.
+const HINGE_FROM: f32 = 10.0;
+const HINGE_FULL: f32 = 25.0;
+
 /// The legs: hip joint, knee, ankle.
 const LEGS: [[B; 3]; 2] = [[B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot], [B::RightUpperLeg, B::RightLowerLeg, B::RightFoot]];
 
@@ -339,6 +374,8 @@ fn plant_feet(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, hips
         hip: Vec3,
         knee: Vec3,
         ankle: Vec3,
+        /// The thigh's front, towards which the knee bends.
+        front: Vec3,
     }
     let mut legs: Vec<(B, B, f32, f32, Vec<Leg>)> = Vec::new();
     for [hip, knee, ankle] in LEGS {
@@ -353,7 +390,7 @@ fn plant_feet(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, hips
             let m = |b: B| clip.bones[b.as_str()].rotations[f] * clip.bones[b.as_str()].rest_rotation.inverse();
             let p_hip = v_hips + hips_shifts[f] + d_hips * (v_hip - v_hips);
             let p_knee = p_hip + d_hip * (v_knee - v_hip);
-            frames.push(Leg { target: v_ankle + scale * (actor_ankle(clip.hips_positions[f], &m) - at_ease), hip: p_hip, knee: p_knee, ankle: p_knee + d_knee * (v_ankle - v_knee) });
+            frames.push(Leg { target: v_ankle + scale * (actor_ankle(clip.hips_positions[f], &m) - at_ease), hip: p_hip, knee: p_knee, ankle: p_knee + d_knee * (v_ankle - v_knee), front: d_hip * Vec3::Z });
         }
         if frames.len() == clip.frames {
             legs.push((hip, knee, v_hip.distance(v_knee), v_knee.distance(v_ankle), frames));
@@ -378,7 +415,10 @@ fn plant_feet(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, hips
             let to = leg.target - p_hip;
             let reach = to.length().clamp((thigh - shin).abs() + 1e-4, thigh + shin - 1e-4);
             let along = to.normalize_or_zero();
-            let side = (p_knee - p_hip).reject_from_normalized(along).normalize_or_zero();
+            // The knee bends to where the clip bends it, but never backwards: where the clip's knee lies behind the line from hip to ankle or nearly on it, it bends to the thigh's front.
+            let bent = (p_knee - p_hip).reject_from_normalized(along);
+            let front = leg.front.reject_from_normalized(along).normalize_or_zero();
+            let side = if bent.dot(front) > 0.02 * thigh { bent.normalize() } else { front };
             if along == Vec3::ZERO || side == Vec3::ZERO {
                 continue;
             }
