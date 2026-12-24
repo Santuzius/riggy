@@ -6,11 +6,10 @@ Rust comes from [rustup](https://rustup.rs) (the version is in `rust-toolchain.t
 ## Build and run
 ```bash
 cargo build --workspace     # the core and the Godot extension
-target/debug/riggy          # the core
-godot --path godot          # the view; it closes when no core runs
+RIGGY_VIEW=scripts/riggy-view target/debug/riggy    # the core, which starts the view
 ```
 
-An agent reaches a core built this way with `target/debug/riggy mcp` as its MCP server. `RIGGY_SOCKET` moves the socket, so a test core runs next to the real one.
+An agent reaches a core built this way with `target/debug/riggy mcp` as its MCP server. `RIGGY_SOCKET` moves the socket, so a test core runs next to the real one. The core reads and changes your real settings and autostart entry unless `XDG_CONFIG_HOME` names another folder.
 
 The Godot editor opens the folder `godot/`. It loads the extension from `target/debug`, so build first.
 

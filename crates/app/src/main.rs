@@ -10,16 +10,22 @@ use riggy_domain::ports::{CoreLink, SettingsStore};
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::{self, McpServer};
-use riggy_inbound::socket;
+use riggy_inbound::{socket, tray};
+use riggy_infrastructure::autostart::AutostartEntry;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
+use riggy_infrastructure::desktop::FreeDesktop;
 use riggy_infrastructure::settings_files::SettingsFiles;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::QwenServer;
+use riggy_infrastructure::view_program::GodotView;
 use riggy_infrastructure::{child, folders};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
 const CORE_START: Duration = Duration::from_secs(5);
+
+/// How often to look whether the user has edited the settings.
+const SETTINGS_WATCH: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
@@ -69,6 +75,24 @@ fn core() -> Outcome {
             folders::state().join("speech-server.log"),
         )),
         sound: Box::new(Loudspeakers),
+        view: Box::new(GodotView::new(
+            std::env::var_os("RIGGY_VIEW")
+                .map_or_else(|| child::own_program("riggy-view"), Into::into),
+        )),
+        autostart: Box::new(AutostartEntry::new(
+            folders::config().join("autostart"),
+            std::env::var_os("APPIMAGE").map(Into::into),
+        )),
+    });
+    let desktop = Arc::new(FreeDesktop::new(settings_files().settings_file()));
+    let in_tray = riggy.clone();
+    std::thread::spawn(move || tray::run(&in_tray, desktop));
+    let watching = riggy.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(SETTINGS_WATCH);
+            watching.read_settings();
+        }
     });
     socket::serve(&listener, &riggy);
     Ok(())

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentSession, Message};
 use crate::language::Language;
+use crate::settings::{View, ViewSettings};
 use crate::speech::{Loudness, Spoken};
 
 /// Grows with every change an older program would misread. The core refuses clients of another version.
@@ -35,6 +36,8 @@ pub enum Request {
         text: String,
         language: Language,
     },
+    /// The user wants to see Riggy elsewhere, or closes the view.
+    Show(View),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +51,8 @@ pub enum Event {
     Played,
     /// The agent Riggy works for now; none while it is idle.
     Shown(Option<AgentSession>),
+    /// Where and how Riggy is shown now. With [`View::Off`] the view quits.
+    View(ViewSettings),
     /// Riggy starts to say this; none when it falls silent.
     Speaking(Option<Spoken>),
     /// Comes about fifty times a second while Riggy speaks.

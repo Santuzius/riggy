@@ -3,3 +3,4 @@
 pub mod command_line;
 pub mod mcp;
 pub mod socket;
+pub mod tray;

@@ -2,8 +2,8 @@
 Type=Application
 Name=Riggy
 GenericName=Desktop mascot
-Comment=An animated character that speaks your AI agent's replies
-Exec=riggy-tray
+Comment=A small drone that speaks for your AI agent and shows what it is doing
+Exec=riggy
 Icon=riggy
 Terminal=false
 Categories=Utility;

@@ -18,7 +18,7 @@ impl SettingsFiles {
         Self { folder }
     }
 
-    fn settings_file(&self) -> PathBuf {
+    pub fn settings_file(&self) -> PathBuf {
         self.folder.join("settings.toml")
     }
 
@@ -36,6 +36,7 @@ impl SettingsStore for SettingsFiles {
             Err(err) => return Err(format!("cannot read {}: {err}", file.display())),
         };
         stored_settings(&text, self.folder.join("speech-off").exists())
+            .map(Settings::usable)
             .map_err(|err| format!("cannot read {}: {err}", file.display()))
     }
 
@@ -124,6 +125,18 @@ mod tests {
         settings.view.shown = View::RoomTall;
         store.keep(&settings).unwrap();
         assert_eq!(store.settings(), Ok(settings));
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
+    fn values_that_cannot_work_are_replaced() {
+        let store = store("usable");
+        std::fs::create_dir_all(&store.folder).unwrap();
+        let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\n";
+        std::fs::write(store.settings_file(), text).unwrap();
+        let speech = store.settings().unwrap().speech;
+        assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
+        assert_eq!(speech.languages, Settings::default().speech.languages);
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 

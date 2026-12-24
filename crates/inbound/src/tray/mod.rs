@@ -1,0 +1,198 @@
+//! The tray icon: the few things needed daily. Everything else is in the settings.
+
+mod icon;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ksni::blocking::TrayMethods;
+use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu};
+use ksni::{Icon, MenuItem, ToolTip};
+use riggy_domain::ports::Desktop;
+use riggy_domain::settings::{Settings, View};
+use riggy_domain::speech::ServerState;
+use riggy_services::Riggy;
+
+use icon::{Icons, TrayState};
+
+const VIEWS: [(&str, View); 4] = [
+    ("Off", View::Off),
+    ("Mascot on the desktop", View::Mascot),
+    ("Room 16:9", View::RoomWide),
+    ("Room 9:16", View::RoomTall),
+];
+/// How often the tray looks for changes that did not come from its menu.
+const WATCH: Duration = Duration::from_secs(2);
+
+/// Shows the icon for as long as the core runs. Without a desktop that has a tray, Riggy works without it.
+pub fn run(riggy: &Arc<Riggy>, desktop: Arc<dyn Desktop>) {
+    let tray = RiggyTray {
+        riggy: riggy.clone(),
+        dark: desktop.dark(),
+        desktop: desktop.clone(),
+        icons: Icons::drawn(),
+    };
+    // At login Riggy may start before the panel; the icon then appears together with it.
+    let shown = tray
+        .assume_sni_available(true)
+        .spawn()
+        .inspect_err(|err| eprintln!("riggy: no tray icon: {err}"));
+    let Ok(handle) = shown else { return };
+    while !handle.is_closed() {
+        std::thread::sleep(WATCH);
+        let dark = desktop.dark();
+        handle.update(|tray: &mut RiggyTray| tray.dark = dark);
+    }
+}
+
+struct RiggyTray {
+    riggy: Arc<Riggy>,
+    desktop: Arc<dyn Desktop>,
+    icons: Icons,
+    /// The icon has to be light.
+    dark: bool,
+}
+
+impl RiggyTray {
+    fn icon(&self) -> Vec<Icon> {
+        let state = TrayState {
+            speech: self.riggy.settings().speech.on,
+            view: self.riggy.seen(),
+        };
+        self.icons.pick(state, self.dark)
+    }
+
+    /// How the speech does, and what the agent does if there is one.
+    fn status(&self) -> Vec<String> {
+        let speech = match self.riggy.server_state() {
+            ServerState::Off => "Speech is off".into(),
+            ServerState::Starting => "Speech is starting…".into(),
+            ServerState::Ready => format!("Speaks as {}", self.riggy.settings().speech.voice),
+            ServerState::Failed(reason) => format!("No speech: {reason}"),
+        };
+        let agent = self
+            .riggy
+            .shown()
+            .map(|session| format!("{}: {}", session.name, session.state));
+        std::iter::once(speech).chain(agent).collect()
+    }
+}
+
+fn heading(label: String) -> MenuItem<RiggyTray> {
+    StandardItem {
+        // An underscore would mark the key that chooses the entry.
+        label: label.replace('_', "__"),
+        enabled: false,
+        ..Default::default()
+    }
+    .into()
+}
+
+fn action(label: &str, icon: &str, activate: fn(&mut RiggyTray)) -> MenuItem<RiggyTray> {
+    StandardItem {
+        label: label.into(),
+        icon_name: icon.into(),
+        activate: Box::new(activate),
+        ..Default::default()
+    }
+    .into()
+}
+
+/// A switch for the setting that `choice` finds.
+fn switch(
+    label: &str,
+    settings: &Settings,
+    choice: fn(&mut Settings) -> &mut bool,
+) -> MenuItem<RiggyTray> {
+    CheckmarkItem {
+        label: label.into(),
+        checked: *choice(&mut settings.clone()),
+        activate: Box::new(move |tray: &mut RiggyTray| {
+            tray.riggy.change_settings(|settings| {
+                let on = choice(settings);
+                *on = !*on;
+            });
+        }),
+        ..Default::default()
+    }
+    .into()
+}
+
+fn submenu(label: &str, submenu: Vec<MenuItem<RiggyTray>>) -> MenuItem<RiggyTray> {
+    SubMenu {
+        label: label.into(),
+        submenu,
+        ..Default::default()
+    }
+    .into()
+}
+
+fn views(shown: View) -> MenuItem<RiggyTray> {
+    let options = VIEWS.map(|(label, _)| RadioItem {
+        label: label.into(),
+        ..Default::default()
+    });
+    RadioGroup {
+        selected: VIEWS
+            .iter()
+            .position(|(_, view)| *view == shown)
+            .unwrap_or_default(),
+        select: Box::new(|tray: &mut RiggyTray, chosen| tray.riggy.show(VIEWS[chosen].1)),
+        options: options.into(),
+    }
+    .into()
+}
+
+impl ksni::Tray for RiggyTray {
+    fn id(&self) -> String {
+        "riggy".into()
+    }
+
+    fn title(&self) -> String {
+        "Riggy".into()
+    }
+
+    fn icon_pixmap(&self) -> Vec<Icon> {
+        self.icon()
+    }
+
+    fn tool_tip(&self) -> ToolTip {
+        ToolTip {
+            title: "Riggy".into(),
+            description: self.status().join("\n"),
+            ..Default::default()
+        }
+    }
+
+    fn activate(&mut self, _x: i32, _y: i32) {
+        self.riggy.toggle_view();
+    }
+
+    fn menu(&self) -> Vec<MenuItem<Self>> {
+        let settings = self.riggy.settings();
+        let mut items: Vec<_> = self.status().into_iter().map(heading).collect();
+        items.extend([
+            MenuItem::Separator,
+            switch("Speech", &settings, |s| &mut s.speech.on),
+            MenuItem::Separator,
+            submenu("View", vec![views(settings.view.shown)]),
+            switch("Click-through", &settings, |s| &mut s.view.click_through),
+            MenuItem::Separator,
+            submenu(
+                "Start automatically",
+                vec![
+                    switch("At login", &settings, |s| &mut s.start.at_login),
+                    switch("With the first AI agent", &settings, |s| {
+                        &mut s.start.with_agent
+                    }),
+                ],
+            ),
+            action("Settings", "configure", |tray| {
+                tray.riggy.write_settings();
+                tray.desktop.open_settings();
+            }),
+            action("Quit", "application-exit", |_| std::process::exit(0)),
+        ]);
+        items
+    }
+}
