@@ -3,7 +3,7 @@
 Bring your AI agent to life: Riggy is a small drone that lives on your desktop, reads your agent's replies aloud with a self-hosted voice and shows what the agent is doing.
 
 > [!IMPORTANT]
-> Riggy is being rebuilt with [Godot](https://godotengine.org), with a new main character, a room of its own and an AppImage for every distribution. This branch does not run yet; the [plan](doc/plan.md) shows what is done.
+> Riggy is being rebuilt with [Godot](https://godotengine.org), with a new main character, a room of its own and an AppImage for every distribution. The [plan](doc/plan.md) shows what is done. What works already can be tried out as a [pre-release](https://github.com/Santuzius/riggy/releases).
 
 ## Use the previous version
 

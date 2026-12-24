@@ -1,15 +1,34 @@
 {
   description = "Riggy: a small drone on your desktop that speaks for your AI agent and shows what it is doing";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # The speech server that the AppImage contains.
+    qwentts-nix = {
+      url = "github:Santuzius/qwentts-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs =
-    { nixpkgs, ... }:
+    {
+      self,
+      nixpkgs,
+      qwentts-nix,
+    }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
     in
     {
+      packages.${system} = {
+        default = pkgs.callPackage ./nix/package-bin.nix { };
+        # For scripts/build-appimage.sh.
+        speech-server-source = qwentts-nix.packages.${system}.default.src;
+      };
+
+      nixosModules.default = import ./nix/module.nix self;
+
       # The Rust toolchain comes from rustup, pinned by rust-toolchain.toml; the shell adds Godot and what the crates link.
       devShells.${system}.default = pkgs.mkShell {
         nativeBuildInputs = [
