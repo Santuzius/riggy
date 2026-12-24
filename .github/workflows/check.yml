@@ -1,0 +1,25 @@
+# Checks every push to main and every pull request with the tools of the flake's shell (scripts/check.sh).
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand on a branch, e.g. to debug a step without a pull request.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: Swatinem/rust-cache@v2
+      - run: nix develop -c scripts/check.sh
