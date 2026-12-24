@@ -15,8 +15,8 @@ pub struct FakeStore {
 }
 
 impl SettingsStore for FakeStore {
-    fn settings(&self) -> Settings {
-        self.settings.lock().unwrap().clone()
+    fn settings(&self) -> Result<Settings, String> {
+        Ok(self.settings.lock().unwrap().clone())
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {

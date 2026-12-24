@@ -1,23 +1,35 @@
 //! The program `riggy`: chooses the adapters and starts the core or the MCP server of an agent.
 
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use riggy_domain::ports::CoreLink;
+use riggy_domain::language::Language;
+use riggy_domain::messages::Client;
+use riggy_domain::ports::{CoreLink, SettingsStore};
+use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
-use riggy_inbound::mcp::McpServer;
+use riggy_inbound::mcp::{self, McpServer};
 use riggy_inbound::socket;
-use riggy_infrastructure::core_socket::CoreSocket;
-use riggy_infrastructure::folders;
+use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::settings_files::SettingsFiles;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::QwenServer;
+use riggy_infrastructure::{child, folders};
 use riggy_services::{Ports, Riggy};
+
+/// How long a core that was just started may take until it listens.
+const CORE_START: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core) => core(),
         Ok(Invocation::Mcp) => mcp_server(),
+        Ok(Invocation::Say { text, language }) => say(text, language),
+        Ok(Invocation::McpHelp) => {
+            print!("{}", mcp::help(&present_settings().agents));
+            Ok(())
+        }
         Ok(Invocation::Help) => {
             println!("{USAGE}");
             Ok(())
@@ -38,12 +50,20 @@ fn main() -> ExitCode {
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
+fn settings_files() -> SettingsFiles {
+    SettingsFiles::new(folders::config().join("riggy"))
+}
+
 fn core() -> Outcome {
     let path = folders::socket();
-    let listener = socket::listener(&path)
-        .map_err(|err| format!("cannot listen on {}: {err}", path.display()))?;
+    let fault = |err| format!("cannot listen on {}: {err}", path.display());
+    let Some(_lock) = socket::only_core(&path).map_err(fault)? else {
+        println!("Riggy already runs.");
+        return Ok(());
+    };
+    let listener = socket::listener(&path).map_err(fault)?;
     let riggy = Riggy::started(Ports {
-        store: Arc::new(SettingsFiles::new(folders::config().join("riggy"))),
+        store: Arc::new(settings_files()),
         server: Arc::new(QwenServer::new(
             folders::data().join("qwentts/models"),
             folders::state().join("speech-server.log"),
@@ -54,11 +74,41 @@ fn core() -> Outcome {
     Ok(())
 }
 
+/// The settings for a client, which leaves complaints about the file to the core.
+fn present_settings() -> Settings {
+    settings_files().settings().unwrap_or_default()
+}
+
 fn mcp_server() -> Outcome {
-    let connect = |client| {
-        CoreSocket::connected(&folders::socket(), client)
-            .map(|link| Box::new(link) as Box<dyn CoreLink>)
+    // Only now and never later: a Riggy that the user quits stays quit.
+    let core_ready_by =
+        (present_settings().start.with_agent && start_core()).then(|| Instant::now() + CORE_START);
+    let connect = |client: Client| loop {
+        match CoreSocket::connected(&folders::socket(), client.clone()) {
+            Err(_) if core_ready_by.is_some_and(|time| Instant::now() < time) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            link => return link.map(|link| Box::new(link) as Box<dyn CoreLink>),
+        }
     };
-    McpServer::new(&connect).serve(std::io::stdin().lock(), std::io::stdout())?;
+    McpServer::new(&connect, &present_settings)
+        .serve(std::io::stdin().lock(), std::io::stdout())?;
+    Ok(())
+}
+
+/// Starts the core unless it runs already. Returns whether it was started.
+fn start_core() -> bool {
+    if core_socket::answers(&folders::socket()) {
+        return false;
+    }
+    child::riggy_program()
+        .and_then(|program| child::start_detached(&mut Command::new(program)))
+        .inspect_err(|err| eprintln!("riggy: cannot start Riggy: {err}"))
+        .is_ok()
+}
+
+fn say(text: String, language: Language) -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    command_line::speak(&mut link, text, language)?;
     Ok(())
 }
