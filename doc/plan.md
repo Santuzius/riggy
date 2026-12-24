@@ -85,8 +85,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	1. [x] Mascot window on Plasma through Xwayland. Passes if it is transparent, stays above other windows and on all desktops, lets clicks through and moves between both screens. If not: Wayland window with a new KWin script.
 	2. [x] Riggy's hologram and glow on a transparent window. Passes if it looks as in Blender on light and dark backgrounds. If not: halo as geometry instead of glow.
 	3. [x] Virtual screen: Vivaldi with the Agent profile in [`Xvnc`](https://github.com/TigerVNC/tigervnc/releases/tag/v1.14.0) (uses the GPU), picture and input through the Rust client `vnc-rs`. Passes with 30 pictures per second while scrolling, no noticeable typing delay, working agent tools and passed bot checks. If not: mirror the browser through its DevTools port.
-	4. [ ] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear.
-	5. [ ] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear.
+	4. [ ] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear. Measured, all targets met; the user's ear is still missing.
+	5. [ ] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear. Measured; the user's ear is still missing.
 	6. [ ] AppImage with Godot, the Rust extension and the speech server, on NixOS and in an Ubuntu container.
 3. [ ] **Skeleton**
 	1. [ ] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
