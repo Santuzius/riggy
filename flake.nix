@@ -19,6 +19,8 @@
           pkgs.rustPlatform.bindgenHook
         ];
         buildInputs = [ pkgs.alsa-lib ];
+        # The linker that comes with Rust does not record where the libraries of Nix are, so the programs would not find libstdc++.
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-Clinker-features=-lld";
       };
     };
 }
