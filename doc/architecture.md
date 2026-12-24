@@ -102,8 +102,6 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 ### Tempo
 `signalsmith-stretch` changes the tempo inside the core, piece by piece: 9 seconds of speech take 37 ms, with a delay of 108 ms, the same loudness as with ffmpeg and no shift. By ear neither stood out against the other. Building it needs `libclang` (in Nix `rustPlatform.bindgenHook`).
 
-**Uneven pace:** the voice model itself speaks some passages faster than the rest, by chance: the same three words came at 3.1 to 5.7 syllables per second with four seeds. A tempo of 1.25 makes such a passage too fast. A lower `temperature` does not help (31 recordings: the fastest three words are 1.4 times as fast as the median with 0.9 and with 0.5). What helps is a changing factor: syllables are counted from the loudness of the vowel band, and a passage that is already fast is sped up less, never slowed down. The rushed passage then drops from 7.4 to 6.0 syllables per second, and the whole recording becomes 9 % longer.
-
 ### AppImage
 Tried with Godot's export, the Rust extension, the speech server and a small stand-in for the core, built in an Ubuntu 22.04 container (glibc 2.35): 66 MB with the avatar.
 

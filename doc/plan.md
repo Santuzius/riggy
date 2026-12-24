@@ -104,7 +104,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		3. [ ] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
 		4. [ ] Numbers, dates, times and amounts through `text-processing-rs`
 		5. [ ] Last check: no digit and no Chinese character reaches the speech server
-	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view. Passages the voice model already speaks fast are sped up less, judged by ear.
+	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
 	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After an update one silent sentence, so the first real one does not wait for the graphics driver.
 	6. [ ] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
 	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
