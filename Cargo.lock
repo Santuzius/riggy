@@ -201,7 +201,9 @@ name = "riggy-infrastructure"
 version = "0.2.0"
 dependencies = [
  "riggy-domain",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

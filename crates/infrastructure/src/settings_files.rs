@@ -1,0 +1,160 @@
+//! The user's files in `~/.config/riggy/`: `settings.toml`, written by Riggy, and `words.toml`, written by the user.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use riggy_domain::ports::SettingsStore;
+use riggy_domain::settings::{Settings, Words};
+use serde::Deserialize;
+
+const NEW_WORDS: &str = include_str!("words.toml");
+
+pub struct SettingsFiles {
+    folder: PathBuf,
+}
+
+impl SettingsFiles {
+    pub fn new(folder: PathBuf) -> Self {
+        Self { folder }
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.folder.join("settings.toml")
+    }
+
+    fn words_file(&self) -> PathBuf {
+        self.folder.join("words.toml")
+    }
+}
+
+impl SettingsStore for SettingsFiles {
+    fn settings(&self) -> Settings {
+        let file = self.settings_file();
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            return Settings::default();
+        };
+        stored_settings(&text, self.folder.join("speech-off").exists()).unwrap_or_else(|err| {
+            // Kept aside, because the next change writes a new file.
+            let aside = file.with_extension("toml.broken");
+            let _ = std::fs::rename(&file, &aside);
+            eprintln!(
+                "riggy: the settings could not be read and are now in {}: {err}",
+                aside.display()
+            );
+            Settings::default()
+        })
+    }
+
+    fn keep(&self, settings: &Settings) -> Result<(), String> {
+        toml::to_string(settings)
+            .map_err(io::Error::other)
+            .and_then(|text| replace(&self.settings_file(), &text))
+            .map_err(|err| format!("cannot write the settings: {err}"))
+    }
+
+    fn words(&self) -> Words {
+        let file = self.words_file();
+        match std::fs::read_to_string(&file) {
+            Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
+                eprintln!("riggy: {}: {err}", file.display());
+                Words::new()
+            }),
+            Err(_) => {
+                let _ = replace(&file, NEW_WORDS);
+                Words::new()
+            }
+        }
+    }
+}
+
+/// The settings in `text`, also as versions before 0.2 wrote them. Those kept in a file of its own that speech is off.
+fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::de::Error> {
+    #[derive(Deserialize)]
+    struct Before {
+        voice: String,
+        tempo: f32,
+        #[serde(default)]
+        autostart: bool,
+    }
+    if let Ok(before) = toml::from_str::<Before>(text) {
+        let mut settings = Settings::default();
+        settings.speech.on = !speech_off_file;
+        settings.speech.voice = before.voice;
+        settings.speech.tempo = before.tempo;
+        settings.start.at_login = before.autostart;
+        return Ok(settings);
+    }
+    toml::from_str(text)
+}
+
+/// Writes the file in one step, so that a crash or a full disk leaves the old one.
+fn replace(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let new = file.with_extension("toml.new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(new, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use riggy_domain::language::Language;
+    use riggy_domain::settings::View;
+
+    use super::*;
+
+    /// A store in a folder of its own for each test.
+    fn store(test: &str) -> SettingsFiles {
+        let folder = std::env::temp_dir().join(format!("riggy-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        SettingsFiles::new(folder)
+    }
+
+    #[test]
+    fn settings_come_back_as_they_were_kept() {
+        let store = store("kept");
+        assert_eq!(store.settings(), Settings::default());
+        let mut settings = Settings::default();
+        settings.speech.languages.push(Language::French);
+        settings.view.shown = View::RoomTall;
+        store.keep(&settings).unwrap();
+        assert_eq!(store.settings(), settings);
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
+    fn voice_tempo_autostart_and_silence_are_taken_over() {
+        let before =
+            "voice = \"ryan\"\ntempo = 1.5\navatar = false\nmodel = \"Bally\"\nautostart = true\n";
+        let settings = stored_settings(before, true).unwrap();
+        assert_eq!(settings.speech.voice, "ryan");
+        assert_eq!(settings.speech.tempo, 1.5);
+        assert!(settings.start.at_login);
+        assert!(!settings.speech.on);
+        assert_eq!(settings.view, Settings::default().view);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_kept_aside() {
+        let store = store("broken");
+        std::fs::create_dir_all(&store.folder).unwrap();
+        std::fs::write(store.settings_file(), "[speech]\ntempo = fast").unwrap();
+        assert_eq!(store.settings(), Settings::default());
+        assert!(store.folder.join("settings.toml.broken").exists());
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
+    fn the_word_list_starts_with_an_explanation() {
+        let store = store("words");
+        assert!(store.words().is_empty());
+        std::fs::write(
+            store.words_file(),
+            format!("{NEW_WORDS}\nnginx = \"Engine X\""),
+        )
+        .unwrap();
+        assert_eq!(store.words()[&Language::German]["nginx"], "Engine X");
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+}
