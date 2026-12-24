@@ -27,6 +27,25 @@ pub trait SettingsStore: Send + Sync {
     fn words(&self) -> Words;
 }
 
+/// The program that shows Riggy.
+pub trait ViewProgram: Send + Sync {
+    /// Starts it unless it runs, or ends it. What it shows it learns from the core. Returns at once.
+    fn run(&self, on: bool);
+}
+
+/// Whether Riggy starts together with the desktop.
+pub trait Autostart: Send + Sync {
+    fn set(&self, on: bool) -> Result<(), String>;
+}
+
+/// The desktop Riggy's tray icon is on.
+pub trait Desktop: Send + Sync {
+    /// Its colours are dark; false if it does not say.
+    fn dark(&self) -> bool;
+    /// Opens the file with the settings.
+    fn open_settings(&self);
+}
+
 /// The voice model, running as a program of its own.
 pub trait SpeechServer: Send + Sync {
     /// Sees to it that the server these settings ask for runs, or none while speech is off. Returns at once.

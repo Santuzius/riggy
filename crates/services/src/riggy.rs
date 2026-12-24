@@ -1,13 +1,16 @@
 //! The core: takes what the agents say, speaks it and tells the views what to show.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
-use riggy_domain::agent::{AgentId, Message};
+use riggy_domain::agent::{AgentId, AgentSession, Message};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event};
-use riggy_domain::ports::{AgentEvents, SettingsStore, SoundOutput, SpeechServer};
-use riggy_domain::settings::Settings;
+use riggy_domain::ports::{
+    AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+};
+use riggy_domain::settings::{Settings, View};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -20,12 +23,22 @@ pub struct Ports {
     pub store: Arc<dyn SettingsStore>,
     pub server: Arc<dyn SpeechServer>,
     pub sound: Box<dyn SoundOutput>,
+    pub view: Box<dyn ViewProgram>,
+    pub autostart: Box<dyn Autostart>,
 }
 
 pub struct Riggy {
     store: Arc<dyn SettingsStore>,
     server: Arc<dyn SpeechServer>,
+    view: Box<dyn ViewProgram>,
+    autostart: Box<dyn Autostart>,
     settings: Arc<Mutex<Settings>>,
+    /// The settings as they were read or kept last, to notice when the user edits the file.
+    stored: Mutex<Settings>,
+    /// The number of views that are connected.
+    views: AtomicUsize,
+    /// What a click on the tray icon brings back.
+    last_view: Mutex<View>,
     sessions: Mutex<Sessions>,
     audience: Arc<Audience>,
     speech: SpeechQueue,
@@ -39,6 +52,12 @@ impl Riggy {
             Settings::default()
         });
         ports.server.adapt(&settings.speech);
+        if let Err(err) = ports.autostart.set(settings.start.at_login) {
+            eprintln!("riggy: {err}");
+        }
+        ports.view.run(settings.view.shown != View::Off);
+        let stored = Mutex::new(settings.clone());
+        let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
         let audience = Arc::new(Audience::default());
         let speech = SpeechQueue::started(
@@ -50,18 +69,61 @@ impl Riggy {
         Arc::new(Self {
             store: ports.store,
             server: ports.server,
+            view: ports.view,
+            autostart: ports.autostart,
             settings,
+            stored,
+            views: AtomicUsize::new(0),
+            last_view,
             sessions: Mutex::default(),
             audience,
             speech,
         })
     }
 
-    /// The events for a new view, first those that describe the present state.
-    pub fn events(&self) -> Receiver<Event> {
+    /// The events for a new view, first those that describe the present state. A view that the user starts by hand is shown, even if none was wanted.
+    pub fn view_joined(&self) -> Receiver<Event> {
+        self.views.fetch_add(1, Ordering::Relaxed);
+        self.change_settings(|settings| {
+            settings.view.shown = shown_or_mascot(settings.view.shown);
+        });
+        let settings = self.settings.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
-        self.audience
-            .joined(vec![Event::Shown(sessions.shown().cloned())])
+        self.audience.joined(vec![
+            Event::View(settings.view.clone()),
+            Event::Shown(sessions.shown().cloned()),
+        ])
+    }
+
+    /// A view has gone. The settings stay: it may have crashed, or the user logs out.
+    pub fn view_left(&self) {
+        self.views.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    /// A view is open.
+    pub fn seen(&self) -> bool {
+        self.views.load(Ordering::Relaxed) > 0
+    }
+
+    /// Shows Riggy there, also if its view has crashed meanwhile.
+    pub fn show(&self, view: View) {
+        self.change_settings(|settings| settings.view.shown = view);
+        self.view.run(view != View::Off);
+    }
+
+    /// Closes the view, or opens the last one again.
+    pub fn toggle_view(&self) {
+        let view = if self.seen() {
+            View::Off
+        } else {
+            *self.last_view.lock().unwrap()
+        };
+        self.show(view);
+    }
+
+    /// The agent Riggy works for now.
+    pub fn shown(&self) -> Option<AgentSession> {
+        self.sessions.lock().unwrap().shown().cloned()
     }
 
     pub fn settings(&self) -> Settings {
@@ -73,17 +135,64 @@ impl Riggy {
         let mut settings = self.settings.lock().unwrap();
         let before = settings.clone();
         change(&mut settings);
-        if *settings == before {
+        if *settings != before {
+            self.keep(&settings);
+            self.adapt(&before, &settings);
+        }
+    }
+
+    /// Takes over what the user has changed in the file. While it cannot be read, everything stays as it is.
+    pub fn read_settings(&self) {
+        let mut settings = self.settings.lock().unwrap();
+        let Ok(read) = self.store.settings() else {
             return;
+        };
+        let known = std::mem::replace(&mut *self.stored.lock().unwrap(), read.clone());
+        if read != known {
+            let before = std::mem::replace(&mut *settings, read);
+            self.adapt(&before, &settings);
         }
-        if let Err(err) = self.store.keep(&settings) {
-            eprintln!("riggy: {err}");
+    }
+
+    /// Writes the settings, so that there is a file to edit.
+    pub fn write_settings(&self) {
+        self.read_settings();
+        // A file with a mistake is the one the user has to see.
+        if self.store.settings().is_ok() {
+            self.keep(&self.settings.lock().unwrap());
         }
+    }
+
+    fn keep(&self, settings: &Settings) {
+        match self.store.keep(settings) {
+            Ok(()) => *self.stored.lock().unwrap() = settings.clone(),
+            Err(err) => eprintln!("riggy: {err}"),
+        }
+    }
+
+    /// Acts on the difference between the settings.
+    fn adapt(&self, before: &Settings, settings: &Settings) {
         if settings.speech != before.speech {
             if !settings.speech.on {
                 self.speech.clear();
             }
             self.server.adapt(&settings.speech);
+        }
+        if settings.view != before.view {
+            self.audience.tell(&Event::View(settings.view.clone()));
+        }
+        if settings.view.shown != before.view.shown {
+            *self.last_view.lock().unwrap() = if settings.view.shown == View::Off {
+                before.view.shown
+            } else {
+                settings.view.shown
+            };
+            self.view.run(settings.view.shown != View::Off);
+        }
+        if settings.start.at_login != before.start.at_login
+            && let Err(err) = self.autostart.set(settings.start.at_login)
+        {
+            eprintln!("riggy: {err}");
         }
     }
 
@@ -148,6 +257,14 @@ impl Riggy {
     }
 }
 
+fn shown_or_mascot(view: View) -> View {
+    if view == View::Off {
+        View::Mascot
+    } else {
+        view
+    }
+}
+
 impl AgentEvents for Riggy {
     fn spoke(&self, agent: AgentId, name: &str, message: Message) -> Answer {
         self.change_sessions(|sessions| sessions.spoke(agent, name, &message));
@@ -166,12 +283,14 @@ mod tests {
     use riggy_domain::agent::AgentState;
 
     use super::*;
-    use crate::fakes::{FakeServer, FakeSound, FakeStore};
+    use crate::fakes::{FakeServer, FakeSound, FakeStore, FakeSwitch};
 
     struct Scene {
         riggy: Arc<Riggy>,
         store: Arc<FakeStore>,
         server: Arc<FakeServer>,
+        view: FakeSwitch,
+        autostart: FakeSwitch,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -185,15 +304,20 @@ mod tests {
         });
         store.settings.lock().unwrap().speech.pause = 0.0;
         let server = Arc::new(FakeServer::default());
+        let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
         let riggy = Riggy::started(Ports {
             store: store.clone(),
             server: server.clone(),
             sound: Box::new(FakeSound { endless }),
+            view: Box::new(view.clone()),
+            autostart: Box::new(autostart.clone()),
         });
         Scene {
             riggy,
             store,
             server,
+            view,
+            autostart,
         }
     }
 
@@ -217,7 +341,7 @@ mod tests {
     #[test]
     fn texts_are_written_out_and_spoken_one_after_the_other() {
         let Scene { riggy, server, .. } = scene(false);
-        let events = riggy.events();
+        let events = riggy.view_joined();
         assert_eq!(
             riggy.spoke(AgentId(1), "Codex", message("`GIF` v1.0")),
             Answer::Speaking
@@ -249,8 +373,9 @@ mod tests {
             riggy,
             store,
             server,
+            ..
         } = scene(true);
-        let events = riggy.events();
+        let events = riggy.view_joined();
         riggy.spoke(AgentId(1), "Codex", message("First"));
         riggy.spoke(AgentId(1), "Codex", message("Second"));
         assert!(speaking(&events).is_some());
@@ -283,5 +408,59 @@ mod tests {
             riggy.say("Hi", Language::English).0,
             Answer::Silent("Riggy has no voice: the model is missing.".into())
         );
+    }
+
+    #[test]
+    fn a_click_closes_the_view_and_brings_it_back() {
+        let Scene {
+            riggy, store, view, ..
+        } = scene(false);
+        assert_eq!(view.last(), Some(true));
+        riggy.show(View::RoomTall);
+        let events = riggy.view_joined();
+        assert!(
+            matches!(events.recv().unwrap(), Event::View(settings) if settings.shown == View::RoomTall)
+        );
+        riggy.toggle_view();
+        assert_eq!(view.last(), Some(false));
+        assert_eq!(store.settings.lock().unwrap().view.shown, View::Off);
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::View(settings) if settings.shown == View::Off))
+        );
+        riggy.view_left();
+        riggy.toggle_view();
+        assert_eq!(view.last(), Some(true));
+        assert_eq!(riggy.settings().view.shown, View::RoomTall);
+    }
+
+    #[test]
+    fn a_view_that_crashes_changes_no_setting_and_can_be_started_again() {
+        let Scene { riggy, view, .. } = scene(false);
+        let events = riggy.view_joined();
+        drop(events);
+        riggy.view_left();
+        assert_eq!(riggy.settings().view.shown, View::Mascot);
+        let runs = view.0.lock().unwrap().len();
+        riggy.show(View::Mascot);
+        assert_eq!(view.0.lock().unwrap().len(), runs + 1);
+    }
+
+    #[test]
+    fn edits_of_the_file_count_at_once() {
+        let Scene {
+            riggy,
+            store,
+            autostart,
+            ..
+        } = scene(false);
+        riggy.read_settings();
+        assert_eq!(autostart.0.lock().unwrap().len(), 1);
+        store.settings.lock().unwrap().start.at_login = true;
+        store.settings.lock().unwrap().speech.on = false;
+        riggy.read_settings();
+        assert_eq!(autostart.last(), Some(true));
+        assert_eq!(riggy.server_state(), ServerState::Off);
     }
 }

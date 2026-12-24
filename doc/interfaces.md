@@ -1,0 +1,49 @@
+# Interfaces
+
+How agents, users and other programs reach Riggy.
+
+## For agents: the MCP server
+`riggy-mcp` (or `riggy mcp`) is an MCP server over stdin and stdout, one per agent. It has one tool:
+
+| `speak` | |
+|---|---|
+| `text` | what Riggy says; Riggy itself takes care of Markdown, numbers and abbreviations |
+| `language` | the code of a language that is switched on in the settings, at first `en` and `de` |
+| `state` | what the agent does from now on: `working`, `question`, `plan` or `done` |
+
+It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection.
+
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/instructions.md), [when to compact the context](../crates/inbound/src/compacting.md) and [which thinking level fits](../crates/inbound/src/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it.
+
+## Command line
+| Command | Effect |
+|---|---|
+| `riggy` | starts the core; a second one ends at once |
+| `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
+| `riggy mcp`, `riggy-mcp` | the MCP server; it starts the core if `with_agent` is set |
+
+## Files
+| File | Content |
+|---|---|
+| `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
+| `~/.config/riggy/words.toml` | the user's word list: how words are pronounced, per language |
+| `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
+| `~/.local/share/qwentts/models/` | the voice model |
+| `~/.local/state/riggy/speech-server.log` | what the speech server reports |
+
+The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
+
+## Socket
+The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
+
+```json
+{"hello":{"protocol":1,"client":"view"}}
+```
+
+A view first gets the present state and then every change.
+
+## Environment variables
+| Variable | Effect |
+|---|---|
+| `RIGGY_SOCKET` | another path for the socket, so a test core runs next to the real one |
+| `RIGGY_VIEW` | the program that shows Riggy, instead of the `riggy-view` next to `riggy` |

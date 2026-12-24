@@ -15,6 +15,28 @@ pub struct Settings {
     pub start: StartSettings,
 }
 
+impl Settings {
+    /// These settings with everything that cannot work replaced: the user may write anything into the file.
+    pub fn usable(mut self) -> Self {
+        let default = SpeechSettings::default();
+        let speech = &mut self.speech;
+        speech.tempo = if speech.tempo.is_finite() {
+            speech.tempo.clamp(0.5, 3.0)
+        } else {
+            default.tempo
+        };
+        speech.pause = if speech.pause.is_finite() {
+            speech.pause.clamp(0.0, 60.0)
+        } else {
+            default.pause
+        };
+        if speech.languages.is_empty() {
+            speech.languages = default.languages;
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpeechSettings {

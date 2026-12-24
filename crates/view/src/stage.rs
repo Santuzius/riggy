@@ -6,6 +6,7 @@ use godot::classes::{AnimationPlayer, INode3D, Node3D};
 use godot::prelude::*;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
+use riggy_domain::settings::View;
 
 use crate::start;
 
@@ -45,11 +46,17 @@ impl INode3D for Stage {
 
 impl Stage {
     fn show(&mut self, event: &Event) {
-        if let Event::Shown(session) = event {
-            let state = session
-                .as_ref()
-                .map_or(IDLE, |session| session.state.name());
-            self.states.play_ex().name(state).done();
+        match event {
+            Event::Shown(session) => {
+                let state = session
+                    .as_ref()
+                    .map_or(IDLE, |session| session.state.name());
+                self.states.play_ex().name(state).done();
+            }
+            Event::View(settings) if settings.shown == View::Off => {
+                self.leave("Riggy is not shown any more");
+            }
+            _ => {}
         }
     }
 

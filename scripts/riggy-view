@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The view from this folder, for a core started with RIGGY_VIEW=scripts/riggy-view; needs the shell of the flake.
+exec godot --path "$(dirname "$0")/../godot"

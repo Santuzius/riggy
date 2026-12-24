@@ -127,15 +127,23 @@ fn serve_view(
     mut requests: Lines<BufReader<UnixStream>>,
     riggy: &Riggy,
 ) -> io::Result<()> {
-    let events = riggy.events();
     let sender = stream.try_clone()?;
+    let events = riggy.view_joined();
     std::thread::spawn(move || {
         events
             .into_iter()
             .try_for_each(|event| send(&sender, &event))
     });
-    while next_request(&mut requests)?.is_some() {}
-    Ok(())
+    let result = loop {
+        match next_request(&mut requests) {
+            Ok(Some(Request::Show(view))) => riggy.show(view),
+            Ok(Some(_)) => {}
+            Ok(None) => break Ok(()),
+            Err(err) => break Err(err),
+        }
+    };
+    riggy.view_left();
+    result
 }
 
 /// The next request the client sends, or none once it has gone.

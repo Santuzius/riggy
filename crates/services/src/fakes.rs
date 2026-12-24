@@ -1,9 +1,11 @@
 //! Stand-ins for the adapters, for the tests of the services.
 
-use std::sync::Mutex;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 
-use riggy_domain::ports::{Playback, SettingsStore, SoundOutput, SpeechServer};
+use riggy_domain::ports::{
+    Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+};
 use riggy_domain::settings::{Settings, SpeechSettings, Words};
 use riggy_domain::speech::{Loudness, ServerState, Utterance};
 
@@ -97,5 +99,28 @@ impl Playback for FakePlayback {
 
     fn played(&self) -> bool {
         !self.endless
+    }
+}
+
+/// Stands in for everything that is only switched on and off, and keeps the order.
+#[derive(Clone, Default)]
+pub struct FakeSwitch(pub Arc<Mutex<Vec<bool>>>);
+
+impl FakeSwitch {
+    pub fn last(&self) -> Option<bool> {
+        self.0.lock().unwrap().last().copied()
+    }
+}
+
+impl ViewProgram for FakeSwitch {
+    fn run(&self, on: bool) {
+        self.0.lock().unwrap().push(on);
+    }
+}
+
+impl Autostart for FakeSwitch {
+    fn set(&self, on: bool) -> Result<(), String> {
+        self.0.lock().unwrap().push(on);
+        Ok(())
     }
 }

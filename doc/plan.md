@@ -92,7 +92,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	1. [x] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
 	2. [x] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
 	3. [x] `.github/workflows/check.yml`: format, clippy without warnings, tests, layer test, headless Godot import.
-4. [ ] **Core: agents, speech, settings, tray**
+4. [x] **Core: agents, speech, settings, tray**
 	1. [x] Agent sessions: a session starts with the first `speak` call of a `riggy-mcp` (some clients start the server twice), takes its name from the client and ends with the connection.
 	2. [x] MCP tool `speak(text, language, state)`
 		- [x] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
@@ -108,9 +108,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [x] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
 	5. [x] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After each start one silent sentence, so the first real one does not wait for the graphics driver.
 	6. [x] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
-	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
+	7. [x] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
 	8. [x] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
-	9. [ ] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.
+	9. [x] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.
 5. [ ] **Riggy in Godot**
 	1. [ ] Move the model from `temp/2026-12-24_riggy_main_model/` to `assets/avatars/riggy/` with its credits; textures in 2K in the repository, 4K originals local.
 	2. [ ] English names: panel labels, file names, `paint_blue` → `paint_primary`, `paint_orange` → `paint_secondary`.
