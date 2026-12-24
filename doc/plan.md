@@ -129,7 +129,11 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	6. [x] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
 	7. [x] Remove the old KWin script and its `kwinrc` entry at the first start.
 7. [ ] **Room, 16:9 and 9:16**
-	1. [ ] Move the room to `assets/private/` (ignored by git) and rename its Russian objects, materials and images to English.
+	1. [ ] Derive the room by script, so every developer gets the same one as we do
+		- [ ] Source: ["Neon Room" by heimerdinger on RenderHub](https://www.renderhub.com/heimerdinger/neon-room), downloaded by hand; `location neon room.zip`, SHA-256 `b7674be7a6a906ca0fdc058a62c194ec44afcb1829c063881c6ec37c3e4f983c`, which the script checks
+		- [ ] `scripts/` holds everything that turns the download into the finished room (English names, slimming, baked light); the result goes to `assets/private/`, ignored by git. No command in Riggy itself, because the released program contains the finished room.
+		- [ ] Rename its Russian objects, materials and images to English.
+		- [ ] `doc/room.md`: download, one command, expected result
 	2. [ ] Slim it down: from 1.55 million to at most 0.5 million triangles, join the 764 objects by material, textures at most 2K and compressed for the GPU.
 	3. [ ] Bake the light; only monitors, light chain and Riggy's hologram shine live.
 	4. [ ] Manifest: main camera as in the reference picture, portrait camera, one camera per monitor, spots for Riggy. The six desk monitors get new texture coordinates (their text is mirrored).
@@ -236,6 +240,5 @@ Priority still open:
 
 ## Needed from the user
 
-- Step 5: approval of the corrected relief.
-- Step 7: title and seller of the room on RenderHub, for the credits.
+- Step 11: decision about the room in the public release. Its licence allows it, but the author recommends personal, non-commercial and fan projects only, because the origin of some objects is no longer known. Credit: "Scene by Heimerdinger".
 - Step 11: publishing the release.
