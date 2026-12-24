@@ -1,0 +1,7 @@
+# Documentation
+
+For users, see the [README](../README.md). These pages are for working on Riggy:
+
+- [Plan](plan.md): what is being built, in which order, and what is done
+- [Architecture](architecture.md): the processes, the layers and what each may use, the gaps left open for later
+- [Conventions](conventions.md): language, code, tests, commits, files

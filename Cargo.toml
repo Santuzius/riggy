@@ -3,7 +3,7 @@ name = "riggy"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97.1"
-license = "MIT"
+license = "GPL-3.0-or-later"
 description = "Bring your AI agent to life as an animated mascot in your tray or on your desktop, speaking with a self-hosted TTS server"
 repository = "https://github.com/Santuzius/riggy"
 readme = "README.md"
@@ -14,7 +14,7 @@ categories = ["multimedia", "games"]
 default = ["rhubarb", "espeak", "vrm"]
 # Lip-sync mode `rhubarb`: runs the Rhubarb Lip Sync program (MIT) on the speech.
 rhubarb = []
-# Lip-sync mode `text`: links libespeak-ng (GPL-3.0-or-later), so a riggy binary built with this feature is GPL-3.0-or-later as a whole; riggy's own source stays MIT.
+# Lip-sync mode `text`: links libespeak-ng (GPL-3.0-or-later), so a riggy binary built with this feature is GPL-3.0-or-later, like riggy's own source.
 espeak = ["dep:realfft"]
 # Avatars in VRM 1.0 format, loaded by bevy_vrm1 (MIT OR Apache-2.0).
 vrm = ["dep:bevy_vrm1"]

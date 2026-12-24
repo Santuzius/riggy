@@ -49,7 +49,7 @@
       # The speech server, which the tray runs where the NixOS module's systemd unit does not.
       qwentts = qwentts-nix.packages.${system}.default;
       craneLib = crane.mkLib pkgs;
-      # riggy with a choice of Cargo features: "rhubarb" puts the Rhubarb program on riggy's PATH, "espeak" links libespeak-ng (GPL-3.0-or-later, so that build is GPL-3.0-or-later as a whole). The package holds the avatar `riggy`, the tray icon `riggy-tray` and the speech MCP server `riggy-mcp`.
+      # riggy with a choice of Cargo features: "rhubarb" puts the Rhubarb program on riggy's PATH, "espeak" links libespeak-ng (GPL-3.0-or-later). The package holds the avatar `riggy`, the tray icon `riggy-tray` and the speech MCP server `riggy-mcp`.
       mkRiggy = features:
         let
           common = {
@@ -92,7 +92,7 @@
         '';
         meta = {
           inherit ((lib.importTOML ./Cargo.toml).package) description;
-          license = if lib.elem "espeak" features then lib.licenses.gpl3Plus else lib.licenses.mit;
+          license = lib.licenses.gpl3Plus;
           mainProgram = "riggy";
         };
       });
@@ -102,7 +102,7 @@
         inherit rhubarb;
         # All lip-sync modes.
         default = mkRiggy [ "rhubarb" "espeak" "vrm" ];
-        # Only the sound and Rhubarb modes; MIT throughout.
+        # Only the sound and Rhubarb modes.
         riggy-mit = mkRiggy [ "rhubarb" "vrm" ];
         # Only the sound-driven lip sync.
         riggy-minimal = mkRiggy [ "vrm" ];

@@ -149,13 +149,13 @@ The Rust toolchain comes from rustup (`rust-toolchain.toml`); the Nix shell adds
 
 ## License 📄
 
-Riggy's source is MIT-licensed. The default package links eSpeak NG (GPL-3.0-or-later) for the lip sync method "From the text", so that build is GPL-3.0-or-later as a whole:
+Riggy's source is licensed under GPL-3.0-or-later. The default package also links eSpeak NG (GPL-3.0-or-later) for the lip sync method "From the text":
 
 | Package | Lip sync methods | License of the build |
 |---|---|---|
 | `github:Santuzius/riggy` | sound, Rhubarb, text | GPL-3.0-or-later |
-| `github:Santuzius/riggy#riggy-mit` | sound, Rhubarb | MIT |
-| `github:Santuzius/riggy#riggy-minimal` | sound | MIT |
+| `github:Santuzius/riggy#riggy-mit` | sound, Rhubarb | GPL-3.0-or-later |
+| `github:Santuzius/riggy#riggy-minimal` | sound | GPL-3.0-or-later |
 
 `src/lipsync/rhubarb_animation/` is a port of [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync)'s animation rules under their MIT license (`LICENSE` in that folder). Models are not part of Riggy and keep their own licenses.
 

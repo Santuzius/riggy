@@ -1,0 +1,231 @@
+## Context
+
+Riggy today is a Bevy program built around humanoid avatars. Its window cuts the figure off when zooming, and its place on the desktop depends on a KWin script. The new main avatar, the drone "Riggy", exists only as a Blender model. The rebuild moves Riggy to Godot, puts the drone and its room at the centre, and sets up a strict architecture that the later features (several agents, roles, more rooms) can build on. The result is one AppImage; the voice model and the browser are set up at the first start.
+
+Tick a box when its step is committed. A decision that changes is updated here and in `doc/architecture.md`.
+
+## Decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Engine | Godot 4.7, Mobile renderer | The room does not need what it lacks (real-time global light, volumetric fog, screen-space effects), because its light is baked. "HDR 2D" must be on: the default colour format has [2 bits for transparency](https://docs.godotengine.org/en/4.7/tutorials/rendering/renderers.html), which gives the hologram hard edges. |
+| Language | Rust through godot-rust 0.5, no GDScript; scenes, animations and shaders stay Godot files | It [supports Godot 4.7](https://github.com/godot-rust/gdext/blob/master/Changelog.md). Disadvantages: see below. |
+| Processes | `riggy` (core: tray, agents, speech) and `riggy-view` (Godot), one view at a time | Godot has [no tray icon on Linux](https://docs.godotengine.org/en/4.7/tutorials/ui/creating_applications.html) and cannot hide its main window. A closed view frees video memory, and a crash in it does not stop the speech. |
+| Mascot window | X11 mode (Xwayland) with standard window hints, no KWin script | In Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)). |
+| Settings GUI | Godot's own controls | They can be shown and clicked on a monitor in the room. Iced draws into its own window; no bridge to Godot was found. |
+| Agent browser | The real Vivaldi on a hidden virtual screen (`Xvnc`), shown on a monitor | The whole window is visible, and the same technique can later show any program. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the setup uses the installed one or downloads it from Vivaldi. |
+| Voice model | Downloaded or connected in the setup routine | 1.26 GB, rarely changes; updates of the AppImage stay small. |
+| Numbers and words | [text-processing-rs](https://github.com/FluidInference/text-processing-rs) (NVIDIA's rules for German and English) plus an own word list | Maintained, Apache-2.0, accepts custom rules. |
+| Assets | Avatar in this repository, room only local and in a pack of its own | The avatar's parts are CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so its pack is never encrypted. The room's [licence](https://www.renderhub.com/info/3d-content-licensing) allows software but not passing on the raw files. |
+
+**Disadvantages of godot-rust** (none of them blocks us):
+
+- Before version 1.0: updates now and then need small code changes; there are migration guides.
+- Android support is experimental. This only matters for the late game.
+- Every change in Rust is compiled first. Everything visual therefore lives in Godot files that the editor shows at once.
+- Godot may only be called from its main thread. Sockets, sound and downloads run in threads of their own and send messages.
+- Licence MPL-2.0: only changes to godot-rust itself would have to be published under it; it is compatible with the GPL 3 of Riggy.
+
+## Architecture
+
+Becomes `doc/architecture.md` in step 1.
+
+```text
+agents (Claude Code, Codex, …)
+   │  one riggy-mcp per agent
+   ▼
+riggy (core) ──┬── tray icon
+   │           ├── speech server (child process)
+   │           └── virtual screen with Vivaldi (child processes)
+   │  riggy.sock: events out, requests in (JSON lines, versioned)
+   ▼
+riggy-view (Godot): desktop mascot | room 16:9 | room 9:16
+```
+
+Each layer is a crate of its own in `crates/`, so a use that is not listed here does not compile:
+
+| Layer | Holds | May use |
+|---|---|---|
+| `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
+| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment | `domain` |
+| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, virtual screen, browser | `domain` |
+| `inbound` | what calls Riggy from outside: MCP server, socket, tray, command line | `domain`, `services` |
+| `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
+| `app` | start-up of the program `riggy` | all |
+
+- Adapters are chosen only where a process starts: `app/src/main.rs` and `view/src/start.rs`. A test fails if any other file in `view` names an adapter. There are no further exceptions.
+- Services know ports, never adapters, so their tests run with fakes.
+- Godot nodes hold no rules. They show what the core reports and send requests.
+
+Gaps left open on purpose, each a trait or manifest without unused code behind it:
+
+| Gap | Now | Later |
+|---|---|---|
+| `AvatarRig` (mood, gaze, voice, colours; no drone terms) | drone | humanoids |
+| Agent sessions with ID, name, role, avatar and monitor | one Riggy shows the latest session | one Riggy per agent |
+| `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
+| Environment manifest (cameras, monitors, spots, lights) | neon room, placeholder room | more rooms |
+| `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
+| `CoreLink` | socket | same process on Android |
+
+## Steps
+
+1. [ ] **Archive the Bevy version, clean start on `main`**
+	1. [x] Branch `archive/bevy` from `main`: commit the uncommitted changes (6 files) there and tag it `bevy-final`.
+	2. [x] Keep the side work too: `animation-adaptation`, `backup/collisions-balance-original` and the stashes become branches under `archive/` (the third stash was already contained in `animation-adaptation`). Check them for files that must not be public.
+	3. [x] Push `main`, the archive branches and the tag.
+	4. [x] Lock `archive/**` and the tag on GitHub with [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets): no updates, no deletions, no bypass. Check that a test push is refused.
+	5. [x] Commit this plan as `doc/plan.md`, together with:
+		- [x] `doc/architecture.md` from the section above
+		- [x] `AGENTS.md`, which sends every agent to `doc/architecture.md` first, then to the page for its task, and keeps knowledge in `doc/` (as in [Syncative](https://github.com/Santuzius/syncative))
+		- [x] `doc/README.md` (index) and `doc/conventions.md`: English everywhere (the tracked files here and in qwentts-nix already are), naming, commits, layers, tests
+	6. [ ] Remove from `main`: Bevy code, VRM and GLB humanoids, animation clips and their calibration, clothing, Unity and FBX import, Bally, Rhubarb and eSpeak lip sync, the KWin script, old docs. The README points to `archive/bevy` until the first release.
+	7. [x] Delete the old build output in `target/` (15 GB).
+2. [ ] **Try out the risky parts** in `temp/`, before anything is built on them; results go into `doc/architecture.md`
+	1. [ ] Mascot window on Plasma through Xwayland. Passes if it is transparent, stays above other windows and on all desktops, lets clicks through and moves between both screens. If not: Wayland window with a new KWin script.
+	2. [ ] Riggy's hologram and glow on a transparent window. Passes if it looks as in Blender on light and dark backgrounds. If not: halo as geometry instead of glow.
+	3. [ ] Virtual screen: Vivaldi with the Agent profile in [`Xvnc`](https://github.com/TigerVNC/tigervnc/releases/tag/v1.14.0) (uses the GPU), picture and input through the Rust client `vnc-rs`. Passes with 30 pictures per second while scrolling, no noticeable typing delay, working agent tools and passed bot checks. If not: mirror the browser through its DevTools port.
+	4. [ ] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear.
+	5. [ ] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear.
+	6. [ ] AppImage with Godot, the Rust extension and the speech server, on NixOS and in an Ubuntu container.
+3. [ ] **Skeleton**
+	1. [ ] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
+	2. [ ] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
+	3. [ ] `.github/workflows/check.yml`: format, clippy without warnings, tests, layer test, headless Godot import.
+4. [ ] **Core: agents, speech, settings, tray**
+	1. [ ] Agent sessions: a session starts with the first `speak` call of a `riggy-mcp` (some clients start the server twice), takes its name from the client and ends with the connection.
+	2. [ ] MCP tool `speak(text, language, state)`
+		- [ ] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
+		- [ ] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
+		- [ ] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
+	3. [ ] Pronunciation in `services`, each stage a pure function with a test table per language
+		1. [ ] Remove Markdown, emoji and links
+		2. [ ] Word list of the user: word → spoken form per language, for names, acronyms and English words in German sentences
+		3. [ ] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
+		4. [ ] Numbers, dates, times and amounts through `text-processing-rs`
+		5. [ ] Last check: no digit and no Chinese character reaches the speech server
+	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
+	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server.
+	6. [ ] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
+	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
+	8. [ ] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
+	9. [ ] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.
+5. [ ] **Riggy in Godot**
+	1. [ ] Move the model from `temp/2026-12-24_riggy_main_model/` to `assets/avatars/riggy/` with its credits; textures in 2K in the repository, 4K originals local.
+	2. [ ] English names: panel labels, file names, `paint_blue` → `paint_primary`, `paint_orange` → `paint_secondary`.
+	3. [ ] New [default colours](#default-colours).
+	4. [ ] Correct the relief of the body: its grooves are partly lit as ridges. Before/after picture for approval.
+	5. [ ] Export script: separate parts with pivots for eyelids, face, antennas, wings and valve.
+	6. [ ] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.
+	7. [ ] Drone rig behind `AvatarRig`: floating, gaze, blinking, antennas, valve, hologram content.
+	8. [ ] Comparison picture Blender/Godot in the same view.
+6. [ ] **Desktop mascot**
+	1. [ ] New window rule instead of calculating sizes: the camera always shows the whole space Riggy moves in, whatever size the window has. Nothing can be cut off.
+	2. [ ] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.
+	3. [ ] Place: bottom right on the panel, later where the user drags it, remembered per screen. Plasma reports the free area of each screen (`org.kde.PlasmaShell.StrutManager`); elsewhere the X11 work area counts.
+	4. [ ] Above other windows but below full-screen ones, on all desktops, not in the taskbar, pager or Alt+Tab, through standard X11 hints (`x11rb`).
+	5. [ ] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
+	6. [ ] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
+	7. [ ] Remove the old KWin script and its `kwinrc` entry at the first start.
+7. [ ] **Room, 16:9 and 9:16**
+	1. [ ] Move the room to `assets/private/` (ignored by git) and rename its Russian objects, materials and images to English.
+	2. [ ] Slim it down: from 1.55 million to at most 0.5 million triangles, join the 764 objects by material, textures at most 2K and compressed for the GPU.
+	3. [ ] Bake the light; only monitors, light chain and Riggy's hologram shine live.
+	4. [ ] Manifest: main camera as in the reference picture, portrait camera, one camera per monitor, spots for Riggy. The six desk monitors get new texture coordinates (their text is mirrored).
+	5. [ ] Two normal windows with a fixed format; smooth camera moves, Esc leads back.
+	6. [ ] Placeholder room of simple shapes with the same manifest, for CI and for builds without the licensed room.
+	7. [ ] Monitors: content assigned by the core, redrawn only when it changes; one is linked to the current agent session.
+	8. [ ] View through the window: on hold until the user decides.
+8. [ ] **States and animations** as in the [table](#states)
+	1. [ ] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
+	2. [ ] Prepare planet, rays and panels from [HoloTech Bench](https://sketchfab.com/3d-models/holotech-bench-67ff23c44c4c42f089917904981377fc) (CC BY 4.0).
+	3. [ ] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
+	4. [ ] Monitor content for each state; in mascot mode Riggy projects the same sign as a hologram.
+	5. [ ] First interactions in the room: work at the monitors, scan a book, switch the light chain.
+	6. [ ] Check for flicker while speaking.
+9. [ ] **Settings GUI and setup routine**
+	1. [ ] One settings scene: on a monitor in the room (the camera moves there, then click and type), in mascot mode as a window.
+	2. [ ] Pages
+		- [ ] Speech: voice, tempo, languages, server, word list with a "Listen" button
+		- [ ] Riggy: all colours and strengths from the Blender panel, reset
+		- [ ] View, Agents, Browser, Start
+		- [ ] About: credits and licences
+	3. [ ] Setup routine at the first start, repeatable from the settings
+		- [ ] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
+		- [ ] Browser: use the installed one, download Vivaldi, or none
+		- [ ] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode
+		- [ ] View and autostart
+10. [ ] **Agent browser on a monitor**
+	1. [ ] The core runs the virtual screen and the browser, so agents can use it while no view is open. Private socket, no network port, small window manager.
+	2. [ ] Picture, mouse, wheel, keyboard and clipboard between screen and monitor; keys go there only while the camera is zoomed in.
+	3. [ ] Default configuration exactly as today in [agent-browser-nix](https://github.com/Santuzius/agent-browser-nix) and portable-nixos: Agent profile, DevTools port, window class, and the extensions Browser MCP, Consent-O-Matic and Fingerprint Spoofer. Each can be unticked in the setup.
+	4. [ ] Choice "in the room" or "on the desktop" (as now, minimised). Switching restarts the browser and restores its tabs. In mascot mode it opens on the desktop.
+	5. [ ] `agent-browser` starts the browser through Riggy when Riggy runs, so there is never a second one.
+11. [ ] **Shipping**
+	1. [ ] Three packs: program, avatar, room. A build without the room uses the placeholder.
+	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, virtual screen. `riggy-mcp` stays available as a command.
+	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, TigerVNC (GPL, with source link), Qwen3-TTS.
+	4. [ ] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service; adapt portable-nixos.
+	5. [ ] New README with screenshots and setup, `doc/release.md`, release script.
+	6. [ ] First release (published by the user).
+
+## Late game
+
+In descending priority:
+
+1. [ ] Several agents at the same time
+	1. [ ] One Riggy per session with its own colours and linked monitor
+	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
+	3. [ ] Agents send each other messages like a user, visible to the user and with a limit against endless loops
+	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
+2. [ ] Roles in the GUI
+	1. [ ] Agent, role and a simplified avatar in its colours on the linked monitor, e.g. "Codex, reviewer"
+	2. [ ] Suggestions from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
+3. [ ] Management of agent skills
+4. [ ] More environments with their own interactions
+5. [ ] Humanoid avatars with proper base bodies and animations, behind `AvatarRig`
+
+Priority still open:
+
+- [ ] Own IP for all agent traffic, browser included: Proton VPN through a local proxy such as [wireproxy](https://github.com/windtf/wireproxy), without root rights
+- [ ] Any program on a monitor (virtual desktop)
+- [ ] Reduced Android version
+
+## Default colours
+
+| Setting | Value |
+|---|---|
+| Hologram | `#F67400`, strength 1.0 |
+| Lights on the body | colour of the hologram, strength 1.0 |
+| Body: primary paint, eyelids | `#212121` |
+| Body: secondary paint | `#763613` |
+| Nozzles, dark stripes | `#0C0C0C` |
+| Arrows, stickers, valve, light stripes | `#FA9708` |
+| Plain eyelids, stripes, nozzles | off |
+
+## States
+
+| State | Set by | Riggy | Linked monitor |
+|---|---|---|---|
+| Idle | Riggy, some minutes after `done` or without an agent | floats, blinks, looks around, visits a spot now and then | waiting screen |
+| Speaking | Riggy, while sound plays | hologram and lights follow the voice | moving voice display with the text |
+| `working` | agent | "thinking" movements, planet and panels from HoloTech Bench as hologram | busy display from the same model |
+| `question` | agent | turns to the user and waits | the question |
+| `plan` | agent | as with `question` | "Plan ready" with its summary |
+| `done` | agent | short nod, then as idle | green tick and "Done" |
+
+## Verification
+
+- **Every commit:** `cargo fmt --check`, clippy, `cargo test --workspace`, headless Godot import.
+- **Conversation without Godot (step 4):** a scripted MCP client and a fake speech server run through working, question and done; the test compares the events and the exact text sent to the speech server.
+- **Pronunciation (step 4):** test tables, then 20 sentences per language by ear with the user.
+- **Mascot (step 6):** in an invisible KWin session: zoom from smallest to largest and back, no picture has Riggy at its edge; window hints and a click on the window underneath are checked. Then on the real desktop with both screens.
+- **Room and states (steps 7 and 8):** pictures of every state in both formats for approval; memory and frame rate against the targets of step 2.
+- **Browser (step 10):** an agent reads a page through its tools while the user watches and types in the room.
+- **AppImage (step 11):** starts on NixOS and in Ubuntu, Debian and Fedora containers; after quitting, no speech server, browser or virtual screen is left running.
+
+## Needed from the user
+
+- Step 5: approval of the corrected relief.
+- Step 7: title and seller of the room on RenderHub, for the credits.
+- Step 11: publishing the release.
