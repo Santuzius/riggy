@@ -15,8 +15,14 @@ godot_without_errors() {
     ! grep -E 'ERROR|WARNING' <<<"$output"
 }
 
+# Godot crashes in a first import that has to find the extension itself (https://github.com/godotengine/godot/issues/111645), so it gets the list beforehand.
+extension_list() {
+    mkdir -p godot/.godot
+    [ -e godot/.godot/extension_list.cfg ] || echo "res://riggy.gdextension" >godot/.godot/extension_list.cfg
+}
+
 # Without a core the scene loads and closes again.
-scenes() { godot_without_errors --import && RIGGY_SOCKET=/nonexistent godot_without_errors --quit-after 100; }
+scenes() { extension_list && godot_without_errors --import && RIGGY_SOCKET=/nonexistent godot_without_errors --quit-after 100; }
 
 cargo fmt --check
 cargo build --quiet --locked --workspace
