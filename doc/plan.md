@@ -112,9 +112,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	8. [x] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
 	9. [x] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.
 5. [ ] **Riggy in Godot**
-	1. [ ] Move the model from `temp/2026-12-24_riggy_main_model/` to `assets/avatars/riggy/` with its credits; textures in 2K in the repository, 4K originals local.
-	2. [ ] English names: panel labels, file names, `paint_blue` → `paint_primary`, `paint_orange` → `paint_secondary`.
-	3. [ ] New [default colours](#default-colours).
+	1. [x] Move the model from `temp/2026-12-24_riggy_main_model/` to `assets/avatars/riggy/` with its credits; textures in 2K in the repository, 4K originals local.
+	2. [x] English names: panel labels, file names, `paint_blue` → `paint_primary`, `paint_orange` → `paint_secondary`.
+	3. [x] New [default colours](#default-colours).
 	4. [ ] Correct the relief of the body: its grooves are partly lit as ridges. Before/after picture for approval.
 	5. [ ] Export script: separate parts with pivots for eyelids, face, antennas, wings and valve.
 	6. [ ] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.

@@ -27,4 +27,5 @@ Start with [doc/architecture.md](doc/architecture.md); [doc/README.md](doc/READM
 
 ## License
 
-Riggy's source is © 2026 Alexander Menzel, licensed under the [GNU GPL 3 or later](LICENSE). Models keep their own licences.
+- **Code:** © 2026 Alexander Menzel, [GNU GPL 3 or later](LICENSE)
+- **Avatar** (everything in `assets/avatars/riggy/`): [CC BY 4.0](LICENSE-AVATAR), made from the work of [three authors](assets/avatars/riggy/CREDITS.md)
