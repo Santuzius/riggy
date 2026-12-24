@@ -98,6 +98,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [ ] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
 		- [ ] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
 		- [ ] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
+		- [ ] Two switches for the instructions, both on by default: "Default MCP instructions" as before, and "Suggest compacting": the agent looks for good moments to compact its context (a step is finished and committed, nothing is half done, the next topic needs little of the old one) and tells the user when one has come, also what would be lost. It never compacts by itself.
 	3. [ ] Pronunciation in `services`, each stage a pure function with a test table per language
 		1. [ ] Remove Markdown, emoji and links
 		2. [ ] Word list of the user: word → spoken form per language, for names, acronyms and English words in German sentences
@@ -148,7 +149,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [ ] Pages
 		- [ ] Speech: voice, tempo, languages, server, word list with a "Listen" button
 		- [ ] Riggy: all colours and strengths from the Blender panel, reset
-		- [ ] View, Agents, Browser, Start
+		- [ ] View, Browser, Start
+		- [ ] Agents: the switches "Default MCP instructions" and "Suggest compacting"
 		- [ ] About: credits and licences
 	3. [ ] Setup routine at the first start, repeatable from the settings
 		- [ ] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
@@ -178,6 +180,9 @@ In descending priority:
 	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
 	3. [ ] Agents send each other messages like a user, visible to the user and with a limit against endless loops
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
+	5. [ ] Context of the agents, through the ACP proxy
+		- [ ] Show how full the context of each agent is, as the Zed editor does, for the user and for a main agent ([`usage_update`](https://agentclientprotocol.com/rfds/session-usage))
+		- [ ] A main agent can have the contexts of its subordinate agents compacted at a good moment ([`compaction_update`](https://agentclientprotocol.com/rfds/session-compaction) reports the result)
 2. [ ] Roles in the GUI
 	1. [ ] Agent, role and a simplified avatar in its colours on the linked monitor, e.g. "Codex, reviewer"
 	2. [ ] Suggestions from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
