@@ -1,127 +1,22 @@
 [gd_scene format=3]
 
-[sub_resource type="Environment" id="environment"]
-background_mode = 1
-background_color = Color(0.08, 0.08, 0.1, 1)
-ambient_light_source = 2
-ambient_light_color = Color(0.6, 0.62, 0.7, 1)
-ambient_light_energy = 0.6
-tonemap_mode = 4
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
+[ext_resource type="PackedScene" path="res://avatars/studio.tscn" id="studio"]
 
-[sub_resource type="StandardMaterial3D" id="paint"]
-resource_local_to_scene = true
-albedo_color = Color(0.35, 0.35, 0.38, 1)
-roughness = 0.5
+[node name="Stage" type="Stage" node_paths=PackedStringArray("avatar", "mascot")]
+avatar = NodePath("Riggy")
+mascot = NodePath("Mascot")
 
-[sub_resource type="BoxMesh" id="cube"]
-material = SubResource("paint")
-
-[sub_resource type="Animation" id="idle"]
-resource_name = "idle"
-length = 0.4
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Cube:mesh:material:albedo_color")
-tracks/0/interp = 1
-tracks/0/loop_wrap = false
-tracks/0/keys = {
-"times": PackedFloat32Array(0.4),
-"transitions": PackedFloat32Array(1),
-"update": 0,
-"values": [Color(0.35, 0.35, 0.38, 1)]
-}
-
-[sub_resource type="Animation" id="working"]
-resource_name = "working"
-length = 0.4
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Cube:mesh:material:albedo_color")
-tracks/0/interp = 1
-tracks/0/loop_wrap = false
-tracks/0/keys = {
-"times": PackedFloat32Array(0.4),
-"transitions": PackedFloat32Array(1),
-"update": 0,
-"values": [Color(0.96, 0.45, 0.0, 1)]
-}
-
-[sub_resource type="Animation" id="question"]
-resource_name = "question"
-length = 0.4
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Cube:mesh:material:albedo_color")
-tracks/0/interp = 1
-tracks/0/loop_wrap = false
-tracks/0/keys = {
-"times": PackedFloat32Array(0.4),
-"transitions": PackedFloat32Array(1),
-"update": 0,
-"values": [Color(0.1, 0.45, 1.0, 1)]
-}
-
-[sub_resource type="Animation" id="plan"]
-resource_name = "plan"
-length = 0.4
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Cube:mesh:material:albedo_color")
-tracks/0/interp = 1
-tracks/0/loop_wrap = false
-tracks/0/keys = {
-"times": PackedFloat32Array(0.4),
-"transitions": PackedFloat32Array(1),
-"update": 0,
-"values": [Color(0.6, 0.25, 0.95, 1)]
-}
-
-[sub_resource type="Animation" id="done"]
-resource_name = "done"
-length = 0.4
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Cube:mesh:material:albedo_color")
-tracks/0/interp = 1
-tracks/0/loop_wrap = false
-tracks/0/keys = {
-"times": PackedFloat32Array(0.4),
-"transitions": PackedFloat32Array(1),
-"update": 0,
-"values": [Color(0.15, 0.75, 0.3, 1)]
-}
-
-[sub_resource type="AnimationLibrary" id="states"]
-_data = {
-&"idle": SubResource("idle"),
-&"working": SubResource("working"),
-&"question": SubResource("question"),
-&"plan": SubResource("plan"),
-&"done": SubResource("done")
-}
-
-[node name="Stage" type="Stage" node_paths=PackedStringArray("states")]
-states = NodePath("States")
-
-[node name="World" type="WorldEnvironment" parent="."]
-environment = SubResource("environment")
+[node name="Studio" parent="." instance=ExtResource("studio")]
 
 [node name="Camera" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
-fov = 40.0
+transform = Transform3D(1, 0, 0, 0, 0.98481, 0.17365, 0, -0.17365, 0.98481, 0, 0, 0)
+fov = 24.0
 
-[node name="Light" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.8, -0.35, 0.49, 0, 0.81, 0.58, -0.6, -0.47, 0.65, 0, 2, 2)
+[node name="Riggy" parent="." instance=ExtResource("riggy")]
 
-[node name="Cube" type="MeshInstance3D" parent="."]
-transform = Transform3D(0.76, 0.32, -0.57, 0, 0.87, 0.5, 0.65, -0.38, 0.66, 0, 0, 0)
-mesh = SubResource("cube")
-
-[node name="States" type="AnimationPlayer" parent="."]
-libraries/ = SubResource("states")
-playback_default_blend_time = 0.4
+[node name="Mascot" type="MascotWindow" parent="." node_paths=PackedStringArray("camera", "figure")]
+camera = NodePath("../Camera")
+figure = NodePath("../Riggy")
+middle = Vector3(0, 0.1, 0)
+reach = 1.25

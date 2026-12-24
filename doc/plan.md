@@ -118,13 +118,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [ ] Correct the relief of the body: its grooves are partly lit as ridges. Before/after picture for approval.
 	5. [x] Export script: separate parts with pivots for eyelids, face, antennas, wings and valve.
 	6. [x] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.
-	7. [ ] Drone rig behind `AvatarRig`: floating, gaze, blinking, antennas, valve, hologram content.
+	7. [x] Drone rig behind `AvatarRig`: floating, gaze, blinking, antennas, valve, hologram content.
 	8. [x] Comparison picture Blender/Godot in the same view.
 6. [ ] **Desktop mascot**
-	1. [ ] New window rule instead of calculating sizes: the camera always shows the whole space Riggy moves in, whatever size the window has. Nothing can be cut off.
-	2. [ ] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.
+	1. [x] New window rule instead of calculating sizes: the camera always shows the whole space Riggy moves in, whatever size the window has. Nothing can be cut off.
+	2. [x] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.
 	3. [ ] Place: bottom right on the panel, later where the user drags it, remembered per screen. Plasma reports the free area of each screen (`org.kde.PlasmaShell.StrutManager`); elsewhere the X11 work area counts.
-	4. [ ] Above other windows but below full-screen ones, on all desktops, not in the taskbar, pager or Alt+Tab, through standard X11 hints (`x11rb`).
+	4. [x] Above other windows but below full-screen ones, on all desktops, not in the taskbar, pager or Alt+Tab, through standard X11 hints (`x11rb`).
 	5. [ ] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
 	6. [ ] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
 	7. [ ] Remove the old KWin script and its `kwinrc` entry at the first start.

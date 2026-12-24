@@ -1,32 +1,39 @@
 //! The root of the scene: listens to the core and passes its events on.
 
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use godot::classes::{AnimationPlayer, INode3D, Node3D};
+use godot::classes::{INode3D, Node3D};
+use godot::obj::DynGd;
 use godot::prelude::*;
-use riggy_domain::messages::Event;
+use riggy_domain::agent::AgentState;
+use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::CoreLink;
 use riggy_domain::settings::View;
+use riggy_domain::speech::Loudness;
 
+use crate::avatar::{AvatarRig, Gaze};
+use crate::mascot::MascotWindow;
 use crate::start;
-
-/// The animation without an agent; the others are called like the agent's states.
-const IDLE: &str = "idle";
 
 #[derive(GodotClass)]
 #[class(base = Node3D, init)]
 struct Stage {
     base: Base<Node3D>,
     link: Option<Box<dyn CoreLink>>,
-    /// Has one animation per state.
     #[export]
-    states: OnEditor<Gd<AnimationPlayer>>,
+    avatar: OnEditor<DynGd<Node3D, dyn AvatarRig>>,
+    #[export]
+    mascot: OnEditor<Gd<MascotWindow>>,
+    /// How loud the voice will be; the core knows it a little before it is heard.
+    voice: VecDeque<Loudness>,
+    mood: Option<AgentState>,
+    speaking: bool,
 }
 
 #[godot_api]
 impl INode3D for Stage {
     fn ready(&mut self) {
-        self.states.play_ex().name(IDLE).done();
         match start::core_link() {
             Ok(link) => self.link = Some(link),
             Err(err) => self.leave(&err.to_string()),
@@ -36,27 +43,70 @@ impl INode3D for Stage {
     fn process(&mut self, _delta: f64) {
         while let Some(link) = &mut self.link {
             match link.event(Duration::ZERO) {
-                Ok(Some(event)) => self.show(&event),
+                Ok(Some(event)) => self.show(event),
                 Ok(None) => break,
                 Err(err) => self.leave(&err.to_string()),
             }
+        }
+        self.pass_on_voice();
+        let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
+        let change = {
+            let mut mascot = self.mascot.bind_mut();
+            mascot.set_lively(lively);
+            mascot.change()
+        };
+        if let (Some(change), Some(link)) = (change, &mut self.link)
+            && let Err(err) = link.send(&Request::Mascot(change))
+        {
+            self.leave(&err.to_string());
         }
     }
 }
 
 impl Stage {
-    fn show(&mut self, event: &Event) {
+    fn show(&mut self, event: Event) {
         match event {
             Event::Shown(session) => {
-                let state = session
-                    .as_ref()
-                    .map_or(IDLE, |session| session.state.name());
-                self.states.play_ex().name(state).done();
+                self.mood = session.map(|session| session.state);
+                let gaze = match self.mood {
+                    Some(AgentState::Question | AgentState::Plan) => Gaze::User,
+                    _ => Gaze::Around,
+                };
+                let mut avatar = self.avatar.dyn_bind_mut();
+                avatar.show_mood(self.mood);
+                avatar.look(gaze);
             }
             Event::View(settings) if settings.shown == View::Off => {
                 self.leave("Riggy is not shown any more");
             }
-            _ => {}
+            Event::View(settings) => {
+                self.avatar.dyn_bind_mut().dress(&settings.look);
+                self.mascot
+                    .bind_mut()
+                    .show(&settings.mascot, settings.click_through);
+            }
+            Event::Speaking(spoken) => {
+                self.speaking = spoken.is_some();
+                if !self.speaking {
+                    self.voice.clear();
+                    self.avatar.dyn_bind_mut().hear_voice(0.0);
+                }
+            }
+            Event::Loudness(loudness) => self.voice.push_back(loudness),
+            Event::Refused(_) | Event::Answer(_) | Event::Played => {}
+        }
+    }
+
+    /// Lets the avatar hear what is played at this moment.
+    fn pass_on_voice(&mut self) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |time| time.as_millis() as u64);
+        let mut heard = None;
+        while self.voice.front().is_some_and(|voice| voice.at <= now) {
+            heard = self.voice.pop_front();
+        }
+        if let Some(voice) = heard {
+            self.avatar.dyn_bind_mut().hear_voice(voice.level);
         }
     }
 

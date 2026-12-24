@@ -2,7 +2,9 @@
 
 pub mod agent;
 pub mod language;
+pub mod look;
 pub mod messages;
 pub mod ports;
+pub mod screens;
 pub mod settings;
 pub mod speech;

@@ -1,0 +1,295 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.glb" id="model"]
+
+[sub_resource type="Animation" id="float"]
+resource_name = "float"
+length = 6
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:position")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1.5, 3, 4.5, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(0, 0.045, 0), Vector3(0.012, 0, 0), Vector3(0, -0.045, 0), Vector3(0, 0, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/antenna_left:rotation")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.75, 2.25, 3.75, 5.25, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(0.05, 0, 0.03), Vector3(-0.05, 0, -0.02), Vector3(0.04, 0, 0.02), Vector3(-0.04, 0, -0.03), Vector3(0, 0, 0)]
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("Pose/Body/Model/riggy/antenna_right:rotation")
+tracks/2/interp = 2
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 1, 2.5, 4, 5.25, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(-0.05, 0, 0.03), Vector3(0.04, 0, -0.03), Vector3(-0.04, 0, 0.02), Vector3(0.05, 0, -0.02), Vector3(0, 0, 0)]
+}
+
+[sub_resource type="Animation" id="hologram"]
+resource_name = "hologram"
+length = 8
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose/Body/Model/riggy/face/holo_arcs:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 2, 4, 6, 8),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(0, 0, 0.5), Vector3(0, 0, 0), Vector3(0, 0, -0.5), Vector3(0, 0, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/face/holo_ring:scale")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 1, 2, 3, 4, 5, 6, 7, 8),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(1, 1, 1), Vector3(1.03, 1.03, 1), Vector3(1, 1, 1), Vector3(0.98, 0.98, 1), Vector3(1, 1, 1), Vector3(1.03, 1.03, 1), Vector3(1, 1, 1), Vector3(0.98, 0.98, 1), Vector3(1, 1, 1)]
+}
+
+[sub_resource type="Animation" id="blink"]
+resource_name = "blink"
+length = 0.24
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose/Body/Model/riggy/lid_upper:rotation:x")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.08, 0.12, 0.24),
+"transitions": PackedFloat32Array(1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.5, 0.5, 0.0]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/lid_lower:rotation:x")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.08, 0.12, 0.24),
+"transitions": PackedFloat32Array(1, 1, 1, 1),
+"update": 0,
+"values": [0.0, -0.5, -0.5, 0.0]
+}
+
+[sub_resource type="Animation" id="idle"]
+resource_name = "idle"
+length = 0.4
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector3(0, 0, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/valve:rotation:z")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.0]
+}
+
+[sub_resource type="Animation" id="working"]
+resource_name = "working"
+length = 5
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1.25, 2.5, 3.75, 5),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0.1, 0, 0.04), Vector3(0.13, 0.06, 0), Vector3(0.1, 0, -0.04), Vector3(0.13, -0.06, 0), Vector3(0.1, 0, 0.04)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/valve:rotation:z")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.6, 2.5, 3.1, 5),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 1.57, 1.57, 0.0, 0.0]
+}
+
+[sub_resource type="Animation" id="question"]
+resource_name = "question"
+length = 0.4
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector3(-0.04, 0, 0.16)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/valve:rotation:z")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.0]
+}
+
+[sub_resource type="Animation" id="plan"]
+resource_name = "plan"
+length = 0.4
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector3(-0.1, 0, -0.06)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/valve:rotation:z")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0.4),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.0]
+}
+
+[sub_resource type="Animation" id="done"]
+resource_name = "done"
+length = 1.2
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Pose:rotation")
+tracks/0/interp = 2
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.3, 0.6, 0.85, 1.2),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(0.24, 0, 0), Vector3(-0.05, 0, 0), Vector3(0.12, 0, 0), Vector3(0, 0, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("Pose/Body/Model/riggy/valve:rotation:z")
+tracks/1/interp = 2
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(1.2),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [0.0]
+}
+
+[sub_resource type="AnimationLibrary" id="floating"]
+_data = {
+&"float": SubResource("float")
+}
+
+[sub_resource type="AnimationLibrary" id="hologram_content"]
+_data = {
+&"hologram": SubResource("hologram")
+}
+
+[sub_resource type="AnimationLibrary" id="blinking"]
+_data = {
+&"blink": SubResource("blink")
+}
+
+[sub_resource type="AnimationLibrary" id="moods"]
+_data = {
+&"idle": SubResource("idle"),
+&"working": SubResource("working"),
+&"question": SubResource("question"),
+&"plan": SubResource("plan"),
+&"done": SubResource("done")
+}
+
+[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "lids", "body", "face", "left_wing", "right_wing")]
+moods = NodePath("Moods")
+lids = NodePath("Lids")
+body = NodePath("Pose/Body")
+face = NodePath("Pose/Body/Model/riggy/face")
+left_wing = NodePath("Pose/Body/Model/riggy/wing_left")
+right_wing = NodePath("Pose/Body/Model/riggy/wing_right")
+
+[node name="Pose" type="Node3D" parent="."]
+
+[node name="Body" type="Node3D" parent="Pose"]
+
+[node name="Model" parent="Pose/Body" instance=ExtResource("model")]
+
+[node name="Floating" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("floating")
+autoplay = &"float"
+
+[node name="Hologram" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("hologram_content")
+autoplay = &"hologram"
+
+[node name="Lids" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("blinking")
+
+[node name="Moods" type="AnimationPlayer" parent="."]
+libraries/ = SubResource("moods")
+playback_default_blend_time = 0.5

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use crate::agent::{AgentId, Message};
 use crate::messages::{Answer, Event, Request};
-use crate::settings::{Settings, SpeechSettings, Words};
+use crate::screens::Surroundings;
+use crate::settings::{GraphicsCard, Settings, SpeechSettings, Words};
 use crate::speech::{Loudness, ServerState, Utterance};
 
 /// What Riggy learns from an agent, whatever way it takes.
@@ -29,8 +30,16 @@ pub trait SettingsStore: Send + Sync {
 
 /// The program that shows Riggy.
 pub trait ViewProgram: Send + Sync {
-    /// Starts it unless it runs, or ends it. What it shows it learns from the core. Returns at once.
-    fn run(&self, on: bool);
+    /// Sees to it that it runs on this card, or not at all. What it shows it learns from the core. Returns at once.
+    fn run(&self, card: Option<GraphicsCard>);
+}
+
+/// What the mascot needs from the window manager.
+pub trait WindowManager {
+    /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
+    fn keep_as_mascot(&self, window: u32);
+    /// As they were at most some seconds ago.
+    fn surroundings(&self) -> Surroundings;
 }
 
 /// Whether Riggy starts together with the desktop.
