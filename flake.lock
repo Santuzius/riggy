@@ -16,9 +16,30 @@
         "type": "github"
       }
     },
+    "qwentts-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798065525,
+        "narHash": "sha256-mbvIekLFwtwYzEeEDEXYpdL4lG08VE9fRzudNhWal0M=",
+        "owner": "Santuzius",
+        "repo": "qwentts-nix",
+        "rev": "17938da1e616332208ab66c6c58c012840e86177",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Santuzius",
+        "repo": "qwentts-nix",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "qwentts-nix": "qwentts-nix"
       }
     }
   },

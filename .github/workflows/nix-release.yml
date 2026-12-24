@@ -1,0 +1,31 @@
+# Checks a published release the way Nix users get it: the flake at the release's tag downloads the AppImage, takes the programs out of it without compiling, and they start (doc/release.md). Runs when a release is published; by hand under Actions → Nix release → Run workflow, with the tag.
+name: Nix release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag vX.Y.Z"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    if: github.repository == 'Santuzius/riggy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: cachix/install-nix-action@v32
+      - name: Build from the release's AppImage and start it
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          out="$(nix build --no-link --print-out-paths "github:${{ github.repository }}/$TAG")"
+          "$out/bin/riggy" --help >/dev/null
+          "$out/bin/riggy-mcp" --help >/dev/null
+          RIGGY_SOCKET=/nonexistent "$out/libexec/riggy/riggy-view" --headless --quit-after 100
+          echo "Nix: $TAG builds from the release's AppImage and runs."

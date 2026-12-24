@@ -7,3 +7,4 @@ For users, see the [README](../README.md). These pages are for working on Riggy:
 - [Interfaces](interfaces.md): MCP tool, commands, files, socket
 - [Conventions](conventions.md): language, code, tests, commits, files
 - [Development](development.md): set up, build, run and check
+- [Release](release.md): AppImage, Nix package, release notes

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Entry point of the AppImage. The runtime sets $APPIMAGE to the .AppImage file, which Riggy puts into its autostart entry, and $ARGV0 to the name it was started with.
+here="$(dirname "$(readlink -f "$0")")"
+# Each library in usr/lib/fallback only where the system has none, so they never shadow the system's.
+have="$(/sbin/ldconfig -p 2>/dev/null)"
+for folder in "$here"/usr/lib/fallback/*; do
+  case "$have" in
+    *"${folder##*/} "*) ;;
+    *) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$folder" ;;
+  esac
+done
+# A link named riggy-mcp to the AppImage is the MCP server.
+[ "${ARGV0##*/}" = riggy-mcp ] && set -- mcp "$@"
+exec "$here/usr/bin/riggy" "$@"

@@ -170,10 +170,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 11. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room uses the placeholder.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, virtual screen. `riggy-mcp` stays available as a command.
+		- [x] Core, view and speech server
+		- [ ] Virtual screen
 	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, TigerVNC (GPL, with source link), Qwen3-TTS.
-	4. [ ] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service; adapt portable-nixos.
-	5. [ ] New README with screenshots and setup, `doc/release.md`, release script.
-	6. [ ] First release (published by the user).
+	4. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
+	5. [ ] New README with screenshots and setup
+		- [x] `doc/release.md` and release script, as in Syncative
+	6. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
 
 ## Late game
 
