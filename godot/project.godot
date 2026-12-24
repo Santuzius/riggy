@@ -14,6 +14,15 @@ window/size/viewport_width=500
 window/size/viewport_height=500
 display_server/driver.linuxbsd="x11"
 
+[importer_defaults]
+
+texture={
+"compress/mode": 2,
+"detect_3d/compress_to": 0,
+"mipmaps/generate": true,
+"process/fix_alpha_border": false
+}
+
 [rendering]
 
 renderer/rendering_method="mobile"

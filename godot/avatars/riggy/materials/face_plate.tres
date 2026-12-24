@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://avatars/riggy/shaders/face.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://avatars/riggy/textures/dsev_drone/face_plate.png" id="detail_map"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/detail_map = ExtResource("detail_map")
+shader_parameter/brightness = 0.32
+shader_parameter/roughness = 0.42
+shader_parameter/metallic = 0.6
