@@ -116,10 +116,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [x] English names: panel labels, file names, `paint_blue` → `paint_primary`, `paint_orange` → `paint_secondary`.
 	3. [x] New [default colours](#default-colours).
 	4. [ ] Correct the relief of the body: its grooves are partly lit as ridges. Before/after picture for approval.
-	5. [ ] Export script: separate parts with pivots for eyelids, face, antennas, wings and valve.
-	6. [ ] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.
+	5. [x] Export script: separate parts with pivots for eyelids, face, antennas, wings and valve.
+	6. [x] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.
 	7. [ ] Drone rig behind `AvatarRig`: floating, gaze, blinking, antennas, valve, hologram content.
-	8. [ ] Comparison picture Blender/Godot in the same view.
+	8. [x] Comparison picture Blender/Godot in the same view.
 6. [ ] **Desktop mascot**
 	1. [ ] New window rule instead of calculating sizes: the camera always shows the whole space Riggy moves in, whatever size the window has. Nothing can be cut off.
 	2. [ ] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.

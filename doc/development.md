@@ -13,6 +13,15 @@ An agent reaches a core built this way with `target/debug/riggy mcp` as its MCP 
 
 The Godot editor opens the folder `godot/`. It loads the extension from `target/debug`, so build first.
 
+## Change Riggy's model
+The model is `assets/avatars/riggy/riggy.blend` (Blender 5.2), its textures lie next to it; Godot reads them through the link `godot/avatars/riggy/textures`.
+
+1. After a change in Blender: `blender -b assets/avatars/riggy/riggy.blend --python scripts/export_riggy.py`. It writes `riggy.glb` with every moving part as an object of its own: eyelids, face, antennas, wings and valve.
+2. Godot does not take over Blender's materials. Its own have the same names (`materials/`) and the same settings (`shaders/look.gdshaderinc`); a new material is also entered in the import settings of `riggy.glb`.
+3. `avatars/riggy/comparison.tscn` shows the model with the camera and the light of the blend file, to compare it with a picture from Blender.
+
+A new texture whose edges must stay sharp (paint, masks) gets `high_quality` in its import settings.
+
 ## Try out sound
 Tests of the sound output never use the real loudspeakers. A private PipeWire with a `support.null-audio-sink` and a WirePlumber of its own (own `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`) takes the sound, and `pw-record` records it. Switch the hardware off in that WirePlumber (`hardware.audio`, `hardware.bluetooth`, `hardware.video-capture` and all `monitor.*` as `disabled` in the profile `main`): otherwise it takes over the real sound card, plays there and changes its volume. Check with `pw-dump` that the silent output is the only one before anything is played.
 

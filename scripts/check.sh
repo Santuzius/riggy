@@ -11,7 +11,8 @@ tests() { cargo test --quiet --locked --workspace; }
 # Godot reports broken scenes and missing files as errors but still ends with success.
 godot_without_errors() {
     local output
-    output=$(timeout 120 godot --headless --path godot "$@" 2>&1) || { echo "$output"; return 1; }
+    # The first import compresses all textures, which takes minutes on GitHub.
+    output=$(timeout 600 godot --headless --path godot "$@" 2>&1) || { echo "$output"; return 1; }
     ! grep -E 'ERROR|WARNING' <<<"$output"
 }
 

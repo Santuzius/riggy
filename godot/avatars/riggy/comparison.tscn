@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.glb" id="model"]
+[ext_resource type="PackedScene" path="res://avatars/studio.tscn" id="studio"]
+
+[sub_resource type="ProceduralSkyMaterial" id="light"]
+sky_top_color = Color(0.247, 0.26, 0.283, 1)
+sky_horizon_color = Color(0.247, 0.26, 0.283, 1)
+sky_curve = 1.0
+ground_bottom_color = Color(0.247, 0.26, 0.283, 1)
+ground_horizon_color = Color(0.247, 0.26, 0.283, 1)
+ground_curve = 1.0
+sun_angle_max = 0.0
+energy_multiplier = 1.0
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("light")
+radiance_size = 0
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 1
+background_color = Color(0.247, 0.26, 0.283, 1)
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.247, 0.26, 0.283, 1)
+reflected_light_source = 2
+tonemap_mode = 4
+
+[node name="Comparison" type="Node3D"]
+
+[node name="Studio" parent="." instance=ExtResource("studio")]
+
+[node name="World" parent="Studio" index="0"]
+environment = SubResource("environment")
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(0.88658, -0.12847, 0.44437, 0, 0.96066, 0.27773, -0.46257, -0.24623, 0.85171, 2.4, 1.5, 4.6)
+fov = 28.84
+
+[editable path="Studio"]

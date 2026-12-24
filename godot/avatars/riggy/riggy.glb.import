@@ -1,0 +1,153 @@
+[remap]
+
+importer="scene"
+importer_version=1
+type="PackedScene"
+uid="uid://b6f4gvjwf7qpj"
+path="res://.godot/imported/riggy.glb-d1cc48dffe942ee0507088dc0d1fa9e2.scn"
+
+[deps]
+
+source_file="res://avatars/riggy/riggy.glb"
+dest_files=["res://.godot/imported/riggy.glb-d1cc48dffe942ee0507088dc0d1fa9e2.scn"]
+
+[params]
+
+nodes/root_type=""
+nodes/root_name=""
+nodes/root_script=null
+mesh_library/use_node_names_as_mesh_names=false
+array_mesh/deduplicate_surfaces=true
+nodes/apply_root_scale=true
+nodes/root_scale=1.0
+nodes/import_as_skeleton_bones=false
+nodes/use_name_suffixes=true
+nodes/use_node_type_suffixes=true
+meshes/ensure_tangents=true
+meshes/generate_lods=true
+meshes/create_shadow_meshes=true
+meshes/light_baking=1
+meshes/lightmap_texel_size=0.2
+meshes/force_disable_compression=false
+skins/use_named_skins=true
+animation/import=true
+animation/fps=30
+animation/trimming=false
+animation/remove_immutable_tracks=true
+animation/import_rest_as_RESET=false
+import_script/path=""
+materials/extract=0
+materials/extract_format=0
+materials/extract_path=""
+_subresources={
+"materials": {
+"attachments": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/attachments.tres",
+"use_external/path": "res://avatars/riggy/materials/attachments.tres"
+},
+"face_frame": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/face_frame.tres",
+"use_external/path": "res://avatars/riggy/materials/face_frame.tres"
+},
+"face_plate": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/face_plate.tres",
+"use_external/path": "res://avatars/riggy/materials/face_plate.tres"
+},
+"face_socket": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/face_socket.tres",
+"use_external/path": "res://avatars/riggy/materials/face_socket.tres"
+},
+"glass": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/glass.tres",
+"use_external/path": "res://avatars/riggy/materials/glass.tres"
+},
+"holo_arcs": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/holo_arcs.tres",
+"use_external/path": "res://avatars/riggy/materials/holo_arcs.tres"
+},
+"holo_beam": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/holo_beam.tres",
+"use_external/path": "res://avatars/riggy/materials/holo_beam.tres"
+},
+"holo_haze": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/holo_haze.tres",
+"use_external/path": "res://avatars/riggy/materials/holo_haze.tres"
+},
+"holo_marks": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/holo_marks.tres",
+"use_external/path": "res://avatars/riggy/materials/holo_marks.tres"
+},
+"holo_ring": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/holo_ring.tres",
+"use_external/path": "res://avatars/riggy/materials/holo_ring.tres"
+},
+"lids": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/lids.tres",
+"use_external/path": "res://avatars/riggy/materials/lids.tres"
+},
+"main_lens": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/main_lens.tres",
+"use_external/path": "res://avatars/riggy/materials/main_lens.tres"
+},
+"nozzles": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/nozzles.tres",
+"use_external/path": "res://avatars/riggy/materials/nozzles.tres"
+},
+"rings": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/rings.tres",
+"use_external/path": "res://avatars/riggy/materials/rings.tres"
+},
+"shell": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/shell.tres",
+"use_external/path": "res://avatars/riggy/materials/shell.tres"
+},
+"small_lens": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/small_lens.tres",
+"use_external/path": "res://avatars/riggy/materials/small_lens.tres"
+},
+"stripes": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/stripes.tres",
+"use_external/path": "res://avatars/riggy/materials/stripes.tres"
+},
+"target_lens": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/target_lens.tres",
+"use_external/path": "res://avatars/riggy/materials/target_lens.tres"
+},
+"valve_cap": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/valve_cap.tres",
+"use_external/path": "res://avatars/riggy/materials/valve_cap.tres"
+},
+"valve_disc": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/valve_disc.tres",
+"use_external/path": "res://avatars/riggy/materials/valve_disc.tres"
+},
+"valve_knob": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/valve_knob.tres",
+"use_external/path": "res://avatars/riggy/materials/valve_knob.tres"
+}
+}
+}
+gltf/naming_version=2
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=0
