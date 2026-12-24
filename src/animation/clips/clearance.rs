@@ -30,17 +30,28 @@ pub const ADAPT_ALLOWED: f32 = 0.01;
 const ADAPT_MOST: f32 = 0.7;
 /// The largest turn forward at the shoulders, in radians (about 35°).
 const FORWARD_MOST: f32 = 0.6;
+/// How far folded forearms may move down and forward to come out of the trunk in front, in metres; the steps the drop is tried in; and what a centimetre down costs against one forward when choosing (the arms stay as near the clip's as they can).
+const DROP_MOST: f32 = 0.16;
+const DROP_STEPS: usize = 8;
+const AHEAD_MOST: f32 = 0.08;
+const DROP_COST: f32 = 2.0;
+/// Depth, in metres, a lowered forearm may keep in the trunk: lowered, a folded forearm rests against the trunk's side by the elbow, as folded arms do.
+const LOWER_ALLOWED: f32 = 0.02;
 const RAMP: f32 = 0.3;
 /// The parts a clip is adapted to keep the arms out of, and those only the upper arm is kept out of by a swing to the side (a hand or forearm in front of the trunk is a gesture a swing to the side would spoil; the arms turn forward instead).
 const OBSTACLES: [&str; 5] = ["hips", "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg"];
 const FLANKS: [&str; 3] = ["spine", "chest", "upperChest"];
 const HANDS: [B; 2] = [B::LeftHand, B::RightHand];
 
-/// How far an arm turns at the shoulder to adapt a clip to the avatar's body ([`Clearance::swings`]), in radians: out to the side, and forward (the turn forward applied after the one out).
+/// How an arm moves to adapt a clip to the avatar's body ([`Clearance::swings`]): turned at the shoulder out to the side and forward, in radians (the turn forward applied after the one out); then its forearm moved down by `drop` and forward by `ahead`, in metres ([`Clearance::reached`]), by `upper`, the turn of the upper arm at the shoulder, and `lower`, the further turn of the forearm and hand at the elbow (avatar space).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swing {
     pub out: f32,
     pub forward: f32,
+    pub drop: f32,
+    pub ahead: f32,
+    pub upper: Quat,
+    pub lower: Quat,
 }
 
 impl Swing {
@@ -97,6 +108,8 @@ pub struct Clearance {
     adapt: [Vec<(usize, usize)>; 2],
     /// For each arm, the pairs a clip is adapted for by a turn forward: its forearm, hand and fingers with the trunk.
     front: [Vec<(usize, usize)>; 2],
+    /// For each arm, the pairs of its forearm with the trunk and the hips: lowering folded arms clears these, and leaves a hand resting on the other arm by the body's side to the runtime contact.
+    forearm: [Vec<(usize, usize)>; 2],
     /// Each foot's sole: its vertices on the floor at rest, in the foot's frame (metres, without scale).
     pub soles: Vec<(B, Vec<Vec3>)>,
 }
@@ -148,13 +161,18 @@ impl Clearance {
             pairs.extend(upper.into_iter().flat_map(|u| FLANKS.iter().filter_map(|n| index(n)).map(move |f| (u, f))));
             pairs
         });
-        let front = std::array::from_fn(|side: usize| {
+        let front: [Vec<(usize, usize)>; 2] = std::array::from_fn(|side: usize| {
             let upper = nodes.get(&ARMS[side]).and_then(|&n| body.parts.iter().position(|p| p.node == n));
             let below: Vec<usize> = (0..body.parts.len()).filter(|&i| in_arm(i, side) && Some(i) != upper).collect();
             below.iter().flat_map(|&a| FLANKS.iter().filter_map(|n| index(n)).map(move |f| (a, f))).collect()
         });
+        let forearm = std::array::from_fn(|side: usize| {
+            let node = nodes.get(&[B::LeftLowerArm, B::RightLowerArm][side]).copied();
+            let part = body.parts.iter().position(|p| Some(p.node) == node);
+            part.into_iter().flat_map(|a| FLANKS.iter().chain(["hips"].iter()).filter_map(|n| index(n)).map(move |o| (a, o))).collect()
+        });
         let soles = soles(&body, &rest, &nodes);
-        Self { rig, body, rest, nodes, pairs, arm_nodes, bones, adapt, front, soles }
+        Self { rig, body, rest, nodes, pairs, arm_nodes, bones, adapt, front, forearm, soles }
     }
 
     /// Rest position of a humanoid bone, in metres.
@@ -192,6 +210,73 @@ impl Clearance {
         out
     }
 
+    /// `worlds` with the forearm of `side` moved by `shift` (avatar space, metres; down and forward): the elbow goes as far down and forward and, where the upper arm's length asks for it, out to the side, as a folded arm's elbow does when it drops to the waist; the forearm keeps its slope and turns about the vertical towards the wrist moved by `shift`, so the elbow bends as far as the dropped upper arm asks for; the hand and fingers follow it. Also the turns of the upper arm and of the forearm after it.
+    fn reached(&self, worlds: &[Affine3A], side: usize, shift: Vec3) -> (Vec<Affine3A>, Quat, Quat) {
+        let unchanged = || (worlds.to_vec(), Quat::IDENTITY, Quat::IDENTITY);
+        let (Some(&s), Some(&e), Some(&w)) = (self.nodes.get(&ARMS[side]), self.nodes.get(&[B::LeftLowerArm, B::RightLowerArm][side]), self.nodes.get(&HANDS[side])) else { return unchanged() };
+        if shift == Vec3::ZERO {
+            return unchanged();
+        }
+        let at = |n: usize| Vec3::from(worlds[n].translation);
+        let (shoulder, elbow, wrist) = (at(s), at(e), at(w));
+        let length = shoulder.distance(elbow);
+        // Where the elbow goes, from the shoulder: down and forward by `shift`, then out or in until it is the upper arm's length from the shoulder (straight down at most).
+        let to = elbow + shift - shoulder;
+        let outward = if side == 0 { 1.0 } else { -1.0 };
+        let level = length * length - to.y * to.y;
+        let to = if level <= 0.0 {
+            Vec3::NEG_Y * length
+        } else if level >= to.z * to.z {
+            Vec3::new(outward * (level - to.z * to.z).sqrt(), to.y, to.z)
+        } else {
+            Vec3::new(0.0, to.y, to.z.signum() * level.sqrt())
+        };
+        let turn_upper = Quat::from_rotation_arc((elbow - shoulder).normalize_or_zero(), to.normalize_or_zero());
+        let new_elbow = shoulder + to;
+        // The forearm keeps its slope, so the elbow bends as far as the upper arm now hangs (folded arms stay level), and turns about the vertical towards the moved wrist.
+        let slope = (wrist - elbow).normalize_or_zero().y;
+        let across = (wrist + shift - new_elbow).with_y(0.0).normalize_or_zero();
+        let toward = across * (1.0 - slope * slope).max(0.0).sqrt() + Vec3::Y * slope;
+        let turn_lower = if toward == Vec3::ZERO { Quat::IDENTITY } else { Quat::from_rotation_arc((turn_upper * (wrist - elbow)).normalize_or_zero(), toward) };
+        let about = |pivot: Vec3, turn: Quat| Affine3A::from_translation(pivot) * Affine3A::from_quat(turn) * Affine3A::from_translation(-pivot);
+        let (first, second) = (about(shoulder, turn_upper), about(new_elbow, turn_lower));
+        let mut out = worlds.to_vec();
+        for &n in &self.arm_nodes[side] {
+            out[n] = if self.below(n, e) { second * first * worlds[n] } else { first * worlds[n] };
+        }
+        (out, turn_upper, turn_lower)
+    }
+
+    /// The move of the forearms ([`Clearance::reached`]), the same for each arm of `sides`, down by up to [`DROP_MOST`] and forward by up to [`AHEAD_MOST`], that brings their forearms out of the trunk to within [`LOWER_ALLOWED`] and costs least (a centimetre down [`DROP_COST`] of one forward); `None` where none does. Arms folded before a fuller chest so come to lie under it. `near`, the drop step chosen in the frame before, is tried first with its neighbours: a clip moves little from frame to frame.
+    fn lowered(&self, worlds: &[Affine3A], sides: &[usize], near: Option<usize>) -> Option<(Vec3, usize)> {
+        let depth = |shift: Vec3| sides.iter().map(|&side| self.depth(&self.forearm[side], &self.reached(worlds, side, shift).0)).fold(0.0, f32::max);
+        let within = |steps: std::ops::RangeInclusive<usize>| {
+            let mut best: Option<(f32, Vec3, usize)> = None;
+            for step in steps {
+                let drop = DROP_MOST * step as f32 / DROP_STEPS as f32;
+                let shift = |ahead: f32| Vec3::new(0.0, -drop, ahead);
+                if depth(shift(AHEAD_MOST)) > LOWER_ALLOWED {
+                    continue;
+                }
+                let (mut low, mut high) = (0.0, AHEAD_MOST);
+                if depth(shift(0.0)) <= LOWER_ALLOWED {
+                    high = 0.0;
+                } else {
+                    for _ in 0..5 {
+                        let mid = 0.5 * (low + high);
+                        if depth(shift(mid)) > LOWER_ALLOWED { low = mid } else { high = mid }
+                    }
+                }
+                let cost = high + DROP_COST * drop;
+                if best.is_none_or(|(c, _, _)| cost < c) {
+                    best = Some((cost, shift(high), step));
+                }
+            }
+            best.map(|(_, shift, step)| (shift, step))
+        };
+        near.and_then(|n| within(n.saturating_sub(1)..=(n + 1).min(DROP_STEPS))).or_else(|| within(0..=DROP_STEPS))
+    }
+
     /// The smallest angle up to `most` at which `depth(angle)` is within [`ADAPT_ALLOWED`]: 0 where it already is, and also where no angle up to `most` brings it there (the turn would not help, and the runtime contact does what it can).
     fn least(depth: impl Fn(f32) -> f32, most: f32) -> f32 {
         if depth(0.0) <= ADAPT_ALLOWED || depth(most) > ADAPT_ALLOWED {
@@ -214,17 +299,36 @@ impl Clearance {
     pub fn swings(&self, h: &Humanoid, clip: &Retargeted) -> Vec<[Swing; 2]> {
         let forward = |angle: f32| Quat::from_rotation_x(-angle);
         let out = |side: usize, angle: f32| Quat::from_rotation_z(if side == 0 { angle } else { -angle });
+        let mut near: [Option<usize>; 2] = [None; 2];
         let needed: Vec<[Swing; 2]> = (0..clip.frames)
             .map(|f| {
                 let worlds = self.worlds(h, clip, f);
-                let mut ahead: [f32; 2] = std::array::from_fn(|side| Self::least(|a| self.depth(&self.front[side], &self.turned(&worlds, side, forward(a))), FORWARD_MOST));
+                // Forearms, hands or fingers in the trunk in front: first lowered (both arms alike where both are in), else turned forward.
+                let inside: Vec<usize> = (0..2).filter(|&side| self.depth(&self.forearm[side], &worlds) > ADAPT_ALLOWED).collect();
+                let mut shifts = [Vec3::ZERO; 2];
+                let mut steps: [Option<usize>; 2] = [None; 2];
+                if inside.len() == 2 {
+                    if let Some((shift, step)) = self.lowered(&worlds, &inside, near[0].or(near[1])) {
+                        (shifts, steps) = ([shift; 2], [Some(step); 2]);
+                    }
+                }
+                for &side in &inside {
+                    if steps[side].is_none() {
+                        if let Some((shift, step)) = self.lowered(&worlds, &[side], near[side]) {
+                            (shifts[side], steps[side]) = (shift, Some(step));
+                        }
+                    }
+                }
+                near = steps;
+                let moved: [Vec<Affine3A>; 2] = std::array::from_fn(|side| self.reached(&worlds, side, shifts[side]).0);
+                let mut ahead: [f32; 2] = std::array::from_fn(|side| if steps[side].is_some() { 0.0 } else { Self::least(|a| self.depth(&self.front[side], &self.turned(&worlds, side, forward(a))), FORWARD_MOST) });
                 if ahead[0] > 0.0 && ahead[1] > 0.0 {
                     ahead = [ahead[0].max(ahead[1]); 2];
                 }
                 std::array::from_fn(|side| {
-                    let worlds = self.turned(&worlds, side, forward(ahead[side]));
+                    let worlds = self.turned(&moved[side], side, forward(ahead[side]));
                     let aside = Self::least(|a| self.depth(&self.adapt[side], &self.turned(&worlds, side, out(side, a))), ADAPT_MOST);
-                    Swing { out: aside, forward: ahead[side] }
+                    Swing { out: aside, forward: ahead[side], drop: -shifts[side].y, ahead: shifts[side].z, ..Default::default() }
                 })
             })
             .collect();
@@ -242,8 +346,19 @@ impl Clearance {
                 })
                 .collect()
         };
-        let per_side: [(Vec<f32>, Vec<f32>); 2] = std::array::from_fn(|side| (smoothed(needed.iter().map(|n| n[side].out).collect()), smoothed(needed.iter().map(|n| n[side].forward).collect())));
-        (0..clip.frames).map(|f| std::array::from_fn(|side| Swing { out: per_side[side].0[f], forward: per_side[side].1[f] })).collect()
+        let per_side: [[Vec<f32>; 4]; 2] = std::array::from_fn(|side| [|s: &Swing| s.out, |s: &Swing| s.forward, |s: &Swing| s.drop, |s: &Swing| s.ahead].map(|part| smoothed(needed.iter().map(|n| part(&n[side])).collect())));
+        (0..clip.frames)
+            .map(|f| {
+                let worlds = self.worlds(h, clip, f);
+                std::array::from_fn(|side| {
+                    let [out, forward, drop, ahead] = std::array::from_fn(|k| per_side[side][k][f]);
+                    // The arm turned as the retargeting turns it, then moved to the shifted wrist.
+                    let turned = self.turned(&worlds, side, Quat::from_rotation_x(-forward) * Quat::from_rotation_z(if side == 0 { out } else { -out }));
+                    let (_, upper, lower) = self.reached(&turned, side, Vec3::new(0.0, -drop, ahead));
+                    Swing { out, forward, drop, ahead, upper, lower }
+                })
+            })
+            .collect()
     }
 
     /// Every node's world transform with the humanoid bones' local rotations `rotations`.

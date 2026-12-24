@@ -182,7 +182,7 @@ impl PoseBone {
 }
 
 /// The resolved humanoid skeleton, on the avatar root entity.
-#[derive(Component, Debug, Default)]
+#[derive(Component, Debug, Default, Clone)]
 pub struct Humanoid {
     pub bones: HashMap<HumanoidBone, PoseBone>,
     /// Height of the figure in avatar-space units (floor to top of head), for scaling motion amplitudes.

@@ -15,7 +15,8 @@ mod sticks;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use bevy::prelude::*;
@@ -200,8 +201,26 @@ fn listen(mut received: MessageReader<Received>, mut requests: ResMut<Requests>)
     }
 }
 
+/// What building a clip for an avatar reads from the [`Library`], taken along to the thread that builds it.
+struct Source {
+    clips: Vec<ClipFile>,
+    arm_angle: f32,
+    avatar: String,
+    clearance: Option<Arc<clearance::Clearance>>,
+}
+
+impl Source {
+    fn of(library: &Library) -> Self {
+        Self { clips: library.clips.clone(), arm_angle: library.arm_angle, avatar: library.avatar.clone(), clearance: library.clearance.clone() }
+    }
+}
+
+/// Held while a calibration file is read or written, so clips built at the same time do not read one half written.
+static CALIBRATING: Mutex<()> = Mutex::new(());
+
 /// The calibration of `file`'s pack for the avatar: the user's file as it is; where there is none, riggy's default, else values measured on the neutral clip that `clip`'s bone map names, written to the file once. `None` where there is neither.
-fn calibration(library: &Library, file: &ClipFile, clip: &Clip) -> Option<Calibration> {
+fn calibration(library: &Source, file: &ClipFile, clip: &Clip) -> Option<Calibration> {
+    let _calibrating = CALIBRATING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = file.calibration_file(&library.avatar);
     // The user's file, or the default while it cannot be read (riggy reports why and leaves it for the user to fix).
     if path.exists() {
@@ -297,8 +316,12 @@ pub struct ClipCover {
 #[derive(Component, Default)]
 struct Player {
     generation: u32,
-    /// Retargeted clips by name and bones, `None` where a clip could not be read.
-    built: HashMap<(String, Bones, bool), Option<Arc<Retargeted>>>,
+    /// Retargeted clips by name, bones and whether with the legs, `None` where a clip could not be read.
+    built: HashMap<ClipKey, Option<Arc<Retargeted>>>,
+    /// Clips being built on a thread of their own, so the avatar moves on meanwhile.
+    building: HashMap<ClipKey, JoinHandle<Option<Arc<Retargeted>>>>,
+    /// Clips asked for from the tray, each with the second to hold it at, waiting until they are built.
+    asked: Vec<(String, Option<f32>)>,
     layers: Vec<Layer>,
     /// The behaviour's base idle clip, looping under the others.
     base: Option<Base>,
@@ -311,50 +334,103 @@ struct Player {
     last: Option<String>,
 }
 
-impl Player {
-    /// The clip `name` retargeted onto `h`, built once.
-    fn clip(&mut self, library: &Library, name: &str, bones: Bones, legs: bool, h: &Humanoid) -> Option<Arc<Retargeted>> {
-        let key = (name.to_owned(), bones, legs);
-        if let Some(built) = self.built.get(&key) {
-            return built.clone();
+/// A clip as an avatar plays it: name, bones and whether with the legs.
+type ClipKey = (String, Bones, bool);
+
+/// Whether a clip is ready to play.
+enum Ready {
+    Built(Arc<Retargeted>),
+    /// Being built; asked again, it may be ready.
+    Building,
+    /// Not installed or not readable.
+    Missing,
+}
+
+/// Whether a clip started.
+#[derive(PartialEq, Eq)]
+enum Start {
+    Started,
+    /// Not yet built; it starts when asked again once it is.
+    Waiting,
+    Missing,
+}
+
+/// The clip of `file` retargeted onto `h` and adapted to its body, `None` where it cannot be read.
+fn build(library: &Source, file: &ClipFile, bones: Bones, legs: bool, h: &Humanoid) -> Option<Arc<Retargeted>> {
+    let started = std::time::Instant::now();
+    let clip = match Clip::load(&file.path, &file.skeletons_dir()) {
+        Ok(clip) => clip,
+        Err(err) => {
+            eprintln!("riggy: animation {}: {err}", file.key());
+            return None;
         }
-        let built = self.build(library, name, bones, legs, h);
-        self.built.insert(key, built.clone());
-        built
+    };
+    let calibration = calibration(library, file, &clip);
+    let include = |b| bones.includes(b) && (legs || !is_leg(b)) && !is_face(b);
+    let plain = retarget(&clip, calibration.as_ref(), h, include);
+    // Adapted to the avatar's body where the actor's slimmer one let the arms in (`clearance`).
+    let swings = library.clearance.as_ref().map(|c| c.swings(h, &plain)).unwrap_or_default();
+    if swings.is_empty() {
+        info!("animation {} prepared in {:.1} s", file.key(), started.elapsed().as_secs_f32());
+        return Some(Arc::new(plain));
+    }
+    let most = |part: fn(&clearance::Swing) -> f32| swings.iter().flat_map(|s| s.iter()).map(part).fold(0.0, f32::max);
+    let adapted = retarget_with(&clip, calibration.as_ref(), h, include, &swings);
+    info!("animation {} prepared in {:.1} s, adapted to the avatar's body: arms turned at the shoulder by up to {:.0}°, forearms lowered by up to {:.0} cm", file.key(), started.elapsed().as_secs_f32(), most(|s| s.most()).to_degrees(), most(|s| s.drop) * 100.0);
+    Some(Arc::new(adapted))
+}
+
+impl Player {
+    /// The clip `name` retargeted onto `h`, built once on a thread of its own: [`Ready::Building`] until it is done.
+    fn clip(&mut self, library: &Library, name: &str, bones: Bones, legs: bool, h: &Humanoid) -> Ready {
+        let key = (name.to_owned(), bones, legs);
+        if let Some(thread) = self.building.get(&key) {
+            if !thread.is_finished() {
+                return Ready::Building;
+            }
+            // A thread that panicked built nothing.
+            let built = self.building.remove(&key).and_then(|thread| thread.join().ok()).flatten();
+            self.built.insert(key.clone(), built);
+        }
+        if let Some(built) = self.built.get(&key) {
+            return built.clone().map_or(Ready::Missing, Ready::Built);
+        }
+        let Some(file) = clips::find(&library.clips, name).cloned() else { return Ready::Missing };
+        let (source, h) = (Source::of(library), h.clone());
+        self.building.insert(key, std::thread::spawn(move || build(&source, &file, bones, legs, &h)));
+        Ready::Building
     }
 
-    fn build(&mut self, library: &Library, name: &str, bones: Bones, legs: bool, h: &Humanoid) -> Option<Arc<Retargeted>> {
-        let file = clips::find(&library.clips, name)?;
-        let clip = match Clip::load(&file.path, &file.skeletons_dir()) {
-            Ok(clip) => clip,
-            Err(err) => {
-                eprintln!("riggy: animation {}: {err}", file.key());
-                return None;
+    /// Starts building the behaviour's clips, so they are ready when it plays them.
+    fn prepare(&mut self, library: &Library, h: &Humanoid) {
+        let b = &library.behaviour;
+        let legs = self.legs;
+        let bones = |playing: &Playing| if legs { Bones::All } else { playing.bones };
+        let mut wanted: Vec<(&String, Bones)> = b.idle.base.iter().map(|n| (n, Bones::All)).collect();
+        wanted.extend(b.talk.clips.iter().map(|n| (n, bones(&b.talk.playing))));
+        wanted.extend(b.idle.clips.iter().map(|n| (n, bones(&b.idle.playing))));
+        wanted.extend([&b.turn.left, &b.turn.right, &b.turn.around].into_iter().flatten().map(|n| (n, bones(&b.turn.playing))));
+        for (name, bones) in wanted {
+            if clips::find(&library.clips, name).is_some_and(|c| self.unapproved || library.approved.contains(&c.key())) {
+                self.clip(library, name, bones, legs, h);
             }
-        };
-        let calibration = calibration(library, file, &clip);
-        let include = |b| bones.includes(b) && (legs || !is_leg(b)) && !is_face(b);
-        let plain = retarget(&clip, calibration.as_ref(), h, include);
-        // Adapted to the avatar's body where the actor's slimmer one let the arms in (`clearance`).
-        let swings = library.clearance.as_ref().map(|c| c.swings(h, &plain)).unwrap_or_default();
-        if swings.is_empty() {
-            return Some(Arc::new(plain));
         }
-        let most = swings.iter().flat_map(|s| s.iter()).map(|s| s.most()).fold(0.0, f32::max);
-        eprintln!("riggy: animation {}: arms turned at the shoulder by up to {:.0}° for the avatar's body", file.key(), most.to_degrees());
-        Some(Arc::new(retarget_with(&clip, calibration.as_ref(), h, include, &swings)))
     }
 
     /// Starts a random clip of `names` that is installed, another than the last one where there is a choice, and blends the others out over its fade or quicker.
-    fn start(&mut self, library: &Library, kind: Kind, names: &[String], playing: &Playing, h: &Humanoid, from_anywhere: bool) -> bool {
+    fn start(&mut self, library: &Library, kind: Kind, names: &[String], playing: &Playing, h: &Humanoid, from_anywhere: bool) -> Start {
         let allowed = |c: &ClipFile| kind == Kind::Asked || self.unapproved || library.approved.contains(&c.key());
         let available: Vec<&String> = names.iter().filter(|n| clips::find(&library.clips, n).is_some_and(allowed)).collect();
         let fresh: Vec<&String> = available.iter().copied().filter(|n| available.len() < 2 || Some(*n) != self.last.as_ref()).collect();
         let mut rng = rand::rng();
-        let Some(name) = fresh.choose(&mut rng).map(|n| (*n).clone()) else { return false };
+        let Some(name) = fresh.choose(&mut rng).map(|n| (*n).clone()) else { return Start::Missing };
         // Where the clips move the legs, every clip plays on the whole body, so the legs and the hips' shift blend with the base clip's.
         let bones = if self.legs { Bones::All } else { playing.bones };
-        let Some(clip) = self.clip(library, &name, bones, self.legs, h) else { return false };
+        let clip = match self.clip(library, &name, bones, self.legs, h) {
+            Ready::Built(clip) => clip,
+            Ready::Building => return Start::Waiting,
+            Ready::Missing => return Start::Missing,
+        };
         let fade = playing.fade.max(0.05);
         let room = clip.duration() - 2.0 * fade;
         let time = if from_anywhere && room > 1.0 { rng.random_range(0.0..room * 0.8) } else { 0.0 };
@@ -365,7 +441,7 @@ impl Player {
         }
         self.layers.push(Layer { kind, clip, time, weight: 0.0, on: true, intensity: playing.intensity.clamp(0.0, 1.0), fade, taken: None, held: false });
         self.last = Some(name);
-        true
+        Start::Started
     }
 
     /// The clip blending in or playing, if any.
@@ -407,26 +483,31 @@ fn play(
             continue;
         };
         if player.generation != library.generation || player.legs != requests.legs {
-            *player = Player { generation: library.generation, legs: requests.legs, ..Default::default() };
-        }
-        for name in &asked {
-            if !player.start(&library, Kind::Asked, std::slice::from_ref(name), &ASKED, h, false) {
-                eprintln!("riggy: no animation {name}");
-            }
-        }
-        if let Some((name, at)) = &hold {
-            if player.start(&library, Kind::Asked, std::slice::from_ref(name), &ASKED, h, false) {
-                player.layers.retain(|l| l.on);
-                if let Some(layer) = player.layers.last_mut() {
-                    layer.held = true;
-                    layer.weight = 1.0;
-                    layer.time = at.clamp(0.0, layer.clip.duration());
-                }
-            } else {
-                eprintln!("riggy: no animation {name}");
-            }
+            let asked = std::mem::take(&mut player.asked);
+            *player = Player { generation: library.generation, legs: requests.legs, asked, ..Default::default() };
         }
         player.unapproved = requests.unapproved;
+        player.prepare(&library, h);
+        player.asked.extend(asked.iter().map(|name| (name.clone(), None)));
+        player.asked.extend(hold.iter().map(|(name, at)| (name.clone(), Some(*at))));
+        // Each clip asked for starts once it is built, in the order asked.
+        while let Some((name, at)) = player.asked.first().cloned() {
+            match player.start(&library, Kind::Asked, std::slice::from_ref(&name), &ASKED, h, false) {
+                Start::Waiting => break,
+                Start::Missing => eprintln!("riggy: no animation {name}"),
+                Start::Started => {
+                    if let Some(at) = at {
+                        player.layers.retain(|l| l.on);
+                        if let Some(layer) = player.layers.last_mut() {
+                            layer.held = true;
+                            layer.weight = 1.0;
+                            layer.time = at.clamp(0.0, layer.clip.duration());
+                        }
+                    }
+                }
+            }
+            player.asked.remove(0);
+        }
         let b = &library.behaviour;
         // A clip asked for plays to its end; otherwise the behaviour chooses, unless its clips are off.
         let asked_playing = player.current().is_some_and(|l| l.kind == Kind::Asked);
@@ -540,7 +621,7 @@ fn update_base(player: &mut Player, library: &Library, h: &Humanoid, wanted: boo
     let name = b.idle.base.as_ref().filter(|_| wanted).and_then(|n| clips::find(&library.clips, n)).filter(|c| player.unapproved || library.approved.contains(&c.key())).map(ClipFile::key);
     if let Some(name) = &name
         && player.base.as_ref().is_none_or(|base| base.name != *name && base.weight <= 0.0)
-        && let Some(clip) = player.clip(library, name, Bones::All, player.legs, h)
+        && let Ready::Built(clip) = player.clip(library, name, Bones::All, player.legs, h)
     {
         let fade = b.idle.playing.fade.max(0.05);
         player.base = Some(Base { name: name.clone(), clip, time: 0.0, weight: player.base.as_ref().map_or(0.0, |b| b.weight), fade });
@@ -582,7 +663,7 @@ fn choose(player: &mut Player, library: &Library, h: &Humanoid, stance: Option<&
         };
         // Where the clips move the legs, a turn clip steps and turns the whole body.
         let playing = if player.legs { Playing { bones: Bones::All, intensity: 1.0, ..b.turn.playing.clone() } } else { b.turn.playing.clone() };
-        if player.start(library, Kind::Turn, names, &playing, h, false) {
+        if player.start(library, Kind::Turn, names, &playing, h, false) == Start::Started {
             return;
         }
     }

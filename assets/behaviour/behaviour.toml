@@ -12,7 +12,7 @@ enabled = true
 # While riggy speaks: one clip after another, each from a random place in it.
 [talk]
 clips = ["idle_relaxed_weight_shift", "idle_neutral"]
-intensity = 0.5
+intensity = 1.0
 fade = 0.8
 bones = "upper"
 
@@ -21,7 +21,7 @@ bones = "upper"
 # Loops whenever no other clip plays, in place of riggy's own idle motion (breathing, sway, head drift), where it is approved on the avatar. Fully, on all bones but the legs.
 base = "idle_neutral"
 clips = ["idle_looking_around", "idle_relaxed_weight_shift", "idle_neutral"]
-intensity = 0.6
+intensity = 1.0
 fade = 1.5
 bones = "upper"
 # Seconds between two clips, a random value in this range.

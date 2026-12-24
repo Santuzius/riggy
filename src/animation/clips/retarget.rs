@@ -286,7 +286,12 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
     let turn = |b: B, f: usize| {
         let d = trunk_turns[f].get(&b).copied().unwrap_or_else(|| own_turn(b, f));
         match arm_of(b) {
-            Some(side) => arm_swings[f][side] * d,
+            Some(side) => {
+                // The arm moved to where its wrist is shifted (`Swing::shift`): the upper arm turned, and the forearm below it turned further.
+                let more = extra.get(f).map_or(Default::default(), |e| e[side]);
+                let reach = if matches!(b, B::LeftUpperArm | B::RightUpperArm) { more.upper } else { more.lower * more.upper };
+                reach * arm_swings[f][side] * d
+            }
             None => d,
         }
     };
@@ -297,7 +302,7 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
         None => turn(b, f),
     };
     // Hinges: an elbow and a knee bend only one way, the forearm to the front of the upper arm and the shin to the back of the thigh (in the rest pose, a T-pose facing +Z). Retargeted, the upper arm or thigh may be rolled about its own axis against where the bent forearm or shin points (an actor's bone axes differ from the avatar's), so the joint would bend sideways or backwards. Once the joint bends by more than [`HINGE_FROM`], the upper bone rolls about its own axis until the lower one lies in its hinge plane, fully from [`HINGE_FULL`] on; the bones point where they pointed.
-    let hinge_roll = |b: B, f: usize| -> Option<Quat> {
+    let hinge_roll = |b: B, f: usize| -> Option<(Vec3, f32, f32)> {
         let (child, tip, front) = match b {
             B::LeftUpperArm => (B::LeftLowerArm, B::LeftHand, Vec3::Z),
             B::RightUpperArm => (B::RightLowerArm, B::RightHand, Vec3::Z),
@@ -317,14 +322,36 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
         let wanted = l.reject_from_normalized(u).normalize_or_zero();
         let now = (upper * front).reject_from_normalized(u).normalize_or_zero();
         if wanted == Vec3::ZERO || now == Vec3::ZERO || front == Vec3::ZERO {
-            return None;
+            return Some((u, 0.0, 0.0));
         }
         let share = ((bend - HINGE_FROM) / (HINGE_FULL - HINGE_FROM)).clamp(0.0, 1.0);
-        let angle = now.cross(wanted).dot(u).atan2(now.dot(wanted));
-        Some(Quat::from_axis_angle(u, share * share * (3.0 - 2.0 * share) * angle))
+        Some((u, now.cross(wanted).dot(u).atan2(now.dot(wanted)), share * share * (3.0 - 2.0 * share)))
     };
-    let turn = |b: B, f: usize| match hinge_roll(b, f) {
-        Some(roll) => (roll * turn(b, f)).normalize(),
+    // The roll, as a joint starts to bend, would follow within a frame or two; averaged over [`HINGE_SMOOTH`] it sets in as smoothly as a body rolls its thigh or arm.
+    let rolls: HashMap<B, Vec<Quat>> = [B::LeftUpperArm, B::RightUpperArm, B::LeftUpperLeg, B::RightUpperLeg]
+        .into_iter()
+        .filter_map(|b| {
+            let raw: Vec<(Vec3, f32, f32)> = (0..clip.frames).map(|f| hinge_roll(b, f)).collect::<Option<_>>()?;
+            let mut angles = Vec::with_capacity(raw.len());
+            for &(_, angle, _) in &raw {
+                let previous: Option<&f32> = angles.last();
+                angles.push(previous.map_or(angle, |&p| p + (angle - p + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI));
+            }
+            let sigma = (HINGE_SMOOTH * clip.fps).max(1e-3);
+            let reach = (3.0 * sigma).ceil() as usize;
+            let rolls = (0..raw.len())
+                .map(|f| {
+                    let near = f.saturating_sub(reach)..(f + reach + 1).min(raw.len());
+                    let weight = |k: usize| (-((k as f32 - f as f32) / sigma).powi(2) / 2.0).exp();
+                    let angle = near.clone().map(|k| weight(k) * raw[k].2 * angles[k]).sum::<f32>() / near.map(weight).sum::<f32>();
+                    Quat::from_axis_angle(raw[f].0, angle)
+                })
+                .collect();
+            Some((b, rolls))
+        })
+        .collect();
+    let turn = |b: B, f: usize| match rolls.get(&b) {
+        Some(roll) => (roll[f] * turn(b, f)).normalize(),
         None => turn(b, f),
     };
     let out = B::ALL
@@ -352,6 +379,11 @@ pub fn retarget_with(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoi
 /// Degrees an elbow or knee bends from which its upper bone rolls to its hinge, and from which fully (see `retarget_with`). Nearly straight, the bend does not tell the hinge's direction.
 const HINGE_FROM: f32 = 10.0;
 const HINGE_FULL: f32 = 25.0;
+/// Seconds over which an upper bone's roll to its hinge is averaged (the standard deviation of a Gaussian window).
+const HINGE_SMOOTH: f32 = 0.15;
+
+/// How far, as a share of the thigh's length, the knee is put out to the thigh's front before it is bent as the clip bends it (see `plant_feet`).
+const KNEE_FRONT: f32 = 0.05;
 
 /// The legs: hip joint, knee, ankle.
 const LEGS: [[B; 3]; 2] = [[B::LeftUpperLeg, B::LeftLowerLeg, B::LeftFoot], [B::RightUpperLeg, B::RightLowerLeg, B::RightFoot]];
@@ -415,10 +447,11 @@ fn plant_feet(clip: &Clip, calibration: Option<&Calibration>, h: &Humanoid, hips
             let to = leg.target - p_hip;
             let reach = to.length().clamp((thigh - shin).abs() + 1e-4, thigh + shin - 1e-4);
             let along = to.normalize_or_zero();
-            // The knee bends to where the clip bends it, but never backwards: where the clip's knee lies behind the line from hip to ankle or nearly on it, it bends to the thigh's front.
+            // The knee bends to where the clip bends it, but never backwards: the clip's bend without its backward part, plus a small one to the thigh's front ([`KNEE_FRONT`]), so a nearly straight knee bends forward and the bend turns smoothly to the clip's as it grows.
             let bent = (p_knee - p_hip).reject_from_normalized(along);
             let front = leg.front.reject_from_normalized(along).normalize_or_zero();
-            let side = if bent.dot(front) > 0.02 * thigh { bent.normalize() } else { front };
+            let forward = bent.dot(front);
+            let side = (bent - forward.min(0.0) * front + KNEE_FRONT * thigh * front).normalize_or_zero();
             if along == Vec3::ZERO || side == Vec3::ZERO {
                 continue;
             }

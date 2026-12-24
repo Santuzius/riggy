@@ -85,6 +85,8 @@ pub struct Beyond {
 pub struct Report {
     pub collisions: Vec<Collision>,
     pub beyond: Vec<Beyond>,
+    /// Bones that turn faster from one frame to the next than the actor's ([`jumps`]).
+    pub jumps: Vec<Beyond>,
     pub frames: usize,
     pub fps: f32,
 }
@@ -125,7 +127,7 @@ pub fn report_with(name: &str, avatar: &str, calibration: Option<&Calibration>) 
         let swings = c.swings(&h, &r);
         if !swings.is_empty() {
             let most = |part: fn(&super::clearance::Swing) -> f32| swings.iter().flat_map(|s| s.iter()).map(part).fold(0.0, f32::max).to_degrees();
-            println!("adapted: arms swung out by up to {:.0}°, forward by up to {:.0}°", most(|s| s.out), most(|s| s.forward));
+            println!("adapted: arms swung out by up to {:.0}°, forward by up to {:.0}°, forearms lowered by up to {:.0} cm and moved forward by up to {:.0} cm", most(|s| s.out), most(|s| s.forward), most(|s| s.drop.to_radians()) * 100.0, most(|s| s.ahead.to_radians()) * 100.0);
             r = retarget_with(&clip, calibration, &h, include, &swings);
         }
     }
@@ -178,7 +180,32 @@ pub fn report_with(name: &str, avatar: &str, calibration: Option<&Calibration>) 
         })
         .collect();
     beyond.sort_by(|x, y| y.by.total_cmp(&x.by));
-    Report { collisions: out, beyond, frames: clip.frames, fps: clip.fps }
+    Report { collisions: out, beyond, jumps: jumps(&clip, &r), frames: clip.frames, fps: clip.fps }
+}
+
+/// Degrees a bone may turn from one frame to the next beyond its actor's turn, and the factor on the actor's turn, before it counts as a jump: the avatar's bones follow the actor's, so a turn much quicker than the actor's comes from riggy (a joint flipping how it bends, a correction switching on).
+const JUMP: f32 = 3.0;
+const JUMP_FACTOR: f32 = 2.0;
+
+/// The bones of `r` that turn from one frame to the next by more than [`JUMP`] degrees beyond [`JUMP_FACTOR`] times the actor's bone in `clip`, by how many degrees.
+fn jumps(clip: &riggy::clips::Clip, r: &Retargeted) -> Vec<Beyond> {
+    let mut out: Vec<Beyond> = r
+        .bones
+        .iter()
+        .filter_map(|(b, rotations)| {
+            let actor = clip.bones.get(b.as_str())?;
+            let over = |f: usize| {
+                let own = rotations[f].angle_between(rotations[f + 1]).to_degrees();
+                let theirs = actor.rotations[f].angle_between(actor.rotations[f + 1]).to_degrees();
+                own - JUMP_FACTOR * theirs - JUMP
+            };
+            let steps = rotations.len().min(actor.rotations.len()).saturating_sub(1);
+            let frame = (0..steps).max_by(|&a, &c| over(a).total_cmp(&over(c)))?;
+            (over(frame) > 0.0).then(|| Beyond { what: format!("{b:?} jumps"), by: over(frame), frame, ranges: ranges(steps, |f| over(f) > 0.0) })
+        })
+        .collect();
+    out.sort_by(|x, y| y.by.total_cmp(&x.by));
+    out
 }
 
 /// See the module documentation.
@@ -187,7 +214,7 @@ pub fn report_with(name: &str, avatar: &str, calibration: Option<&Calibration>) 
 fn collision_report() {
     let name = std::env::var("RIGGY_CLIP").unwrap_or("idle_neutral".into());
     let avatar = std::env::var("RIGGY_VRM").unwrap_or("~/.local/share/riggy/models/cyborg_girl.glb".into());
-    let Report { collisions: found, beyond, frames, fps } = report_with(&name, &avatar, pack_calibration(&name, &avatar).as_ref());
+    let Report { collisions: found, beyond, jumps, frames, fps } = report_with(&name, &avatar, pack_calibration(&name, &avatar).as_ref());
     println!("legs from the clip: {}", clip_legs());
     let during = |ranges: &[(usize, usize)]| ranges.iter().map(|&(s, e)| format!("{:.2}–{:.2} s", s as f32 / fps, e as f32 / fps)).collect::<Vec<_>>().join(", ");
     println!("{name} on {avatar}: {frames} frames at {fps} fps, {} colliding pairs (deeper than {} cm)", found.len(), TOLERANCE * 100.0);
@@ -197,6 +224,10 @@ fn collision_report() {
     println!("{} joints beyond what a body can do", beyond.len());
     for b in &beyond {
         println!("  {:.0}° beyond: {} at {:.2} s; during {}", b.by, b.what, b.frame as f32 / fps, during(&b.ranges));
+    }
+    println!("{} bones turning quicker than the actor's", jumps.len());
+    for j in &jumps {
+        println!("  {:.0}° in a frame beyond the actor's: {} at {:.2} s; during {}", j.by, j.what, j.frame as f32 / fps, during(&j.ranges));
     }
 }
 
@@ -221,9 +252,10 @@ fn collision_survey() {
     let allowed = |c: &Collision| reference.iter().find(|r| r.parts == c.parts).map_or(0.0, |r| r.depth);
     for file in riggy::clips::installed() {
         let key = file.key();
-        let Report { collisions: found, beyond, fps, .. } = report_with(&key, &avatar, pack_calibration(&key, &avatar).as_ref());
+        let Report { collisions: found, beyond, jumps, fps, .. } = report_with(&key, &avatar, pack_calibration(&key, &avatar).as_ref());
         let mut worse: Vec<String> = found.iter().filter(|c| c.depth > allowed(c) + TOLERANCE).take(3).map(|c| format!("{:.1} cm {} at {:.2} s", (c.depth - allowed(c)) * 100.0, c.into, c.frame as f32 / fps)).collect();
         worse.extend(beyond.iter().take(3).map(|b| format!("{:.0}° beyond: {} at {:.2} s", b.by, b.what, b.frame as f32 / fps)));
+        worse.extend(jumps.iter().take(3).map(|j| format!("{:.0}° jump: {} at {:.2} s", j.by, j.what, j.frame as f32 / fps)));
         println!("{key}: {}", if worse.is_empty() { "clean".into() } else { worse.join("; ") });
     }
 }
