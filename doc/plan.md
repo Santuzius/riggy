@@ -120,14 +120,14 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	6. [x] Shaders for paint, markings, hologram, lenses and glass with the same settings as in Blender, set per avatar so that several Riggies can differ.
 	7. [x] Drone rig behind `AvatarRig`: floating, gaze, blinking, antennas, valve, hologram content.
 	8. [x] Comparison picture Blender/Godot in the same view.
-6. [ ] **Desktop mascot**
+6. [x] **Desktop mascot**
 	1. [x] New window rule instead of calculating sizes: the camera always shows the whole space Riggy moves in, whatever size the window has. Nothing can be cut off.
 	2. [x] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.
-	3. [ ] Place: bottom right on the panel, later where the user drags it, remembered per screen. Plasma reports the free area of each screen (`org.kde.PlasmaShell.StrutManager`); elsewhere the X11 work area counts.
+	3. [x] Place: bottom right on the panel, later where the user drags it, remembered per screen. Plasma reports the free area of each screen (`org.kde.PlasmaShell.StrutManager`); elsewhere the X11 work area counts.
 	4. [x] Above other windows but below full-screen ones, on all desktops, not in the taskbar, pager or Alt+Tab, through standard X11 hints (`x11rb`).
-	5. [ ] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
-	6. [ ] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
-	7. [ ] Remove the old KWin script and its `kwinrc` entry at the first start.
+	5. [x] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
+	6. [x] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
+	7. [x] Remove the old KWin script and its `kwinrc` entry at the first start.
 7. [ ] **Room, 16:9 and 9:16**
 	1. [ ] Move the room to `assets/private/` (ignored by git) and rename its Russian objects, materials and images to English.
 	2. [ ] Slim it down: from 1.55 million to at most 0.5 million triangles, join the 764 objects by material, textures at most 2K and compressed for the GPU.

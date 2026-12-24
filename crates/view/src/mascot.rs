@@ -16,9 +16,10 @@ use riggy_domain::settings::MascotSettings;
 
 use crate::{placement, start};
 
-/// Pictures per second while something happens, and while Riggy only floats.
+/// Pictures per second while something happens, while Riggy only floats, and how often the program looks around while the screen is locked and nothing is drawn.
 const LIVELY_RATE: i32 = 30;
 const CALM_RATE: i32 = 20;
+const LOCKED_RATE: i32 = 2;
 
 /// How far a pixel of the mouse turns Riggy, in degrees.
 const TURN: f32 = 0.5;
@@ -86,8 +87,9 @@ impl INode for MascotWindow {
     fn process(&mut self, _delta: f64) {
         self.watch_surroundings();
         self.watch_position();
-        // Before the core has told the settings there is no picture either.
+        // Before the core has told the settings there is no picture, and while the screen is locked no new one.
         if self.settings.is_some()
+            && !self.surroundings.locked
             && !self.click_through
             && self
                 .outlined
@@ -150,7 +152,9 @@ impl MascotWindow {
     pub fn set_lively(&mut self, lively: bool) {
         self.lively = lively;
         let handled = self.changed.is_some() || self.turning;
-        let rate = if lively || handled {
+        let rate = if self.surroundings.locked {
+            LOCKED_RATE
+        } else if lively || handled {
             LIVELY_RATE
         } else {
             CALM_RATE

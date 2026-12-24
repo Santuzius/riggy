@@ -38,6 +38,16 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 - Services know ports, never adapters, so their tests run with fakes.
 - Godot nodes hold no rules. They show what the core reports and send requests.
 
+The view's parts:
+
+| Part | Does |
+|---|---|
+| `stage.rs` | root of the scene: listens to the core and passes its events on |
+| `avatar.rs` | `AvatarRig`: mood, gaze, voice and colours of any avatar |
+| `drone.rs`, `motion.rs` | Riggy behind `AvatarRig`; movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
+| `mascot.rs`, `placement.rs` | the mascot's window and where it stands |
+| `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, free areas of the screens, screen lock |
+
 ## Gaps left open on purpose
 
 Each gap is a trait or a manifest without unused code behind it:
@@ -66,12 +76,14 @@ Each gap is a trait or a manifest without unused code behind it:
 Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second NVIDIA card, Godot 4.7.2 and godot-rust 0.5.6. The code that builds on a finding follows it.
 
 ### Mascot window
-- **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the Intel chip by default (`--gpu-index`): the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
+- **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the power-saving chip by default, on which the core starts it with `VK_DRIVER_FILES`: the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
+- **Nothing is cut off:** the window is square, and the camera stands as far away as a sphere around the whole space Riggy moves in needs. The size of the window only changes the scale. In 20,000 random poses Riggy filled at most 92 % of the way to the edge.
 - **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.
 - **Hints:** `_NET_WM_STATE` messages for above, skip taskbar, skip pager and `_KDE_NET_WM_STATE_SKIP_SWITCHER` work once the window has appeared. Active full-screen windows stay above Riggy.
 - **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Other window managers get the standard hint.
-- **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside.
-- **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) and goes to `window_set_mouse_passthrough`.
+- **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside. The place is kept per screen as the distance from the bottom right corner of its free area, so Riggy follows a panel that appears or goes. Plasma tells this area per screen (`availableScreenRect` of its `StrutManager`); `_NET_WORKAREA` covers all screens at once and is used elsewhere.
+- **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) twice a second and goes to `window_set_mouse_passthrough`. The left button hands the window to the window manager, which moves it.
+- **Load:** at 20 pictures per second while Riggy floats, the mascot takes 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
 
 ### Materials and hologram
 - Paint masks carry data in their transparent areas: import them with `process/fix_alpha_border` off, or their colours are overwritten.
