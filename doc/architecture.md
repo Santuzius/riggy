@@ -83,3 +83,20 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - It needs TigerVNC built with `--enable-dri3` (nixpkgs switches it off) and `-rendernode` on the Intel chip. Without it websites get no WebGL, and the browser needs more than twice the processor time.
 - Agent tools and Cloudflare's check work as on the desktop, with an unchanged profile and DevTools port.
 - `vnc-rs` passes only Latin-1 text through the clipboard; other characters need a way of their own.
+
+### Video memory and load
+Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
+
+| Part | NVIDIA | Intel |
+|---|---|---|
+| Voice Q8, the model used so far | 1681 MiB, 2.2 times as fast as speech | not measured |
+| Voice Q4 | 1312 MiB, 2.6 times as fast as speech | too slow (0.2 to 0.3 times) |
+| Mascot, 500x500 | 281 MiB | same picture, no NVIDIA memory |
+| Room as bought, Full HD, textures at most 2K | 558 MiB, 60 pictures per second | 20 pictures per second |
+
+- Voice and room fit side by side, so the room needs slimming for its pack size and for the load, not for memory. The room runs on the NVIDIA card, the mascot on the Intel chip.
+- The speech server's `Vulkan0` is the first chip its driver list offers, here the Intel one. The core starts it with the driver of the chosen card only (`VK_DRIVER_FILES`).
+- **Q4 needs `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` on this NVIDIA card.** Without it the model never finds the end of a sentence and speaks for 164 seconds. With it, none of 18 test sentences ran on, as with Q8.
+
+### Tempo
+`signalsmith-stretch` changes the tempo inside the core, piece by piece: 9 seconds of speech take 37 ms, with a delay of 108 ms, the same loudness as with ffmpeg and no shift. Building it needs `libclang` (in Nix `rustPlatform.bindgenHook`).
