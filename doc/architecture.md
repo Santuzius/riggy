@@ -60,3 +60,26 @@ Each gap is a trait or a manifest without unused code behind it:
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
 | How something looks or moves | Godot scene, shader or animation, not Rust |
+
+## Findings
+
+Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second NVIDIA card, Godot 4.7.2 and godot-rust 0.5.6. The code that builds on a finding follows it.
+
+### Mascot window
+- **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the Intel chip by default (`--gpu-index`): the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
+- **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.
+- **Hints:** `_NET_WM_STATE` messages for above, skip taskbar, skip pager and `_KDE_NET_WM_STATE_SKIP_SWITCHER` work once the window has appeared. Active full-screen windows stay above Riggy.
+- **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Other window managers get the standard hint.
+- **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside.
+- **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) and goes to `window_set_mouse_passthrough`.
+
+### Materials and hologram
+- Paint masks carry data in their transparent areas: import them with `process/fix_alpha_border` off, or their colours are overwritten.
+- `HDR 2D` on, AgX tone mapping and three area lights come close to Blender's picture.
+- Hologram light uses `blend_premul_alpha` with `ALPHA = 1 - exp(-cover * brightness)`. With a cover of about 2 it stays visible on white and still looks like light on dark; with 0 (purely additive) it vanishes on white.
+
+### Virtual screen
+- `Xvnc` with a small window manager shows the real Vivaldi at 1600x900 with 54 to 60 pictures per second while scrolling and under 10 ms from key press to picture, read by `vnc-rs` as raw pixels over a private socket.
+- It needs TigerVNC built with `--enable-dri3` (nixpkgs switches it off) and `-rendernode` on the Intel chip. Without it websites get no WebGL, and the browser needs more than twice the processor time.
+- Agent tools and Cloudflare's check work as on the desktop, with an unchanged profile and DevTools port.
+- `vnc-rs` passes only Latin-1 text through the clipboard; other characters need a way of their own.
