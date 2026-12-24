@@ -70,7 +70,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 
 ## Steps
 
-1. [ ] **Archive the Bevy version, clean start on `main`**
+1. [x] **Archive the Bevy version, clean start on `main`**
 	1. [x] Branch `archive/bevy` from `main`: commit the uncommitted changes (6 files) there and tag it `bevy-final`.
 	2. [x] Keep the side work too: `animation-adaptation`, `backup/collisions-balance-original` and the stashes become branches under `archive/` (the third stash was already contained in `animation-adaptation`). Check them for files that must not be public.
 	3. [x] Push `main`, the archive branches and the tag.
@@ -79,7 +79,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] `doc/architecture.md` from the section above
 		- [x] `AGENTS.md`, which sends every agent to `doc/architecture.md` first, then to the page for its task, and keeps knowledge in `doc/` (as in [Syncative](https://github.com/Santuzius/syncative))
 		- [x] `doc/README.md` (index) and `doc/conventions.md`: English everywhere (the tracked files here and in qwentts-nix already are), naming, commits, layers, tests
-	6. [ ] Remove from `main`: Bevy code, VRM and GLB humanoids, animation clips and their calibration, clothing, Unity and FBX import, Bally, Rhubarb and eSpeak lip sync, the KWin script, old docs. The README points to `archive/bevy` until the first release.
+	6. [x] Remove from `main`: Bevy code, VRM and GLB humanoids, animation clips and their calibration, clothing, Unity and FBX import, Bally, Rhubarb and eSpeak lip sync, the KWin script, old docs. The README points to `archive/bevy` until the first release.
 	7. [x] Delete the old build output in `target/` (15 GB).
 2. [ ] **Try out the risky parts** in `temp/`, before anything is built on them; results go into `doc/architecture.md`
 	1. [ ] Mascot window on Plasma through Xwayland. Passes if it is transparent, stays above other windows and on all desktops, lets clicks through and moves between both screens. If not: Wayland window with a new KWin script.

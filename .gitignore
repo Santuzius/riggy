@@ -1,3 +1,5 @@
 target/
 temp/
 .direnv/
+.godot/
+assets/private/
