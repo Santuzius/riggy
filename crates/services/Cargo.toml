@@ -13,3 +13,6 @@ workspace = true
 
 [dependencies]
 riggy-domain.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
+text-processing-rs = "0.3.6"

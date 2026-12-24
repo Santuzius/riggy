@@ -99,12 +99,12 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [ ] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
 		- [ ] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
 		- [ ] Two switches for the instructions, both on by default: "Default MCP instructions" as before, and "Suggest compacting": the agent looks for good moments to compact its context (a step is finished and committed, nothing is half done, the next topic needs little of the old one) and tells the user when one has come, also what would be lost. It never compacts by itself.
-	3. [ ] Pronunciation in `services`, each stage a pure function with a test table per language
-		1. [ ] Remove Markdown, emoji and links
-		2. [ ] Word list of the user: word → spoken form per language, for names, acronyms and English words in German sentences
-		3. [ ] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
-		4. [ ] Numbers, dates, times and amounts through `text-processing-rs`
-		5. [ ] Last check: no digit and no Chinese character reaches the speech server
+	3. [x] Pronunciation in `services`, each stage a pure function with a test table per language
+		1. [x] Remove Markdown, emoji and links
+		2. [x] Word list of the user: word → spoken form per language, for names, acronyms and English words in German sentences
+		3. [x] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
+		4. [x] Numbers, dates, times and amounts through `text-processing-rs`
+		5. [x] Last check: no digit and no Chinese character reaches the speech server
 	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
 	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After an update one silent sentence, so the first real one does not wait for the graphics driver.
 	6. [ ] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
