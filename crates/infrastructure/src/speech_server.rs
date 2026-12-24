@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
 use riggy_domain::ports::{SAMPLE_RATE, SpeechServer};
-use riggy_domain::settings::SpeechSettings;
+use riggy_domain::settings::{GraphicsCard, SpeechSettings};
 use riggy_domain::speech::{ServerState, Utterance};
 use serde_json::{Value, json};
 
 use crate::child::{bound_child, own_program};
+use crate::graphics::driver;
 
 const PROGRAM: &str = "tts-server";
 const TALKER: &str = "qwen-talker-0.6b-customvoice-Q8_0.gguf";
@@ -255,7 +256,7 @@ impl Watch {
         if let (Some(Ok(())), Ok(log)) = (folder, File::create(&self.log)) {
             command.stderr(log);
         }
-        if let Some(driver) = strongest_card_driver() {
+        if let Some(driver) = driver(GraphicsCard::Strongest) {
             command.env("VK_DRIVER_FILES", driver);
         }
         if TALKER.contains("Q4") {
@@ -287,40 +288,6 @@ impl Watch {
 /// A port nobody uses. Another program could take it before the server does, which then ends and gets a new one.
 fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
-}
-
-/// The Vulkan driver of the strongest graphics card, where there are several: the server takes the first card it is offered, which is often the weak one. None leaves the choice to the system.
-fn strongest_card_driver() -> Option<PathBuf> {
-    const FOLDERS: [&str; 3] = [
-        "/run/opengl-driver/share/vulkan/icd.d",
-        "/etc/vulkan/icd.d",
-        "/usr/share/vulkan/icd.d",
-    ];
-    if std::env::var_os("VK_DRIVER_FILES").is_some() {
-        return None;
-    }
-    let cards = std::fs::read_dir("/sys/class/drm").ok()?;
-    let makers: Vec<String> = cards
-        .flatten()
-        .filter_map(|card| std::fs::read_to_string(card.path().join("device/vendor")).ok())
-        .map(|maker| maker.trim().to_owned())
-        .collect();
-    // The numbers of NVIDIA and AMD on the PCI bus.
-    let (maker, driver) = [("0x10de", "nvidia_icd"), ("0x1002", "radeon_icd")]
-        .into_iter()
-        .find(|(number, _)| makers.iter().any(|maker| maker == number))?;
-    if makers.iter().all(|other| other == maker) {
-        return None;
-    }
-    let files = FOLDERS
-        .iter()
-        .filter_map(|folder| std::fs::read_dir(folder).ok())
-        .flatten()
-        .flatten();
-    files.map(|file| file.path()).find(|file| {
-        file.file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with(driver))
-    })
 }
 
 fn agent(limit: Duration) -> ureq::Agent {

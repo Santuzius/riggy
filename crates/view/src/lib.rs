@@ -1,5 +1,10 @@
 //! `riggy-view`: the Godot extension that shows Riggy. Its nodes hold no rules: they show what the core reports. How something looks and moves is in the Godot files.
 
+mod avatar;
+mod drone;
+mod mascot;
+mod motion;
+mod placement;
 mod stage;
 mod start;
 
@@ -8,9 +13,22 @@ mod start;
 mod entry {
     use godot::prelude::*;
 
+    use crate::start;
+
     struct RiggyView;
 
     // SAFETY: the library has no other entry point, and `godot/riggy.gdextension` names the version of Godot it is built for.
     #[gdextension]
-    unsafe impl ExtensionLibrary for RiggyView {}
+    unsafe impl ExtensionLibrary for RiggyView {
+        /// Early enough to be there before Godot opens its window.
+        fn min_level() -> InitLevel {
+            InitLevel::Servers
+        }
+
+        fn on_stage_init(stage: InitStage) {
+            if stage == InitStage::Servers {
+                start::before_window();
+            }
+        }
+    }
 }

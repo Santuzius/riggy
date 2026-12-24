@@ -10,7 +10,7 @@ use riggy_domain::messages::{Answer, Event};
 use riggy_domain::ports::{
     AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{Settings, View};
+use riggy_domain::settings::{GraphicsCard, Settings, View, ViewSettings};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -55,7 +55,7 @@ impl Riggy {
         if let Err(err) = ports.autostart.set(settings.start.at_login) {
             eprintln!("riggy: {err}");
         }
-        ports.view.run(settings.view.shown != View::Off);
+        ports.view.run(wanted_card(&settings.view));
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
@@ -108,7 +108,7 @@ impl Riggy {
     /// Shows Riggy there, also if its view has crashed meanwhile.
     pub fn show(&self, view: View) {
         self.change_settings(|settings| settings.view.shown = view);
-        self.view.run(view != View::Off);
+        self.view.run(wanted_card(&self.settings().view));
     }
 
     /// Closes the view, or opens the last one again.
@@ -187,7 +187,9 @@ impl Riggy {
             } else {
                 settings.view.shown
             };
-            self.view.run(settings.view.shown != View::Off);
+        }
+        if wanted_card(&settings.view) != wanted_card(&before.view) {
+            self.view.run(wanted_card(&settings.view));
         }
         if settings.start.at_login != before.start.at_login
             && let Err(err) = self.autostart.set(settings.start.at_login)
@@ -255,6 +257,11 @@ impl Riggy {
             self.audience.tell(&Event::Shown(now));
         }
     }
+}
+
+/// The card the view has to run on; none if it is not wanted.
+fn wanted_card(view: &ViewSettings) -> Option<GraphicsCard> {
+    (view.shown != View::Off).then(|| view.card())
 }
 
 fn shown_or_mascot(view: View) -> View {

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use riggy_domain::ports::{
     Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{Settings, SpeechSettings, Words};
+use riggy_domain::settings::{GraphicsCard, Settings, SpeechSettings, Words};
 use riggy_domain::speech::{Loudness, ServerState, Utterance};
 
 /// Keeps the settings in memory.
@@ -113,8 +113,8 @@ impl FakeSwitch {
 }
 
 impl ViewProgram for FakeSwitch {
-    fn run(&self, on: bool) {
-        self.0.lock().unwrap().push(on);
+    fn run(&self, card: Option<GraphicsCard>) {
+        self.0.lock().unwrap().push(card.is_some());
     }
 }
 

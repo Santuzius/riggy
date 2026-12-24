@@ -1,19 +1,21 @@
 //! The program that shows Riggy, run by the core.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use riggy_domain::ports::ViewProgram;
+use riggy_domain::settings::GraphicsCard;
 
 use crate::child::bound_child;
+use crate::graphics::driver;
 
 /// How often to look whether the view has ended.
 const WATCH: Duration = Duration::from_secs(5);
 
 pub struct GodotView {
-    wishes: Sender<bool>,
+    wishes: Sender<Option<GraphicsCard>>,
 }
 
 impl GodotView {
@@ -26,50 +28,54 @@ impl GodotView {
 }
 
 impl ViewProgram for GodotView {
-    fn run(&self, on: bool) {
-        let _ = self.wishes.send(on);
+    fn run(&self, card: Option<GraphicsCard>) {
+        let _ = self.wishes.send(card);
     }
 }
 
-fn watch(program: &PathBuf, wishes: &Receiver<bool>) {
-    let mut child: Option<Child> = None;
+fn watch(program: &Path, wishes: &Receiver<Option<GraphicsCard>>) {
+    let mut running: Option<(GraphicsCard, Child)> = None;
     loop {
-        let wish = wishes.recv_timeout(if child.is_some() {
+        let wish = wishes.recv_timeout(if running.is_some() {
             WATCH
         } else {
             Duration::MAX
         });
-        if let Some(view) = &mut child
+        if let Some((_, view)) = &mut running
             && !matches!(view.try_wait(), Ok(None))
         {
-            child = None;
+            running = None;
         }
-        match wish {
-            Ok(true) if child.is_none() => {
-                match bound_child(
-                    Command::new(program)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null()),
-                ) {
-                    Ok(view) => child = Some(view),
-                    Err(err) => {
-                        eprintln!("riggy: cannot start the view {}: {err}", program.display());
-                    }
-                }
+        let wanted = match wish {
+            Ok(wanted) => wanted,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => None,
+        };
+        if running.as_ref().map(|(card, _)| *card) != wanted {
+            if let Some((_, mut view)) = running.take() {
+                // It keeps nothing that would have to be saved.
+                let _ = view.kill();
+                let _ = view.wait();
             }
-            Ok(true) | Err(RecvTimeoutError::Timeout) => {}
-            Ok(false) | Err(RecvTimeoutError::Disconnected) => {
-                if let Some(mut view) = child.take() {
-                    // It keeps nothing that would have to be saved.
-                    let _ = view.kill();
-                    let _ = view.wait();
-                }
-                if wish.is_err() {
-                    return;
-                }
-            }
+            running = wanted.and_then(|card| Some((card, started(program, card)?)));
+        }
+        if wish.is_err() {
+            return;
         }
     }
+}
+
+fn started(program: &Path, card: GraphicsCard) -> Option<Child> {
+    let mut command = Command::new(program);
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    if let Some(driver) = driver(card) {
+        command.env("VK_DRIVER_FILES", driver);
+    }
+    bound_child(&mut command)
+        .inspect_err(|err| {
+            eprintln!("riggy: cannot start the view {}: {err}", program.display());
+        })
+        .ok()
 }
 
 #[cfg(test)]
@@ -77,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_view_runs_once_until_it_is_switched_off() {
+    fn the_view_runs_once_until_it_is_switched_off_or_moved_to_another_card() {
         use std::os::unix::fs::PermissionsExt;
         let folder = std::env::temp_dir().join(format!("riggy-view-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -97,15 +103,18 @@ mod tests {
         let starts = || std::fs::read_to_string(&started).unwrap_or_default();
 
         let view = GodotView::new(program);
-        view.run(true);
-        view.run(true);
+        let card = Some(GraphicsCard::PowerSaving);
+        view.run(card);
+        view.run(card);
         assert!(until(&|| starts().ends_with('\n')));
         let process = PathBuf::from("/proc").join(starts().trim());
         assert!(process.exists());
-        view.run(false);
+        view.run(None);
         assert!(until(&|| !process.exists()));
-        view.run(true);
+        view.run(card);
         assert!(until(&|| starts().lines().count() == 2));
+        view.run(Some(GraphicsCard::Strongest));
+        assert!(until(&|| starts().lines().count() == 3));
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

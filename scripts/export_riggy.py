@@ -103,6 +103,8 @@ bpy.context.view_layer.update()
 # The eyelids turn around the middle of the body, where their origin already is, and take their hinges along.
 attach('hinge_upper', 'lid_upper')
 attach('hinge_lower', 'lid_lower')
+# The bowl behind the face stays where it is when the face turns, or there would be a gap at its edge.
+attach('face_cup', ROOT)
 
 for exported in bpy.data.objects:
     exported.select_set(exported.name == ROOT or exported in bpy.data.objects[ROOT].children_recursive)

@@ -18,7 +18,7 @@ use riggy_infrastructure::settings_files::SettingsFiles;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::QwenServer;
 use riggy_infrastructure::view_program::GodotView;
-use riggy_infrastructure::{child, folders};
+use riggy_infrastructure::{child, folders, old_kwin_script};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
@@ -68,6 +68,8 @@ fn core() -> Outcome {
         return Ok(());
     };
     let listener = socket::listener(&path).map_err(fault)?;
+    // Before the view opens its window.
+    old_kwin_script::remove(&folders::config(), &folders::data());
     let riggy = Riggy::started(Ports {
         store: Arc::new(settings_files()),
         server: Arc::new(QwenServer::new(

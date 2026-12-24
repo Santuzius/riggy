@@ -137,6 +137,9 @@ fn serve_view(
     let result = loop {
         match next_request(&mut requests) {
             Ok(Some(Request::Show(view))) => riggy.show(view),
+            Ok(Some(Request::Mascot(mascot))) => {
+                riggy.change_settings(|settings| settings.view.mascot = mascot);
+            }
             Ok(Some(_)) => {}
             Ok(None) => break Ok(()),
             Err(err) => break Err(err),

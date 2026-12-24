@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::language::Language;
+use crate::look::Look;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -32,6 +33,21 @@ impl Settings {
         };
         if speech.languages.is_empty() {
             speech.languages = default.languages;
+        }
+        let mascot = &mut self.view.mascot;
+        mascot.size = mascot
+            .size
+            .clamp(MascotSettings::SIZES.0, MascotSettings::SIZES.1);
+        if !mascot.turn.is_finite() {
+            mascot.turn = MascotSettings::default().turn;
+        }
+        let look = &mut self.view.look;
+        for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
+            *strength = if strength.is_finite() {
+                strength.clamp(0.0, 5.0)
+            } else {
+                1.0
+            };
         }
         self
     }
@@ -102,6 +118,8 @@ pub struct ViewSettings {
     pub shown: View,
     /// Clicks on the mascot go to the window underneath.
     pub click_through: bool,
+    pub mascot: MascotSettings,
+    pub look: Look,
 }
 
 impl Default for ViewSettings {
@@ -109,8 +127,66 @@ impl Default for ViewSettings {
         Self {
             shown: View::Mascot,
             click_through: true,
+            mascot: MascotSettings::default(),
+            look: Look::default(),
         }
     }
+}
+
+impl ViewSettings {
+    /// The graphics card the view runs on.
+    pub fn card(&self) -> GraphicsCard {
+        match self.shown {
+            View::RoomWide | View::RoomTall => GraphicsCard::Strongest,
+            View::Off | View::Mascot => self.mascot.card,
+        }
+    }
+}
+
+/// Riggy on the desktop.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MascotSettings {
+    /// Width and height of its window in pixels.
+    pub size: u32,
+    /// How far it is turned to its left, in degrees.
+    pub turn: f32,
+    pub card: GraphicsCard,
+    /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
+    pub places: Vec<Place>,
+}
+
+impl MascotSettings {
+    /// The smallest and the largest size.
+    pub const SIZES: (u32, u32) = (120, 2000);
+}
+
+impl Default for MascotSettings {
+    fn default() -> Self {
+        Self {
+            size: 420,
+            turn: -18.0,
+            card: GraphicsCard::PowerSaving,
+            places: Vec::new(),
+        }
+    }
+}
+
+/// The middle of the mascot, seen from the bottom right corner of the area that panels leave free.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// The name of the screen, such as "eDP-1".
+    pub screen: String,
+    pub from_right: i32,
+    pub from_bottom: i32,
+}
+
+/// Which card draws, on computers with several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GraphicsCard {
+    PowerSaving,
+    Strongest,
 }
 
 /// Where Riggy is seen.
