@@ -1,0 +1,20 @@
+[package]
+name = "riggy-view"
+description = "Riggy on the desktop or in a room: the Godot extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+riggy-domain.workspace = true
+riggy-infrastructure.workspace = true
+godot = { version = "0.5.6", features = ["api-4-7"] }

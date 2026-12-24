@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+
+config/name="Riggy"
+config/features=PackedStringArray("4.7", "Mobile")
+run/main_scene="res://main.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 0)
+
+[display]
+
+window/size/viewport_width=500
+window/size/viewport_height=500
+display_server/driver.linuxbsd="x11"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+viewport/hdr_2d=true
+anti_aliasing/quality/msaa_3d=2
