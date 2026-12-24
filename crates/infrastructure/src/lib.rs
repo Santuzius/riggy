@@ -2,3 +2,4 @@
 
 pub mod core_socket;
 pub mod folders;
+pub mod settings_files;

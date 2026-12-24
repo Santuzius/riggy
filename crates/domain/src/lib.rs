@@ -4,3 +4,4 @@ pub mod agent;
 pub mod language;
 pub mod messages;
 pub mod ports;
+pub mod settings;
