@@ -93,12 +93,12 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [x] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
 	3. [x] `.github/workflows/check.yml`: format, clippy without warnings, tests, layer test, headless Godot import.
 4. [ ] **Core: agents, speech, settings, tray**
-	1. [ ] Agent sessions: a session starts with the first `speak` call of a `riggy-mcp` (some clients start the server twice), takes its name from the client and ends with the connection.
-	2. [ ] MCP tool `speak(text, language, state)`
-		- [ ] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
-		- [ ] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
-		- [ ] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
-		- [ ] Two switches for the instructions, both on by default: "Default MCP instructions" as before, and "Suggest compacting": the agent looks for good moments to compact its context (a step is finished and committed, nothing is half done, the next topic needs little of the old one) and tells the user when one has come, also what would be lost. It never compacts by itself.
+	1. [x] Agent sessions: a session starts with the first `speak` call of a `riggy-mcp` (some clients start the server twice), takes its name from the client and ends with the connection.
+	2. [x] MCP tool `speak(text, language, state)`
+		- [x] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
+		- [x] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
+		- [x] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
+		- [x] Three switches for the instructions, all on by default: "Default MCP instructions" as before, "Suggest a thinking level": the agent names a lower or higher level when the kind of work changes, and "Compacting" (off, suggest; [by the agent](#late-game) in the late game): the agent looks for good moments to compact its context (a step is finished and committed, nothing is half done, the next topic needs little of the old one) and tells the user when one has come, also what would be lost.
 	3. [x] Pronunciation in `services`, each stage a pure function with a test table per language
 		1. [x] Remove Markdown, emoji and links
 		2. [x] Word list of the user: word → spoken form per language, for names, acronyms and English words in German sentences
@@ -109,7 +109,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [x] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After each start one silent sentence, so the first real one does not wait for the graphics driver.
 	6. [x] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
 	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
-	8. [ ] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
+	8. [x] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
 	9. [ ] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.
 5. [ ] **Riggy in Godot**
 	1. [ ] Move the model from `temp/2026-12-24_riggy_main_model/` to `assets/avatars/riggy/` with its credits; textures in 2K in the repository, 4K originals local.
@@ -150,7 +150,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [ ] Speech: voice, tempo, languages, server, word list with a "Listen" button
 		- [ ] Riggy: all colours and strengths from the Blender panel, reset
 		- [ ] View, Browser, Start
-		- [ ] Agents: the switches "Default MCP instructions" and "Suggest compacting"
+		- [ ] Agents: the switches "Default MCP instructions", "Suggest a thinking level" and "Compacting"
 		- [ ] About: credits and licences
 	3. [ ] Setup routine at the first start, repeatable from the settings
 		- [ ] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
@@ -178,10 +178,11 @@ In descending priority:
 1. [ ] Several agents at the same time
 	1. [ ] One Riggy per session with its own colours and linked monitor
 	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
-	3. [ ] Agents send each other messages like a user, visible to the user and with a limit against endless loops
+	3. [ ] Agents send each other messages like a user, through `riggy-mcp`, which marks them as coming from an agent and not from the user; visible to the user and with a limit against endless loops
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
 	5. [ ] Context of the agents, through the ACP proxy
 		- [ ] Show how full the context of each agent is, as the Zed editor does, for the user and for a main agent ([`usage_update`](https://agentclientprotocol.com/rfds/session-usage))
+		- [ ] Third choice for "Compacting", by the agent: instead of suggesting it, the agent calls a tool of `riggy-mcp`. Riggy sends `/compact` into that agent's own chat once its turn is over, the same way as messages between agents, and then a message to go on. Off by default; to be tried out whether agents think of it. Claude Code does not let the model [call `/compact` itself](https://code.claude.com/docs/en/skills).
 		- [ ] A main agent can have the contexts of its subordinate agents compacted at a good moment ([`compaction_update`](https://agentclientprotocol.com/rfds/session-compaction) reports the result)
 	6. [ ] Limits of the subscriptions, optional like the context
 		- [ ] Show how much of each limit is used and when it resets, for the user and for a main agent, through the ACP proxy ([`quota/status`](https://agentclientprotocol.com/rfds/quotas-and-limits), still a draft). Where an agent does not send it: [`account/rateLimits/read`](https://developers.openai.com/codex/app-server) of Codex, [`rate_limits`](https://code.claude.com/docs/en/statusline) in the status line of Claude Code. Hooks only tell that a limit was hit ([`StopFailure`](https://code.claude.com/docs/en/hooks)), not how much is left.

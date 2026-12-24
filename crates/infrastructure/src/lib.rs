@@ -1,6 +1,6 @@
 //! The adapters behind the ports of `riggy-domain`: everything that touches files, sockets, sound and other programs.
 
-mod child;
+pub mod child;
 pub mod core_socket;
 #[cfg(test)]
 mod fake_server;

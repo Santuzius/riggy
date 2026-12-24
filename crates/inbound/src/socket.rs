@@ -1,5 +1,6 @@
 //! `riggy.sock`: the core's side. Every client gets a thread that reads its requests; a view gets a second one that sends it the events.
 
+use std::fs::{File, TryLockError};
 use std::io::{self, BufRead, BufReader, Lines, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -11,15 +12,31 @@ use riggy_domain::messages::{Answer, Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
 use riggy_services::Riggy;
 
-/// The socket at `path`, in a folder only this user can enter. A file left over from an earlier run is replaced; the caller makes sure that no other core runs.
-pub fn listener(path: &Path) -> io::Result<UnixListener> {
+/// Makes this the only core on the socket at `path` for as long as the file is held; none if another one runs. The system lets go of it even after a crash.
+pub fn only_core(path: &Path) -> io::Result<Option<File>> {
+    private_folder(path)?;
+    let lock = File::create(path.with_extension("lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(err),
+    }
+}
+
+/// Creates the folder of the socket at `path` so that only this user can enter it.
+fn private_folder(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    if let Some(folder) = path.parent() {
+    path.parent().map_or(Ok(()), |folder| {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(folder)?;
-    }
+            .create(folder)
+    })
+}
+
+/// The socket at `path`, in a folder only this user can enter. A file left over from an earlier run is replaced, so the caller must hold the [`only_core`] lock.
+pub fn listener(path: &Path) -> io::Result<UnixListener> {
+    private_folder(path)?;
     match std::fs::remove_file(path) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
         _ => UnixListener::bind(path),
@@ -131,4 +148,21 @@ fn next_request(lines: &mut Lines<BufReader<UnixStream>>) -> io::Result<Option<R
 
 fn send(mut stream: &UnixStream, event: &Event) -> io::Result<()> {
     writeln!(stream, "{}", serde_json::to_string(event)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_core_runs_at_a_time() {
+        let folder = std::env::temp_dir().join(format!("riggy-lock-{}", std::process::id()));
+        let path = folder.join("riggy.sock");
+        let first = only_core(&path).unwrap();
+        assert!(first.is_some());
+        assert!(only_core(&path).unwrap().is_none());
+        drop(first);
+        assert!(only_core(&path).unwrap().is_some());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

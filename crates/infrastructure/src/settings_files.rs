@@ -28,27 +28,31 @@ impl SettingsFiles {
 }
 
 impl SettingsStore for SettingsFiles {
-    fn settings(&self) -> Settings {
+    fn settings(&self) -> Result<Settings, String> {
         let file = self.settings_file();
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            return Settings::default();
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+            Err(err) => return Err(format!("cannot read {}: {err}", file.display())),
         };
-        stored_settings(&text, self.folder.join("speech-off").exists()).unwrap_or_else(|err| {
-            // Kept aside, because the next change writes a new file.
-            let aside = file.with_extension("toml.broken");
-            let _ = std::fs::rename(&file, &aside);
-            eprintln!(
-                "riggy: the settings could not be read and are now in {}: {err}",
-                aside.display()
-            );
-            Settings::default()
-        })
+        stored_settings(&text, self.folder.join("speech-off").exists())
+            .map_err(|err| format!("cannot read {}: {err}", file.display()))
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
+        let file = self.settings_file();
+        if self.settings().is_err() {
+            let aside = file.with_extension("toml.broken");
+            if std::fs::rename(&file, &aside).is_ok() {
+                eprintln!(
+                    "riggy: the unreadable settings are now in {}",
+                    aside.display()
+                );
+            }
+        }
         toml::to_string(settings)
             .map_err(io::Error::other)
-            .and_then(|text| replace(&self.settings_file(), &text))
+            .and_then(|text| replace(&file, &text))
             .map_err(|err| format!("cannot write the settings: {err}"))
     }
 
@@ -114,12 +118,12 @@ mod tests {
     #[test]
     fn settings_come_back_as_they_were_kept() {
         let store = store("kept");
-        assert_eq!(store.settings(), Settings::default());
+        assert_eq!(store.settings(), Ok(Settings::default()));
         let mut settings = Settings::default();
         settings.speech.languages.push(Language::French);
         settings.view.shown = View::RoomTall;
         store.keep(&settings).unwrap();
-        assert_eq!(store.settings(), settings);
+        assert_eq!(store.settings(), Ok(settings));
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 
@@ -136,11 +140,14 @@ mod tests {
     }
 
     #[test]
-    fn settings_that_cannot_be_read_are_kept_aside() {
+    fn settings_that_cannot_be_read_stay_until_new_ones_are_kept() {
         let store = store("broken");
         std::fs::create_dir_all(&store.folder).unwrap();
         std::fs::write(store.settings_file(), "[speech]\ntempo = fast").unwrap();
-        assert_eq!(store.settings(), Settings::default());
+        assert!(store.settings().is_err());
+        assert!(store.settings_file().exists());
+        store.keep(&Settings::default()).unwrap();
+        assert_eq!(store.settings(), Ok(Settings::default()));
         assert!(store.folder.join("settings.toml.broken").exists());
         std::fs::remove_dir_all(store.folder).unwrap();
     }

@@ -34,7 +34,10 @@ pub struct Riggy {
 impl Riggy {
     /// Riggy with the kept settings.
     pub fn started(ports: Ports) -> Arc<Self> {
-        let settings = ports.store.settings();
+        let settings = ports.store.settings().unwrap_or_else(|err| {
+            eprintln!("riggy: {err}; starting with the defaults");
+            Settings::default()
+        });
         ports.server.adapt(&settings.speech);
         let settings = Arc::new(Mutex::new(settings));
         let audience = Arc::new(Audience::default());

@@ -50,17 +50,28 @@ impl Default for SpeechSettings {
 pub struct AgentSettings {
     /// When and how to speak; off for users who write their own instructions.
     pub instructions: bool,
-    /// To say when a good moment has come to compact the context.
-    pub suggest_compacting: bool,
+    /// To name another thinking level when the kind of work changes.
+    pub suggest_thinking: bool,
+    pub compacting: Compacting,
 }
 
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
             instructions: true,
-            suggest_compacting: true,
+            suggest_thinking: true,
+            compacting: Compacting::Suggest,
         }
     }
+}
+
+/// What an agent does when a good moment has come to compact its context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Compacting {
+    Off,
+    /// It tells the user.
+    Suggest,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

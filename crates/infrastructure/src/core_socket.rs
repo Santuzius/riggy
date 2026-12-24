@@ -42,6 +42,11 @@ impl CoreSocket {
     }
 }
 
+/// Whether a core listens on the socket at `path`.
+pub fn answers(path: &Path) -> bool {
+    UnixStream::connect(path).is_ok()
+}
+
 fn closed(err: impl ToString) -> LinkClosed {
     LinkClosed(err.to_string())
 }
