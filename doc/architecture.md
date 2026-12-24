@@ -97,6 +97,20 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 - Voice and room fit side by side, so the room needs slimming for its pack size and for the load, not for memory. The room runs on the NVIDIA card, the mascot on the Intel chip.
 - The speech server's `Vulkan0` is the first chip its driver list offers, here the Intel one. The core starts it with the driver of the chosen card only (`VK_DRIVER_FILES`).
 - **Q4 needs `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` on this NVIDIA card.** Without it the model never finds the end of a sentence and speaks for 164 seconds. With it, none of 18 test sentences ran on, as with Q8.
+- By ear, Q4 is fine for a smaller model. Q8 stays the default, Q4 is the choice for cards with little memory.
 
 ### Tempo
-`signalsmith-stretch` changes the tempo inside the core, piece by piece: 9 seconds of speech take 37 ms, with a delay of 108 ms, the same loudness as with ffmpeg and no shift. Building it needs `libclang` (in Nix `rustPlatform.bindgenHook`).
+`signalsmith-stretch` changes the tempo inside the core, piece by piece: 9 seconds of speech take 37 ms, with a delay of 108 ms, the same loudness as with ffmpeg and no shift. By ear neither stood out against the other. Building it needs `libclang` (in Nix `rustPlatform.bindgenHook`).
+
+**Uneven pace:** the voice model itself speaks some passages faster than the rest, by chance: the same three words came at 3.1 to 5.7 syllables per second with four seeds. A tempo of 1.25 makes such a passage too fast. A lower `temperature` does not help (31 recordings: the fastest three words are 1.4 times as fast as the median with 0.9 and with 0.5). What helps is a changing factor: syllables are counted from the loudness of the vowel band, and a passage that is already fast is sped up less, never slowed down. The rushed passage then drops from 7.4 to 6.0 syllables per second, and the whole recording becomes 9 % longer.
+
+### AppImage
+Tried with Godot's export, the Rust extension, the speech server and a small stand-in for the core, built in an Ubuntu 22.04 container (glibc 2.35): 66 MB with the avatar.
+
+- **Runs** in Ubuntu 22.04 and 24.04, Debian 12 and Fedora 42 with only a graphics driver and `libX11` installed, and on NixOS through `appimage-run`. The view shows Riggy and the speech server speaks at the same time.
+- **Libraries:** `AppRun` offers its own copy only where the system has none: `libvulkan`, `libgomp`, `libxkbcommon`, `libXcursor`, `libXext`, `libXfixes`, `libXi`, `libXinerama`, `libXrandr`, `libXrender`. The keyboard tables in `/usr/share/X11/xkb` must come from the system.
+- **Godot:** `--export-pack` writes only the pack. The official Linux template (needs glibc 2.28) becomes the program `riggy-view`; the pack of the same name and the extension's `.so` lie next to it.
+- **Speech server:** built with `GGML_BACKEND_DL`, it finds its parts next to itself. Ubuntu 22.04 has no `glslc`; it comes from LunarG's package source, as in the server's own Dockerfile.
+- **No leftovers:** children started with `PR_SET_PDEATHSIG` end with the core even after `kill -9`, and the AppImage's mount disappears.
+- **First sentence:** the graphics driver compiles the speech server's programs once, on the T1000 for 14 seconds; from the second start on, speech is as fast as usual. The setup therefore says one silent sentence, and so does the core after an update of Riggy or of the driver.
+- **Testing in containers** on a computer that starts AppImages through `binfmt_misc`: blank the three marker bytes at offset 8 in the test copy, or the kernel looks for its handler inside the container.

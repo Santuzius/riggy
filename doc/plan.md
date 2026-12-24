@@ -81,13 +81,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] `doc/README.md` (index) and `doc/conventions.md`: English everywhere (the tracked files here and in qwentts-nix already are), naming, commits, layers, tests
 	6. [x] Remove from `main`: Bevy code, VRM and GLB humanoids, animation clips and their calibration, clothing, Unity and FBX import, Bally, Rhubarb and eSpeak lip sync, the KWin script, old docs. The README points to `archive/bevy` until the first release.
 	7. [x] Delete the old build output in `target/` (15 GB).
-2. [ ] **Try out the risky parts** in `temp/`, before anything is built on them; results go into `doc/architecture.md`
+2. [x] **Try out the risky parts** in `temp/`, before anything is built on them; results go into `doc/architecture.md`
 	1. [x] Mascot window on Plasma through Xwayland. Passes if it is transparent, stays above other windows and on all desktops, lets clicks through and moves between both screens. If not: Wayland window with a new KWin script.
 	2. [x] Riggy's hologram and glow on a transparent window. Passes if it looks as in Blender on light and dark backgrounds. If not: halo as geometry instead of glow.
 	3. [x] Virtual screen: Vivaldi with the Agent profile in [`Xvnc`](https://github.com/TigerVNC/tigervnc/releases/tag/v1.14.0) (uses the GPU), picture and input through the Rust client `vnc-rs`. Passes with 30 pictures per second while scrolling, no noticeable typing delay, working agent tools and passed bot checks. If not: mirror the browser through its DevTools port.
-	4. [ ] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear. Measured, all targets met; the user's ear is still missing.
-	5. [ ] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear. Measured; the user's ear is still missing.
-	6. [ ] AppImage with Godot, the Rust extension and the speech server, on NixOS and in an Ubuntu container.
+	4. [x] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear. All targets met; Q8 stays the default, Q4 is the smaller choice.
+	5. [x] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear. Neither stood out; passages which the voice model rushes need less tempo (step 4.4).
+	6. [x] AppImage with Godot, the Rust extension and the speech server, on NixOS and in an Ubuntu container. Runs there and in Debian and Fedora.
 3. [ ] **Skeleton**
 	1. [ ] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
 	2. [ ] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
@@ -104,8 +104,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		3. [ ] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
 		4. [ ] Numbers, dates, times and amounts through `text-processing-rs`
 		5. [ ] Last check: no digit and no Chinese character reaches the speech server
-	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
-	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server.
+	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view. Passages the voice model already speaks fast are sped up less, judged by ear.
+	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After an update one silent sentence, so the first real one does not wait for the graphics driver.
 	6. [ ] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
 	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
 	8. [ ] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
