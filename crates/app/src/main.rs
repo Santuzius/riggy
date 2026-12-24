@@ -9,7 +9,10 @@ use riggy_inbound::mcp::McpServer;
 use riggy_inbound::socket;
 use riggy_infrastructure::core_socket::CoreSocket;
 use riggy_infrastructure::folders;
-use riggy_services::Riggy;
+use riggy_infrastructure::settings_files::SettingsFiles;
+use riggy_infrastructure::sound::Loudspeakers;
+use riggy_infrastructure::speech_server::QwenServer;
+use riggy_services::{Ports, Riggy};
 
 fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
@@ -39,7 +42,15 @@ fn core() -> Outcome {
     let path = folders::socket();
     let listener = socket::listener(&path)
         .map_err(|err| format!("cannot listen on {}: {err}", path.display()))?;
-    socket::serve(&listener, &Arc::new(Riggy::default()));
+    let riggy = Riggy::started(Ports {
+        store: Arc::new(SettingsFiles::new(folders::config().join("riggy"))),
+        server: Arc::new(QwenServer::new(
+            folders::data().join("qwentts/models"),
+            folders::state().join("speech-server.log"),
+        )),
+        sound: Box::new(Loudspeakers),
+    });
+    socket::serve(&listener, &riggy);
     Ok(())
 }
 

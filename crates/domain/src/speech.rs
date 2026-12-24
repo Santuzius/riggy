@@ -1,0 +1,47 @@
+//! What Riggy says and how it sounds.
+
+use serde::{Deserialize, Serialize};
+
+use crate::agent::AgentId;
+use crate::language::Language;
+
+/// A text as the speech server gets it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Utterance {
+    pub text: String,
+    pub language: Language,
+    /// A voice of the server.
+    pub voice: String,
+}
+
+/// The text Riggy is saying, as it was written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spoken {
+    /// Nobody for a text from the command line.
+    pub agent: Option<AgentId>,
+    pub text: String,
+}
+
+/// The number of frequency bands in a [`Loudness`].
+pub const BANDS: usize = 8;
+
+/// How loud Riggy is at one moment, from 0 (silent) to 1 (as loud as the voice gets).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Loudness {
+    /// When it is heard, in milliseconds since 1970. It arrives a little earlier, so a view can wait for the moment.
+    pub at: u64,
+    pub level: f32,
+    /// From low to high, each covering the same musical interval between 100 Hz and 8 kHz.
+    pub bands: [f32; BANDS],
+}
+
+/// How the speech server is doing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerState {
+    Off,
+    Starting,
+    Ready,
+    /// It does not run, and why.
+    Failed(String),
+}

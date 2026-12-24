@@ -56,7 +56,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Task | Place |
 |---|---|
 | A new state of Riggy | rule in `domain`, movement and monitor content in Godot files, instruction for the agents in the MCP server |
-| A new setting | type and default in `domain`, storage in `services`, control in the settings scene; the tray only gets it if it is needed daily |
+| A new setting | type and default in `domain` (the file follows by itself), control in the settings scene; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
 | How something looks or moves | Godot scene, shader or animation, not Rust |

@@ -1,11 +1,13 @@
 //! What Riggy's services need from outside and offer to it. Adapters implement these traits; which one is used is decided where a process starts.
 
 use std::fmt;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use crate::agent::{AgentId, Message};
 use crate::messages::{Answer, Event, Request};
-use crate::settings::{Settings, Words};
+use crate::settings::{Settings, SpeechSettings, Words};
+use crate::speech::{Loudness, ServerState, Utterance};
 
 /// What Riggy learns from an agent, whatever way it takes.
 pub trait AgentEvents: Send + Sync {
@@ -22,6 +24,39 @@ pub trait SettingsStore: Send + Sync {
     fn keep(&self, settings: &Settings) -> Result<(), String>;
     /// The user's own word list. It is read each time, since the user may edit it at any moment.
     fn words(&self) -> Words;
+}
+
+/// The voice model, running as a program of its own.
+pub trait SpeechServer: Send + Sync {
+    /// Sees to it that the server these settings ask for runs, or none while speech is off. Returns at once.
+    fn adapt(&self, settings: &SpeechSettings);
+    fn state(&self) -> ServerState;
+    /// The voices to choose from; none while the server does not answer.
+    fn voices(&self) -> Vec<String>;
+    /// Hands the sound of the text to `samples` while the server makes it, at [`SAMPLE_RATE`], until that returns false.
+    fn speech(
+        &self,
+        utterance: &Utterance,
+        samples: &mut dyn FnMut(&[f32]) -> bool,
+    ) -> Result<(), String>;
+}
+
+/// Samples per second of everything the speech server makes.
+pub const SAMPLE_RATE: u32 = 24_000;
+
+/// The loudspeakers.
+pub trait SoundOutput: Send + Sync {
+    /// Opens them for one text that is played `tempo` times as fast as it was made. How loud it is goes to `heard`.
+    fn playback(&self, tempo: f32, heard: Sender<Loudness>) -> Result<Box<dyn Playback>, String>;
+}
+
+/// A text being played. Dropping it ends the sound.
+pub trait Playback {
+    fn push(&mut self, samples: &[f32]);
+    /// No more samples come.
+    fn finish(&mut self);
+    /// Everything has been heard.
+    fn played(&self) -> bool;
 }
 
 /// A client's connection to the core.
