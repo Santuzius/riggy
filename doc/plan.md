@@ -183,6 +183,10 @@ In descending priority:
 	5. [ ] Context of the agents, through the ACP proxy
 		- [ ] Show how full the context of each agent is, as the Zed editor does, for the user and for a main agent ([`usage_update`](https://agentclientprotocol.com/rfds/session-usage))
 		- [ ] A main agent can have the contexts of its subordinate agents compacted at a good moment ([`compaction_update`](https://agentclientprotocol.com/rfds/session-compaction) reports the result)
+	6. [ ] Limits of the subscriptions, optional like the context
+		- [ ] Show how much of each limit is used and when it resets, for the user and for a main agent, through the ACP proxy ([`quota/status`](https://agentclientprotocol.com/rfds/quotas-and-limits), still a draft). Where an agent does not send it: [`account/rateLimits/read`](https://developers.openai.com/codex/app-server) of Codex, [`rate_limits`](https://code.claude.com/docs/en/statusline) in the status line of Claude Code. Hooks only tell that a limit was hit ([`StopFailure`](https://code.claude.com/docs/en/hooks)), not how much is left.
+		- [ ] Compact in time: at 95 % of a limit (default for the $20 plans of Claude and Codex, adjustable) the agent compacts its context while there is still room for it, then the main agent or the user is told which limit it is and when it resets.
+		- [ ] Switch "Continue with another provider", off by default: after compacting, Riggy's main session goes on with another agent that has not hit its limit. Riggy hands over the summary of the compaction in an automatic message, without a language model; an agent that reports no summary writes one before.
 2. [ ] Roles in the GUI
 	1. [ ] Agent, role and a simplified avatar in its colours on the linked monitor, e.g. "Codex, reviewer"
 	2. [ ] Suggestions from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
