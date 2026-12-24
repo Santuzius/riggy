@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use riggy_domain::agent::AgentId;
-use riggy_domain::messages::{Client, Event, PROTOCOL, Request};
+use riggy_domain::messages::{Answer, Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
 use riggy_services::Riggy;
 
@@ -55,6 +55,7 @@ fn serve_client(stream: UnixStream, riggy: &Riggy, id: AgentId) -> io::Result<()
                 result
             }
             Client::View => serve_view(&stream, requests, riggy),
+            Client::Terminal => serve_terminal(&stream, requests, riggy),
         },
         Some(Request::Hello { protocol, .. }) => send(
             &stream,
@@ -79,6 +80,26 @@ fn serve_agent(
     while let Some(request) = next_request(&mut requests)? {
         if let Request::Speak(message) = request {
             send(stream, &Event::Answer(riggy.spoke(id, name, message)))?;
+        }
+    }
+    Ok(())
+}
+
+fn serve_terminal(
+    stream: &UnixStream,
+    mut requests: Lines<BufReader<UnixStream>>,
+    riggy: &Riggy,
+) -> io::Result<()> {
+    while let Some(request) = next_request(&mut requests)? {
+        if let Request::Say { text, language } = request {
+            let (answer, played) = riggy.say(&text, language);
+            let speaking = answer == Answer::Speaking;
+            send(stream, &Event::Answer(answer))?;
+            if speaking {
+                // It ends without a message.
+                let _ = played.recv();
+                send(stream, &Event::Played)?;
+            }
         }
     }
     Ok(())

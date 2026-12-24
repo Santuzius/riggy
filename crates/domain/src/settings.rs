@@ -23,6 +23,8 @@ pub struct SpeechSettings {
     pub voice: String,
     /// 1 is as fast as the server speaks.
     pub tempo: f32,
+    /// Seconds of silence between two texts.
+    pub pause: f32,
     /// The languages agents may speak.
     pub languages: Vec<Language>,
     /// The address of a running speech server; empty for Riggy's own.
@@ -35,6 +37,7 @@ impl Default for SpeechSettings {
             on: true,
             voice: "serena".into(),
             tempo: 1.25,
+            pause: 3.0,
             languages: vec![Language::English, Language::German],
             server: String::new(),
         }

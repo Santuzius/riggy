@@ -105,9 +105,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		3. [x] Technical terms: `v1.0` → "version one point zero" / "Version eins Punkt null", units, file names
 		4. [x] Numbers, dates, times and amounts through `text-processing-rs`
 		5. [x] Last check: no digit and no Chinese character reaches the speech server
-	4. [ ] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
-	5. [ ] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After an update one silent sentence, so the first real one does not wait for the graphics driver.
-	6. [ ] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
+	4. [x] Speech: one queue for all agents, sound always played by the core, loudness and frequency bands with time stamps for the view.
+	5. [x] Speech server as a child process that ends with Riggy, even after a crash; alternatively the address of a running server. After each start one silent sentence, so the first real one does not wait for the graphics driver.
+	6. [x] One settings file `~/.config/riggy/settings.toml` and the word list `words.toml`; voice, tempo and autostart are taken over from the old files.
 	7. [ ] Tray: status, speech on/off, view (off, mascot, room 16:9, room 9:16), click-through, settings, start automatically, quit. All other settings move to the GUI (step 9).
 	8. [ ] Command line: `riggy say` and `riggy-mcp` keep working as they do now.
 	9. [ ] Reused from `archive/bevy`: tray (`src/bin/riggy-tray/`), MCP loop (`src/bin/riggy-mcp/main.rs`), queue (`src/speaker.rs`), sound output with time stamps (`src/audio.rs`), sound analysis (`Analyzer` in `src/lipsync/sound.rs`), child server (`Runner` in `src/speech_server.rs`), single start (`src/tray_process.rs`), `src/autostart.rs`.

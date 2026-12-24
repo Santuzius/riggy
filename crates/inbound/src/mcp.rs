@@ -133,6 +133,7 @@ impl<'a> McpServer<'a> {
         }
         match answer {
             Ok(Answer::Speaking) => "Speaking.".into(),
+            Ok(Answer::Silent(reason)) => format!("{reason} Nothing was spoken."),
             Err(LinkClosed(reason)) => {
                 self.link = None;
                 format!("{reason}. Nothing was spoken.")

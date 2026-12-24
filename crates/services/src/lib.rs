@@ -1,8 +1,11 @@
 //! What Riggy does. The services know the ports of `riggy-domain`, never an adapter behind them.
 
 mod audience;
-pub mod pronunciation;
+#[cfg(test)]
+mod fakes;
+mod pronunciation;
 mod riggy;
 mod sessions;
+mod speech;
 
-pub use riggy::Riggy;
+pub use riggy::{Ports, Riggy};

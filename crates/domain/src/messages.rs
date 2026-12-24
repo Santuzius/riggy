@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentSession, Message};
+use crate::language::Language;
+use crate::speech::{Loudness, Spoken};
 
 /// Grows with every change an older program would misread. The core refuses clients of another version.
 pub const PROTOCOL: u32 = 1;
@@ -15,6 +17,8 @@ pub enum Client {
     Agent(String),
     /// A window that shows Riggy. It gets everything it shows as events, first the present state.
     View,
+    /// The user on the command line.
+    Terminal,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +30,11 @@ pub enum Request {
     },
     /// An agent speaks; the core answers with [`Event::Answer`].
     Speak(Message),
+    /// Riggy speaks for the user. The core answers with [`Event::Answer`] and, once the text has been played, with [`Event::Played`].
+    Say {
+        text: String,
+        language: Language,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,22 +44,29 @@ pub enum Event {
     Refused(String),
     /// What became of a request.
     Answer(Answer),
+    /// The text of [`Request::Say`] has been played.
+    Played,
     /// The agent Riggy works for now; none while it is idle.
     Shown(Option<AgentSession>),
+    /// Riggy starts to say this; none when it falls silent.
+    Speaking(Option<Spoken>),
+    /// Comes about fifty times a second while Riggy speaks.
+    Loudness(Loudness),
 }
 
 /// What became of a text to speak.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Speaking,
+    /// Nothing is spoken, and why, as a sentence.
+    Silent(String),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::agent::AgentState;
-    use crate::language::Language;
 
     #[test]
     fn requests_keep_their_written_form() {

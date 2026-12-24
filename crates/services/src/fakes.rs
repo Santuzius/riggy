@@ -1,0 +1,101 @@
+//! Stand-ins for the adapters, for the tests of the services.
+
+use std::sync::Mutex;
+use std::sync::mpsc::Sender;
+
+use riggy_domain::ports::{Playback, SettingsStore, SoundOutput, SpeechServer};
+use riggy_domain::settings::{Settings, SpeechSettings, Words};
+use riggy_domain::speech::{Loudness, ServerState, Utterance};
+
+/// Keeps the settings in memory.
+#[derive(Default)]
+pub struct FakeStore {
+    pub settings: Mutex<Settings>,
+    pub words: Words,
+}
+
+impl SettingsStore for FakeStore {
+    fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+
+    fn keep(&self, settings: &Settings) -> Result<(), String> {
+        *self.settings.lock().unwrap() = settings.clone();
+        Ok(())
+    }
+
+    fn words(&self) -> Words {
+        self.words.clone()
+    }
+}
+
+/// Is ready while speech is on, and keeps what it was asked to say.
+pub struct FakeServer {
+    pub state: Mutex<ServerState>,
+    pub said: Mutex<Vec<Utterance>>,
+}
+
+impl Default for FakeServer {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(ServerState::Off),
+            said: Mutex::default(),
+        }
+    }
+}
+
+impl SpeechServer for FakeServer {
+    fn adapt(&self, settings: &SpeechSettings) {
+        *self.state.lock().unwrap() = if settings.on {
+            ServerState::Ready
+        } else {
+            ServerState::Off
+        };
+    }
+
+    fn state(&self) -> ServerState {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn voices(&self) -> Vec<String> {
+        vec!["serena".into()]
+    }
+
+    fn speech(
+        &self,
+        utterance: &Utterance,
+        samples: &mut dyn FnMut(&[f32]) -> bool,
+    ) -> Result<(), String> {
+        self.said.lock().unwrap().push(utterance.clone());
+        samples(&[0.5; 10]);
+        Ok(())
+    }
+}
+
+/// Plays everything at once, or never ends while `endless` is set.
+#[derive(Default)]
+pub struct FakeSound {
+    pub endless: bool,
+}
+
+impl SoundOutput for FakeSound {
+    fn playback(&self, _: f32, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+        Ok(Box::new(FakePlayback {
+            endless: self.endless,
+        }))
+    }
+}
+
+struct FakePlayback {
+    endless: bool,
+}
+
+impl Playback for FakePlayback {
+    fn push(&mut self, _: &[f32]) {}
+
+    fn finish(&mut self) {}
+
+    fn played(&self) -> bool {
+        !self.endless
+    }
+}

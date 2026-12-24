@@ -1,7 +1,7 @@
 # Development
 
 ## Set up
-Rust comes from [rustup](https://rustup.rs) (the version is in `rust-toolchain.toml`), everything else from the flake: `nix develop`, or [direnv](https://direnv.net) with the `.envrc`. Without Nix you need Godot 4.7.
+Rust comes from [rustup](https://rustup.rs) (the version is in `rust-toolchain.toml`), everything else from the flake: `nix develop`, or [direnv](https://direnv.net) with the `.envrc`. Without Nix you need Godot 4.7, `pkg-config`, `libclang` and the headers of ALSA. To speak, Riggy needs `tts-server` of [qwentts-nix](https://github.com/Santuzius/qwentts-nix) in `PATH` and its two model files in `~/.local/share/qwentts/models/`.
 
 ## Build and run
 ```bash
@@ -13,6 +13,9 @@ godot --path godot          # the view; it closes when no core runs
 An agent reaches a core built this way with `target/debug/riggy mcp` as its MCP server. `RIGGY_SOCKET` moves the socket, so a test core runs next to the real one.
 
 The Godot editor opens the folder `godot/`. It loads the extension from `target/debug`, so build first.
+
+## Try out sound
+Tests of the sound output never use the real loudspeakers. A private PipeWire with a `support.null-audio-sink` and a WirePlumber of its own (own `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`) takes the sound, and `pw-record` records it. Switch the hardware off in that WirePlumber (`hardware.audio`, `hardware.bluetooth`, `hardware.video-capture` and all `monitor.*` as `disabled` in the profile `main`): otherwise it takes over the real sound card, plays there and changes its volume. Check with `pw-dump` that the silent output is the only one before anything is played.
 
 ## Check
 `scripts/check.sh` runs the formatter, clippy, all tests and Godot without a window. Every commit has to pass it, and GitHub runs the same for every push. The tests include one for the [layers](architecture.md#layers).

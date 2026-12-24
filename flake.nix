@@ -15,7 +15,10 @@
         nativeBuildInputs = [
           pkgs.pkg-config
           pkgs.godot_4
+          # libclang for signalsmith-stretch, which is written in C++.
+          pkgs.rustPlatform.bindgenHook
         ];
+        buildInputs = [ pkgs.alsa-lib ];
       };
     };
 }
