@@ -1,0 +1,15 @@
+[package]
+name = "riggy-services"
+description = "What Riggy does, independent of files, sound, sockets and windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+riggy-domain.workspace = true

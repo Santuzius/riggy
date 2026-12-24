@@ -88,10 +88,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [x] Video memory with the speech server running (1.7 of 4 GB). Targets: room up to 1 GB, mascot up to 0.3 GB. Also try the mascot on the Intel GPU and the smaller voice model (Q4 instead of Q8), judged by ear. All targets met; Q8 stays the default, Q4 is the smaller choice.
 	5. [x] Tempo change inside Riggy (candidate `signalsmith-stretch`) instead of ffmpeg, judged by ear. Neither stood out; passages which the voice model rushes need less tempo (step 4.4).
 	6. [x] AppImage with Godot, the Rust extension and the speech server, on NixOS and in an Ubuntu container. Runs there and in Debian and Fedora.
-3. [ ] **Skeleton**
-	1. [ ] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
-	2. [ ] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
-	3. [ ] `.github/workflows/check.yml`: format, clippy without warnings, tests, layer test, headless Godot import.
+3. [x] **Skeleton**
+	1. [x] Cargo workspace with the six crates, Godot project in `godot/`, development shell in `flake.nix`.
+	2. [x] Smallest complete path: `speak` → `riggy` → `riggy.sock` → `riggy-view` changes the colour of a cube.
+	3. [x] `.github/workflows/check.yml`: format, clippy without warnings, tests, layer test, headless Godot import.
 4. [ ] **Core: agents, speech, settings, tray**
 	1. [ ] Agent sessions: a session starts with the first `speak` call of a `riggy-mcp` (some clients start the server twice), takes its name from the client and ends with the connection.
 	2. [ ] MCP tool `speak(text, language, state)`
