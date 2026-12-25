@@ -210,9 +210,9 @@ height = 44
 
 [[cameras]]
 name = "tall"
-at = [3.5, -9.2, 1.9]
-to = [3.4, 0, 1.9]
-height = 62
+at = [3.1, -9.2, 1.9]
+to = [3.1, 0, 1.9]
+height = 64
 
 [[spots]]
 name = "home"
@@ -221,11 +221,16 @@ to = [4, -9.4, 2]
 
 [[spots]]
 name = "home_tall"
-at = [5.5, -1.35, 1.35]
-to = [3.5, -9.2, 1.9]
+at = [5.1, -1.35, 1.1]
+to = [3.1, -9.2, 1.9]
 
 # To the left of the second monitor, for the Riggy of the second agent
 [[spots]]
 name = "second"
 at = [0, -1.35, 1.7]
 to = [4, -9.4, 2]
+
+[[spots]]
+name = "second_tall"
+at = [1.05, -1.35, 1.1]
+to = [3.1, -9.2, 1.9]

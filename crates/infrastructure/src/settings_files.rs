@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(store.settings(), Ok(Settings::default()));
         let mut settings = Settings::default();
         settings.speech.languages.push(Language::French);
-        settings.view.shown = View::RoomTall;
+        settings.view.shown = View::Window;
         store.keep(&settings).unwrap();
         assert_eq!(store.settings(), Ok(settings));
         std::fs::remove_dir_all(store.folder).unwrap();

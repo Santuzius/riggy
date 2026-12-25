@@ -36,7 +36,7 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `[view.look]` holds its colours and strengths.
 
 ## In the room
-The room is an ordinary window in 16:9 or 9:16. After resizing it snaps back to its format; the core keeps both heights in `settings.toml` under `[view.room]` (`wide_height`, `tall_height`).
+The room is an ordinary window of any size and shape, also maximised or tiled. The core keeps its last size in `settings.toml` under `[view.room]` (`width`, `height`, `maximised`).
 
 | Action | Effect |
 |---|---|
