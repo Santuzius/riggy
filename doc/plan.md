@@ -139,9 +139,11 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] No blinking. The eyelids show emotions.
 	- [x] The wings follow movements, not the voice.
 	- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
+	- [x] When the view is switched off, Riggy flies out through the closest side of the desktop, and when it is switched on it flies back to its place and angle.
 - [x] Hologram
 	- [x] The small holograms stay at their projectors.
 	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
+	- [x] The ray fits the picture: light spreads from the projector to every line, and a brighter ray follows the pen.
 - [x] Commands
 	- [x] `riggy say` behaves like the speech of an agent.
 	- [x] `riggy show idle|working|question|plan|done` and `riggy show speaking TEXT` for trying out the states.
