@@ -1,13 +1,16 @@
-//! The pictures of the tray icon, drawn at the start from `assets/icons/`: a ring, thick while a view is open, around a dot while speech is on.
+//! The pictures of the tray icon, drawn from `assets/icons/`: a ring, thick and in the colour of Riggy's hologram while speech is on, around a dot, filled while a view is open.
 //!
-//! The SVGs carry KDE's `current-color-scheme` classes. Pixmaps instead of theme icon names keep the orange dot, which KDE would otherwise recolour; so each state is drawn twice, with a dark and a light text colour, and [`Icons::pick`] hands out the one that contrasts with the panel.
+//! The SVGs carry KDE's `current-color-scheme` classes. Pixmaps instead of theme icon names keep the colour of the ring, which KDE would otherwise recolour; so each state is drawn twice, with a dark and a light text colour, and [`Icons::pick`] hands out the one that contrasts with the panel.
 
 use ksni::Icon;
 use resvg::{tiny_skia, usvg};
+use riggy_domain::look::Rgb;
 
 const SIZES: [u32; 6] = [16, 22, 24, 32, 48, 64];
 /// The text colour in the SVGs, used on light panels.
 const DARK_TEXT: &str = "#232629";
+/// The colour of the ring in the SVGs, that of Riggy's hologram by default.
+const RING: &str = "#f67400";
 /// Breeze Dark's text colour, used on dark panels.
 const LIGHT_TEXT: &str = "#fcfcfc";
 
@@ -50,16 +53,18 @@ impl TrayState {
 
 /// Every state in both colour variants, each at every size in [`SIZES`].
 pub struct Icons {
+    pub ring: Rgb,
     /// Per state as in [`TrayState::ALL`]: (for light panels, for dark panels).
     variants: Vec<(TrayState, Vec<Icon>, Vec<Icon>)>,
 }
 
 impl Icons {
-    pub fn drawn() -> Self {
+    /// With the ring in this colour.
+    pub fn drawn(ring: Rgb) -> Self {
         let variants = TrayState::ALL
             .into_iter()
             .map(|state| {
-                let svg = state.svg();
+                let svg = &state.svg().replace(RING, &ring.to_string());
                 (
                     state,
                     rasterise(&with_plain_colours(svg)),
@@ -67,7 +72,7 @@ impl Icons {
                 )
             })
             .collect();
-        Self { variants }
+        Self { ring, variants }
     }
 
     /// The icon of `state` that contrasts with a dark or light panel.
@@ -156,11 +161,13 @@ fn argb(rgba: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use riggy_domain::look::Look;
+
     use super::*;
 
     #[test]
     fn every_state_has_visible_pixels_at_every_size_in_both_variants() {
-        let icons = Icons::drawn();
+        let icons = Icons::drawn(Look::default().holo_color);
         for state in TrayState::ALL {
             for set in [icons.pick(state, false), icons.pick(state, true)] {
                 assert_eq!(set.len(), SIZES.len());
@@ -183,7 +190,7 @@ mod tests {
 
     #[test]
     fn the_dark_panel_variant_is_light() {
-        let icons = Icons::drawn();
+        let icons = Icons::drawn(Look::default().holo_color);
         let state = TrayState {
             speech: false,
             view: false,
@@ -201,6 +208,22 @@ mod tests {
         };
         assert!(brightest(icons.pick(state, true)) > 200);
         assert!(brightest(icons.pick(state, false)) < 60);
+    }
+
+    #[test]
+    fn the_ring_has_the_colour_of_the_hologram() {
+        assert!(RING.eq_ignore_ascii_case(&Look::default().holo_color.to_string()));
+        let state = TrayState {
+            speech: true,
+            view: false,
+        };
+        // The middle of the left side of the ring.
+        let [_, colour @ ..] = {
+            let icon = &Icons::drawn(Rgb(0x3080C0)).pick(state, true)[5];
+            let pixel = (icon.width * icon.height / 2 + icon.width * 3 / 20) as usize;
+            icon.data.as_chunks::<4>().0[pixel]
+        };
+        assert_eq!(colour, [0x30, 0x80, 0xC0]);
     }
 
     #[test]
