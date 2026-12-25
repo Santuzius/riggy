@@ -10,7 +10,7 @@ instance uniform float turning = 0.0;
 uniform float brightness = 1.2;
 uniform float whiteness = 0.35;
 uniform float cover = 2.0;
-// How far the light reaches beyond a stroke; `drone.rs` knows the same number.
+// How far the light reaches beyond a stroke; `projection.rs` knows the same number.
 const float GLOW = 0.09;
 
 void fragment() {

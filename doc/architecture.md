@@ -38,18 +38,30 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 - Services know ports, never adapters, so their tests run with fakes.
 - Godot nodes hold no rules. They show what the core reports and send requests.
 
-The view's parts:
+A folder holds what belongs together; its `mod.rs` says what that is. The parts of the view:
 
 | Part | Does |
 |---|---|
-| `stage.rs` | root of the scene: listens to the core and passes its events on |
-| `avatar.rs` | `AvatarRig`: mood, gaze, voice and colours of any avatar |
-| `drone.rs`, `motion.rs` | Riggy behind `AvatarRig`; movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
-| `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
-| `mascot.rs`, `placement.rs` | the mascot's window and where it stands |
-| `room.rs`, `ride.rs` | the window with the room, and how its camera rides to a monitor |
-| `monitors.rs` | glass, pictures and light of the monitors |
 | `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, free areas of the screens, screen lock |
+| `stage.rs` | root of the scene: listens to the core and passes its events on |
+| `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself |
+| `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `projection.rs` makes their meshes and light |
+| `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
+| `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
+| `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors |
+| `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
+
+And those of the adapters:
+
+| Part | Does |
+|---|---|
+| `core_socket.rs` | the connection to the core |
+| `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
+| `files/` | folders, settings and word list, the pack with the room |
+| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card |
+| `sound/` | loudspeakers, tempo, loudness |
+| `speech_server/` | `watch.rs` runs the server, `client.rs` asks it |
+| `window_manager/` | the mascot's window on X11 or Xwayland: start without focus, hints, screens |
 
 ## Gaps left open on purpose
 
@@ -72,8 +84,8 @@ Each gap is a trait or a manifest without unused code behind it:
 | A new setting | type and default in `domain` (the file follows by itself), control in the settings scene; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
-| How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks, its wings, the light of its voice (`view/src/drone.rs`) |
-| Another hologram | a function in `view/src/pictures.rs` that returns glowing strokes; when it is shown is decided in `hologram.rs` |
+| How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks, its wings, the light of its voice (`view/src/avatar/drone.rs`) |
+| Another hologram | a file in `view/src/hologram/pictures/` with a function that returns glowing strokes; when it is shown is decided in `hologram/mod.rs` |
 
 ## Findings
 
@@ -83,12 +95,12 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the power-saving chip by default, on which the core starts it with `VK_DRIVER_FILES`: the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
 - **Nothing is cut off:** the window is square, and the camera stands as far away as a sphere around the whole space Riggy moves in needs. The size of the window only changes the scale. In 20,000 random poses Riggy filled at most 92 % of the way to the edge.
 - **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.
-- **No flicker while moving:** Godot renews its swapchain whenever it hears of a new place or size of its window, and meanwhile the window is empty for up to 100 ms. Only a new size needs that, so the X server tells Godot about its window only while a new size is on its way (`view/src/moves.rs`, with `XSelectInput` on Godot's own connection). Before, Riggy was missing in 22 of 540 pictures taken while it was dragged over short ways, now in none. The X server also empties a window that gets a new size; with the attribute `bit_gravity` set to the centre it keeps the old picture until the new one is there.
-- **Hovering and flying:** the view tells the avatar how it crosses the screen (`Travel` in `view/src/avatar.rs`). Hovering, it keeps looking at the user and moves sideways: while the mouse drags it. Flying, it first turns to where it goes and then moves forward: when it comes or leaves. Arriving, it turns to the user while it brakes.
+- **No flicker while moving:** Godot renews its swapchain whenever it hears of a new place or size of its window, and meanwhile the window is empty for up to 100 ms. Only a new size needs that, so the X server tells Godot about its window only while a new size is on its way (`view/src/mascot/moves.rs`, with `XSelectInput` on Godot's own connection). Before, Riggy was missing in 22 of 540 pictures taken while it was dragged over short ways, now in none. The X server also empties a window that gets a new size; with the attribute `bit_gravity` set to the centre it keeps the old picture until the new one is there.
+- **Hovering and flying:** the view tells the avatar how it crosses the screen (`Travel` in `view/src/avatar/mod.rs`). Hovering, it keeps looking at the user and moves sideways: while the mouse drags it. Flying, it first turns to where it goes and then moves forward: when it comes or leaves. Arriving, it turns to the user while it brakes.
 - **Coming and going:** when the view is switched off, Riggy flies out through the closest side of the desktop, left or right, and the view then quits by itself; the core ends it only after ten seconds. Shown again before that, Riggy turns back. When the view starts, Riggy flies in from that side to its place. A few empty pixels of the window always stay on the screen, since desktops hardly draw windows that are outside.
-- **Main hologram:** the ring, the ring that turns while something loads, and every picture consist of the same strokes. For each of them the view also makes the light that projects it (`view/src/projection.rs`), a triangle from the projector to every stroke. It fades out close to the projector, so the picture and the lenses behind it stay clear. The export script leaves out the ring, the haze and the beam of the model.
+- **Main hologram:** the ring, the ring that turns while something loads, and every picture consist of the same strokes. For each of them the view also makes the light that projects it (`view/src/hologram/projection.rs`), a triangle from the projector to every stroke. It fades out close to the projector, so the picture and the lenses behind it stay clear. The export script leaves out the ring, the haze and the beam of the model.
 - **Mouse:** while Riggy is dragged or turned, the view asks the X server for the place of the mouse and its buttons in every picture. The distances in Godot's mouse events depend on the window under the mouse and on where Godot saw it last, and the window manager can swallow the release of a button.
-- **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.
+- **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/mascot/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.
 - **Hints:** `_NET_WM_STATE` messages for above, skip taskbar, skip pager and `_KDE_NET_WM_STATE_SKIP_SWITCHER` work once the window has appeared. Active full-screen windows stay above Riggy.
 - **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Other window managers get the standard hint.
 - **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside. The place is kept per screen as the distance from the bottom right corner of its free area, so Riggy follows a panel that appears or goes. Plasma tells this area per screen (`availableScreenRect` of its `StrutManager`); `_NET_WORKAREA` covers all screens at once and is used elsewhere.

@@ -1,73 +1,49 @@
 //! The window of the mascot: its place, its size and what the mouse does to it.
 
+mod flight;
+mod moves;
+mod outline;
+mod passage;
+mod placement;
+mod windows;
+mod zoom;
+
 use std::time::{Duration, Instant};
 
-use godot::classes::display_server::HandleType;
-use godot::classes::window::Flags;
 use godot::classes::{
-    BitMap, Camera3D, DisplayServer, Engine, INode, InputEvent, InputEventMouseButton, Node3D,
-    RenderingServer, Window,
+    Camera3D, DisplayServer, INode, InputEvent, InputEventMouseButton, Node3D, RenderingServer,
+    Window,
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::Request;
-use riggy_domain::ports::WindowManager;
-use riggy_domain::screens::{Area, Surroundings};
+use riggy_domain::screens::Surroundings;
 use riggy_domain::settings::{MascotSettings, View, ViewSettings};
 
+use self::flight::Flight;
+use self::outline::Outline;
+use self::passage::{Entrance, Exit};
+use self::windows::{Sight, Windows};
+use self::zoom::Step;
 use crate::avatar::Travel;
-use crate::flight::Flight;
-use crate::habitat::Habitat;
+use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
-use crate::moves::Moves;
-use crate::zoom::{Step, Zoom};
-use crate::{placement, start};
 
-/// Pictures per second while the user handles Riggy, while something happens, while Riggy only floats, and how often the program looks around while the screen is locked and nothing is drawn.
+/// Pictures per second while the user handles Riggy, while something happens and while Riggy only floats.
 const HANDLED_RATE: i32 = 60;
 const LIVELY_RATE: i32 = 30;
 const CALM_RATE: i32 = 20;
-const LOCKED_RATE: i32 = 2;
 
 /// How fast Riggy grows and shrinks to a new size.
 const ZOOM_RATE: f32 = 12.0;
 /// How far Riggy flies in one `flight_time` when it comes or leaves, in its own sizes.
 const FLYING: f32 = 4.0;
-/// For how many pictures Riggy waits outside for a window that does not go where it should.
-const PATIENCE: u8 = 120;
 
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
 
 /// How long the wheel has to rest until the window gets the new size.
 const WHEEL_RESTS: Duration = Duration::from_millis(250);
-
-/// The side of the large window while it is not needed. It lies in the middle of Riggy.
-const PARKED: i32 = 8;
-
-/// How often the outline that takes clicks is adapted to Riggy's movements.
-const OUTLINE_INTERVAL: Duration = Duration::from_millis(500);
-/// The outline is calculated from a picture this many times smaller, and is this many of its pixels wider.
-const OUTLINE_SCALE: i32 = 4;
-const OUTLINE_MARGIN: i32 = 3;
-
-/// Riggy waits outside of the desktop until its window is there and it looks to where it will fly.
-#[derive(Clone, Copy)]
-struct Entrance {
-    outside: (i32, i32),
-    to_the_right: bool,
-    /// For how many pictures it has waited.
-    pictures: u8,
-}
-
-/// How Riggy leaves the desktop.
-#[derive(Clone, Copy)]
-enum Exit {
-    /// Nothing is seen of it, or there is no way out.
-    AtOnce,
-    /// To the side, until its middle is there.
-    Through { x: f32, to_the_right: bool },
-}
 
 #[derive(GodotClass)]
 #[class(base = Node, init)]
@@ -91,28 +67,18 @@ pub struct MascotWindow {
     #[export]
     #[init(val = 1.25)]
     reach: f32,
-    /// The opening angle of the camera in the scene.
-    opening: f32,
-    /// The window's X11 number.
-    number: Option<u32>,
-    manager: Option<Box<dyn WindowManager>>,
-    moves: Option<Moves>,
+    #[init(val = OnReady::manual())]
+    windows: OnReady<Windows>,
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
     click_through: bool,
-    lively: bool,
     /// Where the mouse was when it turned Riggy last. None while the user does not turn it.
     turning: Option<Vector2>,
     /// The user has changed something, the last time then.
     changed: Option<Instant>,
     /// The size Riggy has now, on its way to the one in the settings.
     size: f32,
-    zoom: Zoom,
-    /// The size a window has got last.
-    window_size: i32,
-    /// The middle of the window before its size began to change.
-    anchor: (i32, i32),
     /// Riggy follows the mouse or is still on its way.
     flight: Option<Flight>,
     /// The user has begun the flight, so Riggy stays where it leads.
@@ -124,33 +90,28 @@ pub struct MascotWindow {
     farewell: Option<MascotSettings>,
     /// The user has taken hold of Riggy while its size was still changing.
     hurries: bool,
-    outlined: Option<Instant>,
-    /// Riggy's outline around the middle of the window, for the size 1.
-    outline: Vec<Vector2>,
+    outline: Outline,
 }
 
 #[godot_api]
 impl INode for MascotWindow {
     fn ready(&mut self) {
-        let window = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
-        let manager = start::window_manager();
-        // Without a display server there is no window.
-        self.number = u32::try_from(window).ok().filter(|&number| number > 0);
-        if let Some(window) = self.number {
-            manager.keep_as_mascot(window);
-            self.moves = Moves::of(window);
-        }
-        self.manager = Some(manager);
+        let usual = Sight {
+            window: self
+                .base()
+                .get_window()
+                .expect("a node in the tree has a window"),
+            camera: self.camera.clone(),
+        };
+        let large = Sight {
+            window: self.large_window.clone(),
+            camera: self.large_camera.clone(),
+        };
+        self.windows
+            .init(Windows::new(usual, large, self.middle, self.reach));
         let input = self.to_gd().callable("handle");
         self.large_window.connect("window_input", &input);
         self.figure.set_visible(false);
-        self.opening = self.camera.get_fov();
-        let distance = placement::camera_distance(self.reach, self.opening);
-        let backwards = self.camera.get_basis().col_c();
-        let position = self.middle + backwards * distance;
-        self.camera.set_position(position);
-        let view = self.camera.get_transform();
-        self.large_camera.set_transform(view);
         self.set_lively(false);
     }
 
@@ -160,18 +121,18 @@ impl INode for MascotWindow {
         self.turn();
         self.enter();
         self.fly(delta as f32);
-        self.keep_moves_quiet();
+        if self.figure.is_visible() {
+            self.windows.keep_moves_quiet();
+        }
         // Before the core has told the settings there is no picture, and while the screen is locked no new one.
         if self.settings.is_some()
             && !self.surroundings.locked
             && !self.click_through
-            && self.zoom.rests()
+            && self.windows.rest()
             && self.flight.is_none()
-            && self
-                .outlined
-                .is_none_or(|time| time.elapsed() > OUTLINE_INTERVAL)
+            && self.outline.is_due()
         {
-            self.outline();
+            self.adapt_outline();
         }
     }
 
@@ -191,14 +152,11 @@ impl Habitat for MascotWindow {
         let (mascot, click_through) = (&settings.mascot, settings.click_through);
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
-            self.outlined = None;
+            self.outline.forget();
             if let Some(flight) = &mut self.flight {
                 flight.release();
             }
-            let mut window = self.window();
-            window.set_mouse_passthrough_polygon(&PackedVector2Array::new());
-            window.set_flag(Flags::MOUSE_PASSTHROUGH, click_through);
-            self.offer_large_window(!click_through);
+            self.windows.let_clicks_through(click_through);
         }
         if self.exit.take().is_some() {
             self.fly_home();
@@ -227,44 +185,31 @@ impl Habitat for MascotWindow {
         }
         let size = self.settings.as_ref().map_or(0, |kept| kept.size as i32);
         let from = self.middle();
-        let outside = placement::outside(whole(from), size, screens);
-        let outside = outside.filter(|_| self.figure.is_visible() && self.number.is_some());
+        let exit = if self.figure.is_visible() && self.windows.exist() {
+            Exit::from(whole(from), size, screens)
+        } else {
+            Exit::AtOnce
+        };
         self.entrance = None;
         self.turning = None;
         self.by_hand = false;
-        self.hurries = !self.zoom.rests();
+        self.hurries = !self.windows.rest();
         // Until it has turned to the side, Riggy ends what it was doing.
         if let Some(flight) = &mut self.flight {
             flight.release();
         }
-        self.exit = Some(outside.map_or(Exit::AtOnce, |(x, _)| Exit::Through {
-            x: x as f32,
-            to_the_right: x as f32 > from.x,
-        }));
+        self.exit = Some(exit);
     }
 
-    /// Riggy has left the desktop.
     fn is_gone(&self) -> bool {
-        match self.exit {
-            None => false,
-            Some(Exit::AtOnce) => true,
-            Some(Exit::Through { x, to_the_right }) => {
-                let middle = self
-                    .flight
-                    .map_or_else(|| self.middle(), |flight| flight.middle());
-                if to_the_right {
-                    middle.x >= x
-                } else {
-                    middle.x <= x
-                }
-            }
-        }
+        let flight = || self.flight.map(|flight| flight.middle());
+        let middle = || flight().unwrap_or_else(|| self.middle());
+        self.exit.is_some_and(|exit| exit.is_passed(middle().x))
     }
 
     /// Whether something happens that needs smooth pictures.
     fn set_lively(&mut self, lively: bool) {
-        self.lively = lively;
-        let rate = if self.surroundings.locked {
+        draw_at(if self.surroundings.locked {
             LOCKED_RATE
         } else if self.is_handled() {
             HANDLED_RATE
@@ -272,11 +217,7 @@ impl Habitat for MascotWindow {
             LIVELY_RATE
         } else {
             CALM_RATE
-        };
-        let mut engine = Engine::singleton();
-        if engine.get_max_fps() != rate {
-            engine.set_max_fps(rate);
-        }
+        });
     }
 
     fn is_turned(&self) -> bool {
@@ -286,7 +227,7 @@ impl Habitat for MascotWindow {
     /// How Riggy crosses the screen: it hovers unless it comes or leaves.
     fn travel(&self) -> Travel {
         let speed = match &self.flight {
-            Some(flight) if self.zoom.rests() => {
+            Some(flight) if self.windows.rest() => {
                 flight.speed() * Vector2::new(1.0, -1.0) / self.size
             }
             _ => Vector2::ZERO,
@@ -314,7 +255,7 @@ impl Habitat for MascotWindow {
         let speed = FLYING * self.size / mascot.flight_time;
         let middle = self.middle();
         if let (Some(entrance), Some(home)) = (self.entrance, self.home())
-            && self.is_at(entrance)
+            && entrance.is_reached(self.middle_of_window())
         {
             self.entrance = None;
             self.by_hand = false;
@@ -346,17 +287,12 @@ impl MascotWindow {
 }
 
 impl MascotWindow {
-    fn window(&self) -> Gd<Window> {
-        let window = self.base().get_window();
-        window.expect("a node in the tree has a window")
-    }
-
     /// What the user has changed, once they are done with it.
     fn change(&mut self) -> Option<MascotSettings> {
         if self.farewell.is_some() {
             return self.farewell.take();
         }
-        if self.changed?.elapsed() < SETTLED || !self.zoom.rests() || self.flight.is_some() {
+        if self.changed?.elapsed() < SETTLED || !self.windows.rest() || self.flight.is_some() {
             return None;
         }
         self.changed = None;
@@ -385,40 +321,28 @@ impl MascotWindow {
         let Some(middle) = placement::middle(mascot, &self.surroundings.screens) else {
             return;
         };
-        self.place_window(size as i32, middle);
-        if !self.figure.is_visible() {
-            let outside = placement::outside(middle, size as i32, &self.surroundings.screens);
-            self.entrance = outside.map(|outside| Entrance {
-                outside,
-                to_the_right: outside.0 < middle.0,
-                pictures: 0,
-            });
+        let seen = self.figure.is_visible();
+        self.windows.place(size as i32, middle, seen);
+        self.outline.forget();
+        if !seen {
+            self.entrance = Entrance::to(middle, size as i32, &self.surroundings.screens);
         }
     }
 
     /// Keeps Riggy at the side of the desktop until it flies in.
     fn enter(&mut self) {
-        let Some(entrance) = self.entrance else {
+        let Some(mut entrance) = self.entrance.take() else {
             return;
         };
-        if self.moves.is_none() {
-            // Without an X server there are no places.
-            self.entrance = None;
+        if !self.windows.have_places() {
             self.figure.set_visible(true);
             return;
         }
-        if !self.is_at(entrance) {
-            self.put_window(entrance.outside);
+        if !entrance.is_reached(self.middle_of_window()) {
+            self.windows.shift(entrance.outside);
         }
-        self.entrance = Some(Entrance {
-            pictures: entrance.pictures.saturating_add(1),
-            ..entrance
-        });
-    }
-
-    /// Whether the window is where Riggy comes from, or will never be.
-    fn is_at(&self, entrance: Entrance) -> bool {
-        self.middle_of_window() == entrance.outside || entrance.pictures > PATIENCE
+        entrance.wait();
+        self.entrance = Some(entrance);
     }
 
     /// The place the settings name.
@@ -436,141 +360,46 @@ impl MascotWindow {
         }
     }
 
-    fn place_window(&mut self, size: i32, middle: (i32, i32)) {
-        let area = Area::around(middle, size);
-        self.window_size = size;
-        if let Some(moves) = &mut self.moves {
-            moves.tell(true);
-        }
-        self.outlined = None;
-        if let (true, Some(number), Some(manager)) =
-            (self.figure.is_visible(), self.number, &self.manager)
-        {
-            manager.place(number, area);
-        } else {
-            // The window manager may not know the new window yet, and nothing is seen that could jump.
-            let mut window = self.window();
-            window.set_size(Vector2i::new(size, size));
-            window.set_position(Vector2i::new(area.x, area.y));
-        }
-    }
-
-    /// Lets Godot hear about its window only until it has got its size.
-    fn keep_moves_quiet(&mut self) {
-        let sized = self.zoom.rests()
-            && self.figure.is_visible()
-            && self.window().get_size().x == self.window_size;
-        if let (true, Some(moves)) = (sized, &mut self.moves) {
-            moves.tell(false);
-        }
-    }
-
-    fn place_large_window(&mut self, size: i32) {
-        let area = Area::around(self.anchor, size);
-        let window = &mut self.large_window;
-        window.set_size(Vector2i::new(size, size));
-        window.set_position(Vector2i::new(area.x, area.y));
-    }
-
     fn middle_of_window(&self) -> (i32, i32) {
         // The window lags behind a flight.
-        if let Some(flight) = &self.flight {
-            return whole(flight.middle());
-        }
-        let window = self.window();
-        let half = window.get_size() / 2;
-        let corner = self.moves.as_ref().map(Moves::corner);
-        let (x, y) = corner.unwrap_or_else(|| {
-            let corner = window.get_position();
-            (corner.x, corner.y)
-        });
-        (x + half.x, y + half.y)
-    }
-
-    /// Opens the large window, still without anything to see, or closes it. Only a mascot that takes clicks can be resized with the mouse.
-    fn offer_large_window(&mut self, open: bool) {
-        self.zoom = Zoom::default();
-        self.show_figure();
-        if self.number.is_some() {
-            self.large_window.set_visible(open);
-        }
-    }
-
-    /// Lets Riggy appear in those windows that show it now.
-    fn show_figure(&mut self) {
-        const EVERYTHING: u32 = 0xF_FFFF;
-        let layers = |shown: bool| if shown { EVERYTHING } else { 0 };
-        let (usual, large) = (self.zoom.usual_shows(), self.zoom.large_shows());
-        self.camera.set_cull_mask(layers(usual));
-        self.large_camera.set_cull_mask(layers(large));
+        let flight = self.flight.map(|flight| whole(flight.middle()));
+        flight.unwrap_or_else(|| self.windows.middle())
     }
 
     /// Lets Riggy grow or shrink to the size the user wants, and gives the windows what they need for it.
     fn change_size(&mut self, delta: f32) {
-        if self.settings.is_none() {
+        let Some(mascot) = &self.settings else {
             return;
-        }
-        if !self.zoom.rests() {
-            let goal = self.settings.as_ref().map_or(0.0, |kept| kept.size as f32);
-            if self.zoom.is_free() {
-                self.size = eased(self.size, goal, ZOOM_RATE, delta);
+        };
+        let goal = mascot.size as f32;
+        if !self.windows.rest() {
+            if self.windows.are_free() {
+                // The hand is quicker than the animation.
+                self.size = if self.hurries {
+                    goal
+                } else {
+                    eased(self.size, goal, ZOOM_RATE, delta)
+                };
             }
             let rests = self.changed.is_none_or(|time| time.elapsed() > WHEEL_RESTS);
-            // The hand is quicker than the animation.
-            if self.hurries && self.zoom.is_free() {
-                self.size = goal;
-            }
-            let rests = rests || self.hurries;
-            let settled = rests && (self.size - goal).abs() < 0.5;
+            let settled = (rests || self.hurries) && (self.size - goal).abs() < 0.5;
             if settled {
                 self.size = goal;
             }
-            let changing = if self.zoom.waits_for_large() {
-                self.large_window.get_size()
-            } else {
-                self.window().get_size()
-            };
-            let sized = changing.x == self.window_size;
-            let before = self.zoom;
-            let step = self.zoom.next(sized, settled);
-            if before != self.zoom {
-                self.show_figure();
-            }
-            match step {
-                Some(Step::PlaceUsual) => self.place_window(goal as i32, self.anchor),
-                Some(Step::ParkLarge) => {
-                    self.place_large_window(PARKED);
-                    self.hurries = false;
-                }
+            let seen = self.figure.is_visible();
+            match self.windows.go_on_resizing(settled, goal as i32, seen) {
+                Some(Step::PlaceUsual) => self.outline.forget(),
+                Some(Step::ParkLarge) => self.hurries = false,
                 Some(Step::PlaceLarge) | None => {}
             }
         }
-        self.fit_cameras();
-    }
-
-    /// Shows Riggy in its size, whatever size the windows have at this moment.
-    fn fit_cameras(&mut self) {
-        let (opening, size) = (self.opening, self.size);
-        let usual = (self.window(), &mut self.camera);
-        let mut changed = false;
-        for (window, camera) in [usual, (self.large_window.clone(), &mut self.large_camera)] {
-            let opening = placement::widened(opening, window.get_size().x as f32, size);
-            // The large window is tiny while it rests; then nobody sees it.
-            if opening > 1.0 && (opening - camera.get_fov()).abs() > 1e-3 {
-                camera.set_fov(opening);
-                changed = true;
-            }
-        }
-        if changed {
+        if self.windows.fit_cameras(self.size) {
             self.take_clicks();
         }
     }
 
     fn watch_surroundings(&mut self) {
-        let Some(manager) = &self.manager else {
-            return;
-        };
-        let surroundings = manager.surroundings();
+        let surroundings = self.windows.surroundings();
         if surroundings == self.surroundings {
             return;
         }
@@ -591,17 +420,10 @@ impl MascotWindow {
             return;
         }
         let pressed = event.is_pressed();
-        // Both windows have Riggy in their middle. Where the mouse is now does not help: it may have gone on since.
-        let window = if event.get_window_id() == i64::from(self.large_window.get_window_id()) {
-            self.large_window.clone()
-        } else {
-            self.window()
-        };
-        let size = window.get_size();
-        let point = event.get_position() - Vector2::new(size.x as f32, size.y as f32) / 2.0;
+        let point = self.windows.point_from_middle(event);
         match event.get_button_index() {
             MouseButton::LEFT if pressed => {
-                self.hurries = !self.zoom.rests();
+                self.hurries = !self.windows.rest();
                 self.hold(point);
             }
             MouseButton::RIGHT if pressed => self.turning = Some(self.middle() + point),
@@ -621,10 +443,10 @@ impl MascotWindow {
 
     /// The middle of Riggy on the screens.
     fn middle(&self) -> Vector2 {
-        let (x, y) = if self.zoom.rests() {
+        let (x, y) = if self.windows.rest() {
             self.middle_of_window()
         } else {
-            self.anchor
+            self.windows.anchor()
         };
         Vector2::new(x as f32, y as f32)
     }
@@ -632,7 +454,7 @@ impl MascotWindow {
     /// Lets the window fly after the mouse. While the size changes, Riggy waits where it is.
     fn fly(&mut self, delta: f32) {
         let (Some(flight), Some(mascot), true) =
-            (&mut self.flight, &self.settings, self.zoom.rests())
+            (&mut self.flight, &self.settings, self.windows.rest())
         else {
             return;
         };
@@ -642,20 +464,13 @@ impl MascotWindow {
         let middle = whole(flight.middle());
         if flight.has_arrived() {
             self.flight = None;
-            self.outlined = None;
+            self.outline.forget();
         }
         if middle != before {
             if self.by_hand {
                 self.changed = Some(Instant::now());
             }
-            self.put_window(middle);
-        }
-    }
-
-    /// Moves the window without a change of its size.
-    fn put_window(&self, middle: (i32, i32)) {
-        if let (Some(number), Some(manager)) = (self.number, &self.manager) {
-            manager.place(number, Area::around(middle, self.window_size));
+            self.windows.shift(middle);
         }
     }
 
@@ -680,7 +495,7 @@ impl MascotWindow {
 
     /// Changes the size around the middle of the window.
     fn resize(&mut self, notches: f32) {
-        if !self.large_window.is_visible() {
+        if !self.windows.can_resize() {
             return;
         }
         let largest = DisplayServer::singleton().screen_get_size();
@@ -690,55 +505,24 @@ impl MascotWindow {
         };
         mascot.size = placement::resized(mascot.size, notches, largest.unsigned_abs());
         self.changed = Some(Instant::now());
-        if self.zoom.rests() {
-            self.anchor = self.middle_of_window();
-        }
-        if self.zoom.begin() == Some(Step::PlaceLarge) {
-            self.window_size = largest;
-            self.place_large_window(largest);
-        }
-        self.show_figure();
+        let middle = self.middle_of_window();
+        self.windows.begin_resizing(middle, largest);
     }
 
     /// Lets only Riggy itself take clicks, not the empty parts of the window.
-    fn outline(&mut self) {
+    fn adapt_outline(&mut self) {
         let picture = self.base().get_viewport().and_then(|v| v.get_texture());
-        let Some(mut picture) = picture.and_then(|texture| texture.get_image()) else {
-            return;
-        };
-        self.outlined = Some(Instant::now());
-        let size = picture.get_size() / OUTLINE_SCALE;
-        if size.x < 1 || size.y < 1 {
-            return;
-        }
-        picture.resize(size.x, size.y);
-        let mut covered = BitMap::new_gd();
-        covered.create_from_image_alpha(&picture);
-        let whole = Rect2i::new(Vector2i::ZERO, size);
-        covered.grow_mask(OUTLINE_MARGIN, whole);
-        let shapes = covered.opaque_to_polygons(whole);
-        if let Some(outline) = shapes.iter_shared().max_by_key(PackedVector2Array::len) {
-            let middle = Vector2::new(size.x as f32, size.y as f32) / 2.0;
-            let scale = OUTLINE_SCALE as f32 / self.size;
-            let points = outline.as_slice().iter();
-            self.outline = points.map(|&point| (point - middle) * scale).collect();
+        if let Some(picture) = picture.and_then(|texture| texture.get_image()) {
+            self.outline.take(picture, self.size);
             self.take_clicks();
         }
     }
 
     /// Lets the windows take clicks where the outline lies now.
     fn take_clicks(&mut self) {
-        if self.click_through || self.outline.is_empty() {
-            return;
-        }
-        for mut window in [self.window(), self.large_window.clone()] {
-            if !window.is_visible() {
-                continue;
-            }
-            let size = window.get_size();
-            let middle = Vector2::new(size.x as f32, size.y as f32) / 2.0;
-            let points = self.outline.iter().map(|&point| middle + point * self.size);
-            window.set_mouse_passthrough_polygon(&points.collect());
+        let outline = self.outline.points();
+        if !self.click_through && !outline.is_empty() {
+            self.windows.take_clicks(outline, self.size);
         }
     }
 }

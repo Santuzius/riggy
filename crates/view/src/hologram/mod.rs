@@ -1,9 +1,12 @@
 //! What Riggy's hologram shows and when: the ring, the turning ring while something loads, or a picture.
 
+pub mod pictures;
+pub mod projection;
+
 use fastrand::Rng;
 use riggy_domain::agent::AgentState;
 
-use crate::pictures::{self, Picture, Work};
+use self::pictures::{Picture, Work, signs};
 
 /// How long it takes to draw the ring, in seconds.
 const RING_DRAWN: f32 = 0.5;
@@ -40,7 +43,7 @@ impl Hologram {
             state: None,
             speaking: false,
             shown: Shown::Ring,
-            fresh: Some(pictures::ring()),
+            fresh: Some(signs::ring()),
             work: Work::Chart,
             left: f32::INFINITY,
             age: 0.0,
@@ -57,7 +60,7 @@ impl Hologram {
         if speaking || state.is_none() {
             // A ring that is already there only stops to turn.
             if self.shown == Shown::Picture {
-                self.fresh = Some(pictures::ring());
+                self.fresh = Some(signs::ring());
                 (self.age, self.drawing) = (0.0, RING_DRAWN);
             }
             self.shown = Shown::Ring;
@@ -94,7 +97,7 @@ impl Hologram {
     fn load(&mut self) {
         if self.shown == Shown::Picture {
             // There is no time to draw it.
-            self.fresh = Some(pictures::ring());
+            self.fresh = Some(signs::ring());
             self.age = self.drawing;
         }
         self.shown = Shown::Loading;
@@ -119,9 +122,9 @@ impl Hologram {
                 let part = if self.work == Work::Code { 0.8 } else { 0.35 };
                 (self.work.picture(rng), part * self.left)
             }
-            AgentState::Question => (pictures::question(), 0.6),
-            AgentState::Plan => (pictures::plan(rng), 1.6),
-            AgentState::Done => (pictures::tick(), 0.4),
+            AgentState::Question => (signs::question(), 0.6),
+            AgentState::Plan => (signs::plan(rng), 1.6),
+            AgentState::Done => (signs::tick(), 0.4),
         };
         self.drawing = drawing;
         Some(picture)
@@ -156,7 +159,7 @@ mod tests {
     #[test]
     fn a_sign_stays_until_riggy_speaks_and_comes_back_afterwards() {
         let mut hologram = Hologram::new(Rng::with_seed(3));
-        let ring = pictures::ring().len();
+        let ring = signs::ring().len();
         let mut minute = |state, speaking| {
             hologram.show(state, speaking);
             let new = |_: &i32| hologram.after(FRAME).is_some_and(|new| new.len() != ring);

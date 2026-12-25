@@ -1,4 +1,4 @@
-//! The monitors of a room. One of them is for the settings and always on. Of the others, one for which nobody has anything is switched off. The others keep their picture until the core gives them another one, so a picture is drawn only once.
+//! One monitor: its glass, its picture and its light.
 
 use std::f32::consts::PI;
 
@@ -6,14 +6,14 @@ use godot::classes::image::Interpolation;
 use godot::classes::light_3d::Param;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::{
-    IPanelContainer, ImageTexture, Label, MeshInstance3D, PanelContainer, QuadMesh, ShaderMaterial,
-    SpotLight3D, SubViewport,
+    Image, ImageTexture, MeshInstance3D, QuadMesh, ShaderMaterial, SpotLight3D, SubViewport,
 };
 use godot::prelude::*;
-use riggy_domain::agent::{AgentSession, AgentState};
+use riggy_domain::agent::AgentSession;
 use riggy_domain::monitors::Content;
 
-use crate::ride::Surface;
+use super::session::SessionPicture;
+use crate::room::surface::Surface;
 
 /// The pixels of a picture from top to bottom. Its scene is laid out for the same height.
 const LINES: f32 = 900.0;
@@ -38,24 +38,28 @@ const WAITING_GROUND: Color = Color::from_rgb(0.003, 0.02, 0.04);
 /// The average light of the gear wheel and its ground.
 const GEAR_LIGHT: Color = Color::from_rgb(0.02, 0.09, 0.12);
 
-pub struct Monitors {
-    screens: Vec<Screen>,
-    /// Drawn for every session, as large as its monitor.
-    session: Gd<PackedScene>,
-    /// The glass of a monitor with a picture, and of one that waits for an agent.
-    picture: Gd<ShaderMaterial>,
-    waiting: Gd<ShaderMaterial>,
-    /// The colour of Riggy's hologram.
-    glow: Color,
-}
-
+/// What a monitor can show.
 #[derive(Clone, PartialEq)]
-enum Shown {
+pub enum Shown {
+    /// Something of an agent.
     Agent(Content),
+    /// The gear wheel of the settings.
     Settings,
 }
 
-struct Screen {
+/// What the monitors of a room are drawn with.
+pub struct Style {
+    /// Drawn for every session, as large as its monitor.
+    pub session: Gd<PackedScene>,
+    /// The glass of a monitor with a picture, of one that waits for an agent, and of the one for the settings.
+    pub picture: Gd<ShaderMaterial>,
+    pub waiting: Gd<ShaderMaterial>,
+    pub gear: Gd<ShaderMaterial>,
+    /// The colour of Riggy's hologram.
+    pub glow: Color,
+}
+
+pub struct Screen {
     surface: Surface,
     mesh: Gd<MeshInstance3D>,
     glass: Gd<ShaderMaterial>,
@@ -70,99 +74,9 @@ struct Screen {
     power: f32,
 }
 
-impl Monitors {
-    /// The monitors below `parent`, in their order there. All of them are off.
-    pub fn below(
-        parent: &Gd<Node>,
-        session: Gd<PackedScene>,
-        picture: Gd<ShaderMaterial>,
-        waiting: Gd<ShaderMaterial>,
-    ) -> Self {
-        let meshes = parent.get_children();
-        let meshes = meshes.iter_shared();
-        let screens = meshes
-            .filter_map(|node| Screen::on(node.try_cast().ok()?, &picture))
-            .collect();
-        Self {
-            screens,
-            session,
-            picture,
-            waiting,
-            glow: Color::BLACK,
-        }
-    }
-
-    pub fn surfaces(&self) -> Vec<Surface> {
-        self.screens.iter().map(|screen| screen.surface).collect()
-    }
-
-    /// Adds the monitor for the settings, which shows a gear wheel from now on.
-    pub fn add_settings(&mut self, mesh: Gd<MeshInstance3D>, gear: &Gd<ShaderMaterial>) {
-        if let Some(mut screen) = Screen::on(mesh, gear) {
-            let mut glass = screen.glass.clone();
-            glass.set_shader_parameter("format", &screen.format().to_variant());
-            screen.shows = Some(Shown::Settings);
-            screen.cover(glass, GEAR_LIGHT);
-            self.screens.push(screen);
-        }
-    }
-
-    /// Whether this monitor has something to show.
-    pub fn is_on(&self, number: usize) -> bool {
-        let screen = self.screens.get(number);
-        screen.is_some_and(|screen| screen.shows.is_some())
-    }
-
-    /// Gives every monitor for agents its content and switches the others off. The pictures appear a moment later; `painter` holds them until then.
-    pub fn fill(&mut self, contents: &[Content], painter: &mut Gd<Node>) {
-        let contents = contents.iter().map(Some).chain(std::iter::repeat(None));
-        let screens = self.screens.iter_mut();
-        let screens = screens.filter(|screen| screen.shows != Some(Shown::Settings));
-        for (screen, content) in screens.zip(contents) {
-            let shows = content.cloned().map(Shown::Agent);
-            if screen.shows == shows {
-                continue;
-            }
-            screen.shows = shows;
-            if let Some((mut old, _)) = screen.drawn.take() {
-                old.queue_free();
-            }
-            match content {
-                // The last picture fades away.
-                None => {}
-                Some(Content::Waiting) => screen.wait(&self.waiting, self.glow),
-                Some(Content::Session(session)) => screen.draw(&self.session, session, painter),
-            }
-        }
-    }
-
-    /// Riggy's hologram has another colour now.
-    pub fn take_over(&mut self, glow: Color) {
-        self.glow = glow;
-        for screen in &mut self.screens {
-            if screen.shows == Some(Shown::Agent(Content::Waiting)) {
-                screen.wait_in(glow);
-            }
-        }
-    }
-
-    /// Puts pictures on the monitors as soon as they are drawn, and switches monitors on and off. Called once for every picture of the room, `delta` seconds after the last one.
-    pub fn go_on(&mut self, delta: f32) {
-        for screen in &mut self.screens {
-            screen.finish(&self.picture);
-            screen.switch(delta);
-        }
-    }
-
-    /// Whether a picture is on its way or a monitor comes on or goes off.
-    pub fn is_changing(&self) -> bool {
-        let changes = |screen: &Screen| screen.drawn.is_some() || screen.power != screen.goal();
-        self.screens.iter().any(changes)
-    }
-}
-
 impl Screen {
-    fn on(mut mesh: Gd<MeshInstance3D>, picture: &Gd<ShaderMaterial>) -> Option<Self> {
+    /// It is off until it has something to show. None if this is no monitor.
+    pub fn new(mut mesh: Gd<MeshInstance3D>, picture: &Gd<ShaderMaterial>) -> Option<Self> {
         let quad = mesh.get_mesh()?.try_cast::<QuadMesh>().ok()?;
         let size = quad.get_size();
         let glass = own(picture);
@@ -196,8 +110,63 @@ impl Screen {
         })
     }
 
+    pub fn surface(&self) -> Surface {
+        self.surface
+    }
+
+    /// Whether it has something to show.
+    pub fn is_on(&self) -> bool {
+        self.shows.is_some()
+    }
+
+    /// Shows this from now on, or goes off. A picture appears a moment later; `painter` holds it until then.
+    pub fn show(&mut self, shows: Option<Shown>, style: &Style, painter: &mut Gd<Node>) {
+        if self.shows == shows {
+            return;
+        }
+        if let Some((mut old, _)) = self.drawn.take() {
+            old.queue_free();
+        }
+        match &shows {
+            // The last picture fades away.
+            None => {}
+            Some(Shown::Agent(Content::Waiting)) => {
+                self.cover(self.fitted(&style.waiting), Color::BLACK);
+                self.wait_in(style.glow);
+            }
+            Some(Shown::Agent(Content::Session(session))) => self.draw(session, style, painter),
+            Some(Shown::Settings) => self.cover(self.fitted(&style.gear), GEAR_LIGHT),
+        }
+        self.shows = shows;
+    }
+
+    /// Riggy's hologram has another colour now.
+    pub fn take_over(&mut self, glow: Color) {
+        if self.shows == Some(Shown::Agent(Content::Waiting)) {
+            self.wait_in(glow);
+        }
+    }
+
+    /// Takes over a new picture once it is drawn, and comes on or goes off.
+    pub fn go_on(&mut self, style: &Style, delta: f32) {
+        self.finish(style);
+        self.switch(delta);
+    }
+
+    /// Whether a picture is on its way or it comes on or goes off.
+    pub fn is_changing(&self) -> bool {
+        self.drawn.is_some() || self.power != self.goal()
+    }
+
     fn format(&self) -> f32 {
         self.surface.size.x / self.surface.size.y
+    }
+
+    /// A glass whose picture is calculated for the format of this monitor.
+    fn fitted(&self, material: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
+        let mut glass = own(material);
+        glass.set_shader_parameter("format", &self.format().to_variant());
+        glass
     }
 
     fn cover(&mut self, mut glass: Gd<ShaderMaterial>, average: Color) {
@@ -208,25 +177,18 @@ impl Screen {
         self.shine();
     }
 
-    fn wait(&mut self, waiting: &Gd<ShaderMaterial>, glow: Color) {
-        let mut glass = own(waiting);
-        glass.set_shader_parameter("format", &self.format().to_variant());
-        self.cover(glass, Color::BLACK);
-        self.wait_in(glow);
-    }
-
     fn wait_in(&mut self, glow: Color) {
         self.glass.set_shader_parameter("light", &glow.to_variant());
         self.average = WAITING_GROUND + glow.srgb_to_linear() * RING_SHARE;
         self.shine();
     }
 
-    fn draw(&mut self, scene: &Gd<PackedScene>, session: &AgentSession, painter: &mut Gd<Node>) {
+    fn draw(&mut self, session: &AgentSession, style: &Style, painter: &mut Gd<Node>) {
         let mut canvas = SubViewport::new_alloc();
         canvas.set_size(Vector2i::new((LINES * self.format()) as i32, LINES as i32));
         canvas.set_disable_3d(true);
         canvas.set_update_mode(UpdateMode::ALWAYS);
-        let mut picture = scene.instantiate_as::<SessionPicture>();
+        let mut picture = style.session.instantiate_as::<SessionPicture>();
         picture.bind_mut().describe(session);
         canvas.add_child(&picture);
         painter.add_child(&canvas);
@@ -234,7 +196,7 @@ impl Screen {
     }
 
     /// Takes over the next picture once it is drawn.
-    fn finish(&mut self, glass: &Gd<ShaderMaterial>) {
+    fn finish(&mut self, style: &Style) {
         let Some((canvas, left)) = &mut self.drawn else {
             return;
         };
@@ -254,7 +216,7 @@ impl Screen {
         let Some(texture) = ImageTexture::create_from_image(&picture) else {
             return;
         };
-        let mut glass = own(glass);
+        let mut glass = own(&style.picture);
         glass.set_shader_parameter("picture", &texture.to_variant());
         self.cover(glass, average);
     }
@@ -301,56 +263,12 @@ fn own(material: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
 }
 
 /// The average light of a picture.
-fn average(picture: &Gd<godot::classes::Image>) -> Color {
-    let mut small = picture.duplicate_resource().cast::<godot::classes::Image>();
+fn average(picture: &Gd<Image>) -> Color {
+    let mut small = picture.duplicate_resource().cast::<Image>();
     small
         .resize_ex(8, 8)
         .interpolation(Interpolation::TRILINEAR)
         .done();
     let texels = (0..64).map(|number| small.get_pixel(number % 8, number / 8).srgb_to_linear());
     texels.fold(Color::BLACK, |sum, texel| sum + texel) * (1.0 / 64.0)
-}
-
-/// The picture for an agent's session. How it looks is in `rooms/session.tscn`.
-#[derive(GodotClass)]
-#[class(base = PanelContainer, init)]
-struct SessionPicture {
-    base: Base<PanelContainer>,
-    #[export]
-    name_label: OnEditor<Gd<Label>>,
-    #[export]
-    state_label: OnEditor<Gd<Label>>,
-    #[export]
-    text_label: OnEditor<Gd<Label>>,
-    /// What has the colour of the state.
-    #[export]
-    accents: Array<Gd<godot::classes::CanvasItem>>,
-    #[export]
-    working: Color,
-    #[export]
-    question: Color,
-    #[export]
-    plan: Color,
-    #[export]
-    done: Color,
-}
-
-#[godot_api]
-impl IPanelContainer for SessionPicture {}
-
-impl SessionPicture {
-    fn describe(&mut self, session: &AgentSession) {
-        let (state, colour) = match session.state {
-            AgentState::Working => ("Working", self.working),
-            AgentState::Question => ("Has a question", self.question),
-            AgentState::Plan => ("Plan ready", self.plan),
-            AgentState::Done => ("Done", self.done),
-        };
-        self.name_label.set_text(&session.name);
-        self.state_label.set_text(state);
-        self.text_label.set_text(&session.text);
-        for mut accent in self.accents.iter_shared() {
-            accent.set_self_modulate(colour);
-        }
-    }
 }

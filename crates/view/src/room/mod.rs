@@ -1,0 +1,469 @@
+//! The window that shows Riggy in a room: its size, and what the mouse does in it.
+
+mod camera;
+mod figure;
+mod monitors;
+mod ride;
+mod scene;
+mod surface;
+
+use std::time::{Duration, Instant};
+
+use godot::classes::display_server::CursorShape;
+use godot::classes::window::{Flags, Mode};
+use godot::classes::{
+    Camera3D, Decal, DisplayServer, INode, InputEvent, InputEventKey, InputEventMouseButton,
+    InputEventMouseMotion, Node3D, OmniLight3D, RenderingServer, ShaderMaterial, Window,
+};
+use godot::global::{Key, MouseButton};
+use godot::prelude::*;
+use riggy_domain::messages::Request;
+use riggy_domain::monitors::Content;
+use riggy_domain::ports::WindowManager;
+use riggy_domain::settings::{RoomSettings, View, ViewSettings};
+
+use self::camera::{Eye, Sight};
+use self::figure::Figure;
+use self::monitors::{Monitors, Style};
+use self::ride::Pose;
+use self::scene::Scene;
+use self::surface::Surface;
+use crate::avatar::{Glow, Travel};
+use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
+use crate::start;
+
+/// Pictures per second while the camera rides or the user looks around, while something happens and otherwise.
+const MOVING_RATE: i32 = 60;
+const LIVELY_RATE: i32 = 40;
+const CALM_RATE: i32 = 30;
+
+/// How long the user has to leave the size of the window alone until the core learns about it.
+const SETTLED: Duration = Duration::from_millis(600);
+/// How long after the last movement of the mouse the pictures stay smooth.
+const LOOKED_AROUND: Duration = Duration::from_millis(1500);
+
+/// How much of the way to the closest picture one notch of the wheel goes.
+const NOTCH: f32 = 0.2;
+/// How far Riggy reaches from its spot to all sides, with some air around it, in metres.
+const REACH: f32 = 0.75;
+/// The most agents that have places of their own in the room, and where the Riggies of the first ones float. The third one appears on its monitor.
+const PLACES: usize = 3;
+const FLOATING: [&str; 2] = ["home", "second"];
+
+#[derive(GodotClass)]
+#[class(base = Node, init)]
+pub struct RoomWindow {
+    base: Base<Node>,
+    #[export]
+    camera: OnEditor<Gd<Camera3D>>,
+    #[export]
+    figure: OnEditor<Gd<Node3D>>,
+    /// The light that Riggy's hologram casts on the room, as bright as it is in the scene for the usual hologram.
+    #[export]
+    hologram_light: OnEditor<Gd<OmniLight3D>>,
+    /// Falls straight down from Riggy.
+    #[export]
+    shadow: OnEditor<Gd<Decal>>,
+    /// What a monitor shows of an agent's session.
+    #[export]
+    session_picture: OnEditor<Gd<PackedScene>>,
+    /// The glass of a monitor with a picture, and of one that waits for an agent.
+    #[export]
+    picture: OnEditor<Gd<ShaderMaterial>>,
+    #[export]
+    waiting: OnEditor<Gd<ShaderMaterial>>,
+    /// The glass of the monitor for the settings.
+    #[export]
+    gear: OnEditor<Gd<ShaderMaterial>>,
+    #[init(val = OnReady::manual())]
+    eye: OnReady<Eye>,
+    #[init(val = OnReady::manual())]
+    riggy: OnReady<Figure>,
+    #[init(val = OnReady::manual())]
+    manager: OnReady<Box<dyn WindowManager>>,
+    /// None if the room cannot be opened.
+    scene: Option<Scene>,
+    monitors: Option<Monitors>,
+    /// None until the core has told them.
+    shown: Option<View>,
+    sizes: RoomSettings,
+    /// The size the window has, and since when the user has left it alone.
+    size: Vector2i,
+    resized: Option<Instant>,
+    /// How many agents have a place in the room.
+    agents: usize,
+    looked_around: Option<Instant>,
+    /// The user turns Riggy just now.
+    is_turned: bool,
+    locked: bool,
+    /// The user has closed the window, and the core knows it.
+    closing: bool,
+    told: bool,
+    gone: bool,
+}
+
+#[godot_api]
+impl INode for RoomWindow {
+    fn ready(&mut self) {
+        self.base().get_tree().set_auto_accept_quit(false);
+        let close = self.to_gd().callable("close");
+        self.window().connect("close_requested", &close);
+        self.manager.init(start::window_manager());
+        self.eye.init(Eye::new(self.camera.clone()));
+        self.riggy.init(Figure::new(
+            self.figure.clone(),
+            self.hologram_light.clone(),
+            self.shadow.clone(),
+        ));
+        let mut own = self.to_gd().upcast::<Node>();
+        let furnished = {
+            // Adding a node calls back into this one.
+            let _free = self.base_mut();
+            Scene::furnished(own.clone())
+        };
+        match furnished {
+            Ok(scene) => {
+                let style = Style {
+                    session: self.session_picture.clone(),
+                    picture: self.picture.clone(),
+                    waiting: self.waiting.clone(),
+                    gear: self.gear.clone(),
+                    glow: Color::BLACK,
+                };
+                let (agents, settings) = (scene.agent_monitors(), scene.settings_monitor());
+                self.monitors = Some(Monitors::new(agents, settings, style, &mut own));
+                self.scene = Some(scene);
+            }
+            Err(err) => {
+                godot_error!("{err}");
+                self.gone = true;
+            }
+        }
+    }
+
+    fn process(&mut self, delta: f64) {
+        self.watch_screen_lock();
+        self.watch_size();
+        let delta = delta as f32;
+        if let Some(monitors) = &mut self.monitors {
+            monitors.go_on(delta);
+        }
+        self.eye.go_on(delta);
+        if let Some(home) = self.spot("home") {
+            let eye = self.eye.position();
+            self.riggy.go_on(home, eye, delta);
+        }
+    }
+
+    fn input(&mut self, event: Gd<InputEvent>) {
+        let event = match event.try_cast::<InputEventMouseMotion>() {
+            Ok(motion) => {
+                self.looked_around = Some(Instant::now());
+                if self.is_turned {
+                    return self.riggy.turn_by(motion.get_relative());
+                }
+                return self.point_at(motion.get_position());
+            }
+            Err(event) => event,
+        };
+        let event = match event.try_cast::<InputEventMouseButton>() {
+            Ok(button) => return self.press(&button),
+            Err(event) => event,
+        };
+        if let Ok(key) = event.try_cast::<InputEventKey>()
+            && key.is_pressed()
+            && key.get_keycode() == Key::ESCAPE
+        {
+            // First back from a monitor, then back to the whole room.
+            self.zoom(-1.0);
+            self.look_at(Sight::Room);
+        }
+    }
+}
+
+#[godot_api]
+impl RoomWindow {
+    /// The user has closed the window. It stays until the core has agreed.
+    #[func]
+    fn close(&mut self) {
+        self.closing = true;
+    }
+}
+
+#[godot_dyn]
+impl Habitat for RoomWindow {
+    fn suits(&self, view: View) -> bool {
+        view.is_room()
+    }
+
+    fn show(&mut self, settings: &ViewSettings) {
+        self.closing = false;
+        self.told = false;
+        if self.shown == Some(settings.shown) && self.sizes == settings.room {
+            return;
+        }
+        let is_new = self.shown != Some(settings.shown);
+        self.shown = Some(settings.shown);
+        self.sizes = settings.room;
+        self.fit_window();
+        if is_new {
+            let overview = self.overview();
+            self.eye.open(overview);
+        }
+    }
+
+    /// The window closes at once; a room is not something that flies away.
+    fn leave(&mut self) {
+        self.gone = true;
+    }
+
+    fn is_gone(&self) -> bool {
+        self.gone
+    }
+
+    fn set_lively(&mut self, lively: bool) {
+        let moves = self.eye.is_riding()
+            || self
+                .looked_around
+                .is_some_and(|time| time.elapsed() < LOOKED_AROUND)
+            || self.monitors.as_ref().is_some_and(Monitors::is_changing);
+        draw_at(if self.locked {
+            LOCKED_RATE
+        } else if moves {
+            MOVING_RATE
+        } else if lively {
+            LIVELY_RATE
+        } else {
+            CALM_RATE
+        });
+    }
+
+    fn is_turned(&self) -> bool {
+        self.is_turned
+    }
+
+    fn travel(&self) -> Travel {
+        let camera = self.eye.rotation();
+        camera.map_or_else(Travel::default, |camera| self.riggy.travel(camera))
+    }
+
+    fn set_off(&mut self) {}
+
+    fn request(&mut self) -> Option<Request> {
+        if self.closing && !self.told {
+            self.told = true;
+            return Some(Request::Show(View::Off));
+        }
+        if self.resized?.elapsed() < SETTLED {
+            return None;
+        }
+        self.resized = None;
+        match self.window().get_mode() {
+            Mode::WINDOWED => {
+                self.sizes = RoomSettings {
+                    width: self.size.x.cast_unsigned(),
+                    height: self.size.y.cast_unsigned(),
+                    maximised: false,
+                };
+            }
+            // It keeps the size it goes back to.
+            Mode::MAXIMIZED => self.sizes.maximised = true,
+            _ => return None,
+        }
+        Some(Request::Room(self.sizes))
+    }
+
+    fn fill_monitors(&mut self, contents: &[Content]) {
+        let mut painter = self.to_gd().upcast::<Node>();
+        if let Some(mut monitors) = self.monitors.take() {
+            {
+                // Adding a node calls back into this one.
+                let _free = self.base_mut();
+                monitors.fill(contents, &mut painter);
+            }
+            if let Sight::Monitor(number) = self.eye.sight()
+                && !monitors.is_on(number)
+            {
+                self.look_at(Sight::Room);
+            }
+            self.monitors = Some(monitors);
+        }
+        let is_session = |content: &&Content| matches!(content, Content::Session(_));
+        let agents = contents.iter().filter(is_session).count().min(PLACES);
+        if agents != self.agents {
+            self.agents = agents;
+            self.head_for_sight();
+        }
+    }
+
+    fn light_up(&mut self, glow: Glow) {
+        if self.riggy.light_up(glow)
+            && let Some(monitors) = &mut self.monitors
+        {
+            monitors.take_over(glow.colour);
+        }
+    }
+}
+
+impl RoomWindow {
+    fn window(&self) -> Gd<Window> {
+        let window = self.base().get_window();
+        window.expect("a node in the tree has a window")
+    }
+
+    /// Makes the window an ordinary one, as large as the user has left it and the screen allows.
+    fn fit_window(&mut self) {
+        let mut window = self.window();
+        // Before the first picture it was the invisible window of the mascot.
+        window.set_title("Riggy");
+        window.set_transparent_background(false);
+        window.set_flag(Flags::TRANSPARENT, false);
+        window.set_flag(Flags::BORDERLESS, false);
+        let free = DisplayServer::singleton().screen_get_usable_rect();
+        let RoomSettings { width, height, .. } = self.sizes;
+        let mut size = Vector2i::new(width.cast_signed(), height.cast_signed());
+        if free.size.x > 0 && free.size.y > 0 {
+            size = size.coord_min(free.size);
+        }
+        let smallest = RoomSettings::SIDES.0.cast_signed();
+        window.set_min_size(Vector2i::new(smallest, smallest));
+        if window.get_size() != size {
+            window.set_size(size);
+            window.move_to_center();
+        }
+        if self.sizes.maximised {
+            window.set_mode(Mode::MAXIMIZED);
+        }
+        self.size = size;
+        self.resized = None;
+    }
+
+    /// Notices that the user resizes the window.
+    fn watch_size(&mut self) {
+        let size = self.window().get_size();
+        if self.shown.is_some() && size != self.size {
+            self.size = size;
+            self.resized = Some(Instant::now());
+            // What the camera has to hold depends on the format of the window.
+            self.head_for_sight();
+        }
+    }
+
+    fn watch_screen_lock(&mut self) {
+        let locked = self.manager.surroundings().locked;
+        if locked != self.locked {
+            self.locked = locked;
+            RenderingServer::singleton().set_render_loop_enabled(!locked);
+        }
+    }
+
+    /// Width divided by height.
+    fn format(&self) -> f32 {
+        self.size.x.max(1) as f32 / self.size.y.max(1) as f32
+    }
+
+    fn overview(&self) -> Option<Pose> {
+        self.scene.as_ref()?.overview(self.format())
+    }
+
+    fn spot(&self, name: &str) -> Option<Vector3> {
+        self.scene.as_ref()?.spot(name, self.format())
+    }
+
+    fn surfaces(&self) -> Vec<Surface> {
+        let monitors = self.monitors.as_ref();
+        monitors.map(Monitors::surfaces).unwrap_or_default()
+    }
+
+    /// Where the camera belongs now.
+    fn goal(&self) -> Option<Pose> {
+        let overview = self.overview()?;
+        let format = self.format();
+        Some(match self.eye.sight() {
+            Sight::Room => {
+                let closest = overview.close_to(&self.places(), format);
+                overview.towards(closest, self.eye.closeness())
+            }
+            Sight::Monitor(number) => {
+                let surfaces = self.surfaces();
+                surfaces.get(number)?.view(overview.opening, format)
+            }
+        })
+    }
+
+    /// The outlines of what the closest picture holds: the monitors of the agents and the Riggies next to them. Without an agent it is the same as with one.
+    fn places(&self) -> Vec<Vector3> {
+        let agents = self.agents.max(1);
+        let surfaces = self.surfaces();
+        let monitors = surfaces.iter().take(agents).flat_map(Surface::corners);
+        let spots = FLOATING.iter().take(agents);
+        let riggies = spots.filter_map(|name| self.spot(name)).flat_map(|middle| {
+            [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
+                .map(|side| middle + side * REACH)
+        });
+        monitors.chain(riggies).collect()
+    }
+
+    fn head_for_sight(&mut self) {
+        if let Some(goal) = self.goal() {
+            self.eye.head_for(goal);
+        }
+    }
+
+    fn look_at(&mut self, sight: Sight) {
+        if self.eye.look_at(sight) {
+            self.head_for_sight();
+        }
+    }
+
+    fn zoom(&mut self, part: f32) {
+        if self.eye.zoom(part) {
+            self.head_for_sight();
+        }
+    }
+
+    fn press(&mut self, button: &Gd<InputEventMouseButton>) {
+        let pressed = button.is_pressed();
+        match button.get_button_index() {
+            MouseButton::LEFT if pressed => {
+                let monitor = self.monitor_at(button.get_position());
+                // A click into the monitor the user looks at is meant for what it shows.
+                self.look_at(monitor.map_or(Sight::Room, Sight::Monitor));
+            }
+            MouseButton::RIGHT => {
+                let (from, along) = self.eye.ray(button.get_position());
+                self.is_turned = pressed && self.riggy.is_hit(from, along);
+            }
+            MouseButton::WHEEL_UP if pressed => self.zoom(NOTCH),
+            MouseButton::WHEEL_DOWN if pressed => self.zoom(-NOTCH),
+            _ => {}
+        }
+    }
+
+    /// The monitor there, if it has something to show.
+    fn monitor_at(&self, point: Vector2) -> Option<usize> {
+        let (from, along) = self.eye.ray(point);
+        self.monitors.as_ref()?.hit(from, along)
+    }
+
+    /// Follows the mouse a little, and shows that monitors can be clicked.
+    fn point_at(&mut self, point: Vector2) {
+        let half = self.window().get_size();
+        let half = Vector2::new(half.x as f32, half.y as f32) / 2.0;
+        let from_middle = (point - half) / half;
+        self.eye.follow(Vector2::new(
+            from_middle.x.clamp(-1.0, 1.0),
+            (-from_middle.y).clamp(-1.0, 1.0),
+        ));
+        let clickable = self.eye.sight() == Sight::Room && self.monitor_at(point).is_some();
+        let shape = if clickable {
+            CursorShape::POINTING_HAND
+        } else {
+            CursorShape::ARROW
+        };
+        let mut display = DisplayServer::singleton();
+        if display.cursor_get_shape() != shape {
+            display.cursor_set_shape(shape);
+        }
+    }
+}
