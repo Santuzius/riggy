@@ -2,6 +2,7 @@
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import bmesh
 import bpy
@@ -29,19 +30,33 @@ LEATHER = Paint('leather')
 # How much of the kit's textures a metre covers.
 PER_METRE = 0.18
 
-# Without a texture: colour, metal and roughness.
-PLAIN = {'frame': ((0.03, 0.03, 0.033), 0.5, 0.4), 'leather': ((0.13, 0.133, 0.145), 0.0, 0.45)}
+
+class Plain(NamedTuple):
+    """A surface without a texture. `glow` is the colour in which it shines by itself."""
+    color: tuple[float, float, float]
+    metal: float
+    roughness: float
+    glow: tuple[float, float, float] = (0, 0, 0)
+
+
+PLAIN = {
+    'frame': Plain((0.03, 0.03, 0.033), 0.5, 0.4),
+    'leather': Plain((0.13, 0.133, 0.145), 0.0, 0.45),
+    'silver': Plain((0.42, 0.43, 0.45), 0.5, 0.35),
+    'power_light': Plain((0.02, 0.02, 0.02), 0.0, 0.5, (0.3, 0.8, 1.0)),
+}
 
 
 def plain_material(name: str) -> bpy.types.Material:
     if made := bpy.data.materials.get(name):
         return made
     material = bpy.data.materials.new(name)
-    color, metal, roughness = PLAIN[name]
+    plain = PLAIN[name]
     surface = material.node_tree.nodes['Principled BSDF']
-    surface.inputs['Base Color'].default_value = (*color, 1)
-    surface.inputs['Metallic'].default_value = metal
-    surface.inputs['Roughness'].default_value = roughness
+    surface.inputs['Base Color'].default_value = (*plain.color, 1)
+    surface.inputs['Metallic'].default_value = plain.metal
+    surface.inputs['Roughness'].default_value = plain.roughness
+    # Its glow is far too weak to light the room.
     surface.inputs['Emission Color'].default_value = (0, 0, 0, 1)
     return material
 
