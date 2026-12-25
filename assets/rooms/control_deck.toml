@@ -1,8 +1,11 @@
 # The control deck, built from pieces of the "Sci-fi Starter Kit". Metres; x to the right, y away from the viewer, z up. The back wall stands at y = 0, the floor is 6 m wide and 12 m long, with a window bay on the right.
 # `turn` in degrees: 90 = back wall, 0 = right wall, 180 = left wall, 270 = wall behind the viewer.
 
-# The order in which Riggy uses the monitors. Those without a picture are switched off.
-monitors = ["main", "console_right", "console_middle", "console_left"]
+# The order in which Riggy uses the monitors for agents. Those without a picture are switched off.
+monitors = ["back_right", "back_left", "console_right", "console_left"]
+
+# The monitor for the settings. It is always on.
+settings = "console_middle"
 
 # The light that the walls throw back onto Riggy. Godot also dims the reflections on Riggy where this light is weak.
 ambient = [1.1, 1.0, 0.85]
@@ -116,31 +119,32 @@ at = [3, -9, 4]
 # Things
 [[pieces]]
 piece = "Chair"
-at = [0.05, -3.0, 0]
+at = [0.0, -4.9, 0]
 turn = 150
 scale = 1.2
 
-# The landing pad
+# The floor of the window bay lies higher than that of the room and is flat from x = 6.3 to 7.5.
 [[pieces]]
-piece = "Airing_01"
-at = [5.15, -1.35, 0.0]
-tilt = 180
-scale = 0.2
+piece = "Crate_01"
+at = [6.98, -0.98, 0.16]
+turn = 8
+scale = 0.65
 
 [[pieces]]
 piece = "Crate_01"
-at = [8.0, -0.65, 0]
-turn = 84
-
-[[pieces]]
-piece = "Crate_01"
-at = [7.2, -2.5, 0]
-turn = 24
-scale = 0.7
+at = [6.86, -2.44, 0.16]
+turn = -12
+scale = 0.6
 
 [[screens]]
-name = "main"
-at = [3, 0.62, 2.28]
+name = "back_right"
+at = [4.66, 0.62, 2.28]
+turn = 90
+size = [3.2, 1.8]
+
+[[screens]]
+name = "back_left"
+at = [1.34, 0.62, 2.28]
 turn = 90
 size = [3.2, 1.8]
 
@@ -160,7 +164,7 @@ size = [1.7, 0.3]
 color = [0.5, 0.92, 1]
 watts = 58
 
-# Above the window bay, towards the landing pad
+# Above the window bay, towards the middle of the room
 [[lamps]]
 at = [6.85, -1.6, 3.7]
 to = [4.6, -1.8, 0]
@@ -212,10 +216,16 @@ height = 62
 
 [[spots]]
 name = "home"
-at = [5.15, -1.35, 1.35]
+at = [6.7, -1.35, 1.5]
 to = [4, -9.4, 2]
 
 [[spots]]
 name = "home_tall"
-at = [5.15, -1.35, 1.35]
+at = [5.5, -1.35, 1.35]
 to = [3.5, -9.2, 1.9]
+
+# To the left of the second monitor, for the Riggy of the second agent
+[[spots]]
+name = "second"
+at = [0, -1.35, 1.7]
+to = [4, -9.4, 2]
