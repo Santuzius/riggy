@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentSession, AgentState, Message, Page, ReadPage, Said};
+use crate::agent::{AgentSession, AgentState, Message, Page, Said};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
@@ -43,8 +43,6 @@ pub enum Request {
     ShowPage(Page),
     /// An agent's server with the browser tools wants to know whether the agent is done. The core answers with [`Event::LastSaid`].
     LastSaid,
-    /// An agent has opened these pages for itself, the newest last. The core does not answer.
-    HasRead(Vec<ReadPage>),
     /// Riggy speaks for the user. The core answers with [`Event::Answer`] and, once the text has been played, with [`Event::Played`].
     Say {
         text: String,
