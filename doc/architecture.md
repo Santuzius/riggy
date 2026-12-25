@@ -10,7 +10,7 @@ agents (Claude Code, Codex, …)
    ▼
 riggy (core) ──┬── tray icon
    │           ├── speech server (child process)
-   │           └── virtual screen with Vivaldi (child processes)
+   │           └── agent browser (child process)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
 riggy-view (Godot): desktop mascot | window with the room
@@ -29,7 +29,7 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 |---|---|---|
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
 | `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment | `domain` |
-| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, virtual screen, browser | `domain` |
+| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, browser | `domain` |
 | `inbound` | what calls Riggy from outside: MCP server, socket, tray, command line | `domain`, `services` |
 | `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
 | `app` | start-up of the program `riggy` | all |
@@ -74,7 +74,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
-| `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
+| `ScreenSource` (picture out, input in) | not built | any program on a monitor |
 | `CoreLink` | socket | same process on Android |
 
 ## Where things go
@@ -114,6 +114,8 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - Hologram light uses `blend_premul_alpha` with `ALPHA = 1 - exp(-cover * brightness)`. With a cover of about 2 it stays visible on white and still looks like light on dark; with 0 (purely additive) it vanishes on white.
 
 ### Virtual screen
+Not used for the agent browser, which is a normal window. Kept for showing any program on a monitor.
+
 - `Xvnc` with a small window manager shows the real Vivaldi at 1600x900 with 54 to 60 pictures per second while scrolling and under 10 ms from key press to picture, read by `vnc-rs` as raw pixels over a private socket.
 - It needs TigerVNC built with `--enable-dri3` (nixpkgs switches it off) and `-rendernode` on the Intel chip. Without it websites get no WebGL, and the browser needs more than twice the processor time.
 - Agent tools and Cloudflare's check work as on the desktop, with an unchanged profile and DevTools port.

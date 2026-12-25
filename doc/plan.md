@@ -13,7 +13,8 @@ Tick a box when its step is committed. A decision that changes is updated here a
 | Processes | `riggy` (core: tray, agents, speech) and `riggy-view` (Godot), one view at a time | Godot has [no tray icon on Linux](https://docs.godotengine.org/en/4.7/tutorials/ui/creating_applications.html) and cannot hide its main window. A closed view frees video memory, and a crash in it does not stop the speech. |
 | Mascot window | X11 mode (Xwayland) with standard window hints, no installed KWin script | In Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)). |
 | Settings GUI | Godot's own controls | They can be shown and clicked on a monitor in the room. Iced draws into its own window; no bridge to Godot was found. |
-| Agent browser | The real Vivaldi on a hidden virtual screen (`Xvnc`), shown on a monitor | The whole window is visible, and the same technique can later show any program. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the setup uses the installed one or downloads it from Vivaldi. |
+| Agent browser | A normal, minimised window of a Chromium-based browser with a profile of its own, brought to the front only when the user is needed. No hidden screen, no browser in the room. | Agents need it rarely and are done within seconds, so there is little to watch. A normal window keeps clipboard, file dragging and sign-ins as the user knows them. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the setup uses the installed one or downloads it from Vivaldi. |
+| Tools for agents | Two MCP servers from the same AppImage: `riggy-mcp` (speech and state) and `riggy-browser` (reading pages, using the browser, showing a page) | If one fails, the other keeps working, and whoever only wants the voice leaves the second one out. |
 | Voice model | Downloaded or connected in the setup routine | 1.26 GB, rarely changes; updates of the AppImage stay small. |
 | Numbers and words | [text-processing-rs](https://github.com/FluidInference/text-processing-rs) (NVIDIA's rules for German and English) plus an own word list | Maintained, Apache-2.0, accepts custom rules. |
 | Assets | Avatar in this repository, room only local and in a pack of its own | The avatar's parts are CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so its pack is never encrypted. The licences of both rooms (sci-fi room first, neon room later) allow use in a program but not passing on the raw files. |
@@ -36,7 +37,7 @@ agents (Claude Code, Codex, …)
    ▼
 riggy (core) ──┬── tray icon
    │           ├── speech server (child process)
-   │           └── virtual screen with Vivaldi (child processes)
+   │           └── agent browser (child process)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
 riggy-view (Godot): desktop mascot | room 16:9 | room 9:16
@@ -48,7 +49,7 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 |---|---|---|
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
 | `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment | `domain` |
-| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, virtual screen, browser | `domain` |
+| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, browser | `domain` |
 | `inbound` | what calls Riggy from outside: MCP server, socket, tray, command line | `domain`, `services` |
 | `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
 | `app` | start-up of the program `riggy` | all |
@@ -65,7 +66,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 | Agent sessions with ID, name, role, avatar and monitor | one Riggy shows the latest session | one Riggy per agent |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights) | sci-fi room | neon room, more rooms |
-| `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
+| `ScreenSource` (picture out, input in) | not built | any program on a monitor |
 | `CoreLink` | socket | same process on Android |
 
 ## Steps
@@ -205,19 +206,30 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
 		- [x] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode, to copy
 		- [x] View and autostart
-10. [ ] **Agent browser on a monitor**
-	1. [ ] The core runs the virtual screen and the browser, so agents can use it while no view is open. Private socket, no network port, small window manager.
-	2. [ ] Picture, mouse, wheel, keyboard and clipboard between screen and monitor; keys go there only while the camera is zoomed in.
-	3. [ ] Default configuration exactly as today in [agent-browser-nix](https://github.com/Santuzius/agent-browser-nix) and portable-nixos: Agent profile, DevTools port, window class, and the extensions Browser MCP, Consent-O-Matic and Fingerprint Spoofer. Each can be unticked in the setup.
-	4. [ ] Choice "in the room" or "on the desktop" (as now, minimised). Switching restarts the browser and restores its tabs. In mascot mode it opens on the desktop.
-	5. [ ] `agent-browser` starts the browser through Riggy when Riggy runs, so there is never a second one.
-	6. [ ] Page "Browser" in the settings, and its part of the setup: use the installed one, download Vivaldi, or none
+10. [ ] **Agent browser**
+	1. [ ] `web-renderer` with the browsers people have, in [agent-browser-nix](https://github.com/Santuzius/agent-browser-nix) on the branch `installed-browser`; the present version gets the tag `v0.1.0`
+		- [ ] Reading needs no choice: any installed Chromium-based browser, invisible, in private sessions without the user's sign-ins. If there is none, or it fails, Playwright's Chromium as before.
+		- [ ] Over the direct DevTools connection (`Tab` in `agent_vivaldi.py`), because Playwright hangs with an invisible Vivaldi. It still lacks pagination, forms, rows to click, iframes, blocking of images and PDFs, and has to wait until a button can be clicked.
+		- [ ] A script reads the same pages the old and the new way and compares the text; load-more, pagination, forms and rows are tested on real pages
+		- [ ] Windows with Edge, tested by the user
+		- [ ] Into `main` with the old way as the default and a setting for the new one; the default changes later. Playwright stays as an optional extra for scripts with `--python`.
+		- [ ] Separately, straight to `main`: the Nix package without Firefox, WebKit and the large Chromium, which it never starts (about 0.8 instead of 2.5 GB)
+	2. [ ] `riggy-browser`, the second MCP server: passes on the tools of `web-renderer` and Browser MCP, which run as child processes, several calls side by side. New tool `show_page(url, reason, text)` with the reasons `sign_in`, `check` and `result`. Tools whose program is missing are not offered.
+	3. [ ] The core starts the browser at the first need, minimised, with the profile, DevTools port, window class and extensions of today (Browser MCP, Consent-O-Matic, Fingerprint Spoofer; each can be unticked). `agent-browser` finds it on its port, so there is never a second one.
+	4. [ ] The window comes to the front only for `show_page` or when the user asks: `riggy browser [URL]` and an entry in the tray menu. To be tried out first: whether Riggy can minimise, hide and raise the window of another program reliably.
+	5. [ ] Cleaning up without the agents' help: an agent's tabs close when it reports `done`, leaves, or has not used them for 5 minutes; the browser ends 5 minutes after its last use. A page shown to the user stays until they close it. To be checked: whether sign-ins without "stay signed in" survive this.
+	6. [ ] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
+	7. [ ] Page "Browser" in the settings and its part of the setup
+		- [ ] Own profile in an installed browser (recommended, as today), a separate browser (Vivaldi, or Chromium), or none. Without Riggy the agent asks once, when it first needs the agent browser.
+		- [ ] The user's present profile, not recommended: agents would reach everything they are signed in to. Only through the Browser MCP extension, since these browsers refuse direct control of their normal profile.
+		- [ ] "Hide from the taskbar", off by default
+		- [ ] Chrome, Edge and Brave tested one by one, including the installation of the extensions
 11. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
-	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, virtual screen. `riggy-mcp` stays available as a command.
+	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
 		- [x] Core, view and speech server
-		- [ ] Virtual screen
-	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, TigerVNC (GPL, with source link), Qwen3-TTS.
+		- [ ] `web-renderer`, or how it gets installed, once its size without its own Chromium is known
+	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS.
 	4. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
 	5. [ ] New README with screenshots and setup
 		- [x] `doc/release.md` and release script, as in Syncative
@@ -291,8 +303,8 @@ Priority still open:
 - **Pronunciation (step 4):** test tables, then 20 sentences per language by ear with the user.
 - **Mascot (step 6):** in an invisible KWin session: zoom from smallest to largest and back, no picture has Riggy at its edge; window hints and a click on the window underneath are checked. Then on the real desktop with both screens.
 - **Room and states (steps 7 and 8):** pictures of every state in both formats for approval; memory and frame rate against the targets of step 2.
-- **Browser (step 10):** an agent reads a page through its tools while the user watches and types in the room.
-- **AppImage (step 11):** starts on NixOS and in Ubuntu, Debian and Fedora containers; after quitting, no speech server, browser or virtual screen is left running.
+- **Browser (step 10):** an agent opens a page behind a sign-in and calls `show_page`, the window comes to the front, the user signs in, the agent reads the page, the tab closes. Reading alone never brings a window to the front.
+- **AppImage (step 11):** starts on NixOS and in Ubuntu, Debian and Fedora containers; after quitting, no speech server or browser is left running.
 
 ## Needed from the user
 
