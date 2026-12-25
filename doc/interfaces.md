@@ -35,6 +35,18 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 
 The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `[view.look]` holds its colours and strengths.
 
+## In the room
+The room is an ordinary window in 16:9 or 9:16. After resizing it snaps back to its format; the core keeps both heights in `settings.toml` under `[view.room]` (`wide_height`, `tall_height`).
+
+| Action | Effect |
+|---|---|
+| move the mouse | the camera follows a little |
+| click on a monitor that is on | the camera rides to it |
+| click beside it, or Esc | the camera rides back |
+| close the window | switches the view off, as in the tray |
+
+The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.
+
 ## Files
 | File | Content |
 |---|---|
@@ -50,7 +62,7 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
-{"hello":{"protocol":1,"client":"view"}}
+{"hello":{"protocol":2,"client":"view"}}
 ```
 
 A view first gets the present state and then every change.
@@ -60,3 +72,4 @@ A view first gets the present state and then every change.
 |---|---|
 | `RIGGY_SOCKET` | another path for the socket, so a test core runs next to the real one |
 | `RIGGY_VIEW` | the program that shows Riggy, instead of the `riggy-view` next to `riggy` |
+| `RIGGY_ROOM` | another [room](room.md): a pack, or a scene inside Riggy (`res://…`), instead of `rooms/control_deck.pck` next to `riggy` |

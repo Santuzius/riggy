@@ -22,6 +22,9 @@ The model is `assets/avatars/riggy/riggy.blend` (Blender 5.2), its textures lie 
 
 A new texture whose edges must stay sharp (paint, masks) gets `high_quality` in its import settings.
 
+## Build or change the room
+See [Room](room.md). You need it only to work on the room itself or to build an AppImage that has one.
+
 ## Try out sound
 Tests of the sound output never use the real loudspeakers. A private PipeWire with a `support.null-audio-sink` and a WirePlumber of its own (own `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`) takes the sound, and `pw-record` records it. Switch the hardware off in that WirePlumber (`hardware.audio`, `hardware.bluetooth`, `hardware.video-capture` and all `monitor.*` as `disabled` in the profile `main`): otherwise it takes over the real sound card, plays there and changes its volume. Check with `pw-dump` that the silent output is the only one before anything is played.
 
