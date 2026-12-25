@@ -49,6 +49,16 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 
 The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.
 
+The ring in front of the agent's name and the line below it have the colour of Riggy's hologram: this is the agent that Riggy shows. The colour of the state is on the right.
+
+## Tray icon
+| Part | Filled | Only an outline |
+|---|---|---|
+| ring, in the colour of Riggy's hologram | speech is on | speech is off |
+| dot, white on a dark panel and dark on a light one | the mascot or the window is open | no view is open |
+
+A click opens and closes the view.
+
 ## Files
 | File | Content |
 |---|---|
