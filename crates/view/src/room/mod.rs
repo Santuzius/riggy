@@ -128,7 +128,6 @@ impl INode for RoomWindow {
                     picture: self.picture.clone(),
                     waiting: self.waiting.clone(),
                     gear: self.gear.clone(),
-                    glow: Color::BLACK,
                 };
                 let (agents, settings) = (scene.agent_monitors(), scene.settings_monitor());
                 self.monitors = Some(Monitors::new(agents, settings, style, &mut own));
@@ -274,19 +273,12 @@ impl Habitat for RoomWindow {
     }
 
     fn fill_monitors(&mut self, contents: &[Content]) {
-        let mut painter = self.to_gd().upcast::<Node>();
-        if let Some(mut monitors) = self.monitors.take() {
-            {
-                // Adding a node calls back into this one.
-                let _free = self.base_mut();
-                monitors.fill(contents, &mut painter);
-            }
-            if let Sight::Monitor(number) = self.eye.sight()
-                && !monitors.is_on(number)
-            {
-                self.look_at(Sight::Room);
-            }
-            self.monitors = Some(monitors);
+        self.paint(|monitors, painter| monitors.fill(contents, painter));
+        if let Sight::Monitor(number) = self.eye.sight()
+            && let Some(monitors) = &self.monitors
+            && !monitors.is_on(number)
+        {
+            self.look_at(Sight::Room);
         }
         let is_session = |content: &&Content| matches!(content, Content::Session(_));
         let agents = contents.iter().filter(is_session).count().min(PLACES);
@@ -297,15 +289,26 @@ impl Habitat for RoomWindow {
     }
 
     fn light_up(&mut self, glow: Glow) {
-        if self.riggy.light_up(glow)
-            && let Some(monitors) = &mut self.monitors
-        {
-            monitors.take_over(glow.colour);
+        if self.riggy.light_up(glow) {
+            self.paint(|monitors, painter| monitors.take_over(glow.colour, painter));
         }
     }
 }
 
 impl RoomWindow {
+    /// Gives the monitors something to show.
+    fn paint(&mut self, change: impl FnOnce(&mut Monitors, &mut Gd<Node>)) {
+        let mut painter = self.to_gd().upcast::<Node>();
+        if let Some(mut monitors) = self.monitors.take() {
+            {
+                // Adding a node calls back into this one.
+                let _free = self.base_mut();
+                change(&mut monitors, &mut painter);
+            }
+            self.monitors = Some(monitors);
+        }
+    }
+
     fn window(&self) -> Gd<Window> {
         let window = self.base().get_window();
         window.expect("a node in the tree has a window")
