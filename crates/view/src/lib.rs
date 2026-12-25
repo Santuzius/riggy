@@ -3,13 +3,17 @@
 mod avatar;
 mod drone;
 mod flight;
+mod habitat;
 mod hologram;
 mod mascot;
+mod monitors;
 mod motion;
 mod moves;
 mod pictures;
 mod placement;
 mod projection;
+mod ride;
+mod room;
 mod stage;
 mod start;
 mod zoom;

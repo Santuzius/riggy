@@ -1,0 +1,76 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
+[ext_resource type="PackedScene" path="res://rooms/space.tscn" id="space"]
+[ext_resource type="PackedScene" path="res://rooms/session.tscn" id="session"]
+[ext_resource type="Shader" path="res://rooms/waiting.gdshader" id="waiting"]
+[ext_resource type="Shader" path="res://rooms/picture.gdshader" id="picture"]
+
+[sub_resource type="ShaderMaterial" id="waiting"]
+shader = ExtResource("waiting")
+
+[sub_resource type="ShaderMaterial" id="picture"]
+shader = ExtResource("picture")
+
+[sub_resource type="Gradient" id="round"]
+offsets = PackedFloat32Array(0, 0.35, 1)
+colors = PackedColorArray(0, 0, 0, 0.75, 0, 0, 0, 0.55, 0, 0, 0, 0)
+
+[sub_resource type="GradientTexture2D" id="shadow"]
+gradient = SubResource("round")
+width = 128
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="CanvasItemMaterial" id="add"]
+blend_mode = 1
+
+[node name="Stage" type="Stage" node_paths=PackedStringArray("avatar", "habitat")]
+avatar = NodePath("Riggy")
+habitat = NodePath("Room")
+
+[node name="Space" parent="." instance=ExtResource("space")]
+
+[node name="Camera" type="Camera3D" parent="."]
+near = 0.05
+far = 100.0
+
+[node name="Riggy" parent="." instance=ExtResource("riggy")]
+transform = Transform3D(0.6, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, 0)
+
+[node name="HologramLight" type="OmniLight3D" parent="."]
+light_color = Color(0.964706, 0.454902, 0, 1)
+light_energy = 1.2
+light_bake_mode = 0
+light_cull_mask = 1
+omni_range = 3.0
+
+[node name="Shadow" type="Decal" parent="."]
+size = Vector3(1.3, 4, 1.3)
+texture_albedo = SubResource("shadow")
+upper_fade = 0.0001
+lower_fade = 0.5
+normal_fade = 0.6
+cull_mask = 1
+
+[node name="Room" type="RoomWindow" parent="." node_paths=PackedStringArray("camera", "figure", "hologram_light", "shadow")]
+camera = NodePath("../Camera")
+figure = NodePath("../Riggy")
+hologram_light = NodePath("../HologramLight")
+shadow = NodePath("../Shadow")
+session_picture = ExtResource("session")
+waiting = SubResource("waiting")
+picture = SubResource("picture")
+
+; Godot leaves the sky transparent, and the desktop would shine through. Adds nothing but opacity.
+[node name="Opacity" type="CanvasLayer" parent="."]
+
+[node name="Everywhere" type="ColorRect" parent="Opacity"]
+material = SubResource("add")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 1)

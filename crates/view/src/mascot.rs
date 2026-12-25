@@ -10,12 +10,14 @@ use godot::classes::{
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
+use riggy_domain::messages::Request;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Area, Surroundings};
-use riggy_domain::settings::MascotSettings;
+use riggy_domain::settings::{MascotSettings, View, ViewSettings};
 
 use crate::avatar::Travel;
 use crate::flight::Flight;
+use crate::habitat::Habitat;
 use crate::motion::eased;
 use crate::moves::Moves;
 use crate::zoom::{Step, Zoom};
@@ -181,25 +183,15 @@ impl INode for MascotWindow {
     }
 }
 
-#[godot_api]
-impl MascotWindow {
-    /// What the mouse does in one of the windows.
-    #[func]
-    fn handle(&mut self, event: Gd<InputEvent>) {
-        if let Ok(button) = event.try_cast::<InputEventMouseButton>() {
-            self.press(&button);
-        }
-    }
-}
-
-impl MascotWindow {
-    fn window(&self) -> Gd<Window> {
-        let window = self.base().get_window();
-        window.expect("a node in the tree has a window")
+#[godot_dyn]
+impl Habitat for MascotWindow {
+    fn suits(&self, view: View) -> bool {
+        view == View::Mascot
     }
 
     /// Shows what is kept, unless the user is just changing it.
-    pub fn show(&mut self, mascot: &MascotSettings, click_through: bool) {
+    fn show(&mut self, settings: &ViewSettings) {
+        let (mascot, click_through) = (&settings.mascot, settings.click_through);
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outlined = None;
@@ -220,8 +212,150 @@ impl MascotWindow {
         }
     }
 
+    /// Leaves the desktop through its closest side. Afterwards nothing is shown any more, unless Riggy is wanted again before that.
+    fn leave(&mut self) {
+        if self.exit.is_some() {
+            return;
+        }
+        let place = match &self.flight {
+            Some(flight) if self.by_hand => flight.goal(),
+            _ => self.middle(),
+        };
+        let screens = &self.surroundings.screens;
+        if self.changed.take().is_some()
+            && let Some(mascot) = &mut self.settings
+        {
+            placement::remember(mascot, whole(place), screens);
+            self.farewell = Some(mascot.clone());
+        }
+        let size = self.settings.as_ref().map_or(0, |kept| kept.size as i32);
+        let from = self.middle();
+        let outside = placement::outside(whole(from), size, screens);
+        let outside = outside.filter(|_| self.figure.is_visible() && self.number.is_some());
+        self.entrance = None;
+        self.turning = None;
+        self.by_hand = false;
+        self.hurries = !self.zoom.rests();
+        // Until it has turned to the side, Riggy ends what it was doing.
+        if let Some(flight) = &mut self.flight {
+            flight.release();
+        }
+        self.exit = Some(outside.map_or(Exit::AtOnce, |(x, _)| Exit::Through {
+            x: x as f32,
+            to_the_right: x as f32 > from.x,
+        }));
+    }
+
+    /// Riggy has left the desktop.
+    fn is_gone(&self) -> bool {
+        match self.exit {
+            None => false,
+            Some(Exit::AtOnce) => true,
+            Some(Exit::Through { x, to_the_right }) => {
+                let middle = self
+                    .flight
+                    .map_or_else(|| self.middle(), |flight| flight.middle());
+                if to_the_right {
+                    middle.x >= x
+                } else {
+                    middle.x <= x
+                }
+            }
+        }
+    }
+
+    /// Whether something happens that needs smooth pictures.
+    fn set_lively(&mut self, lively: bool) {
+        self.lively = lively;
+        let rate = if self.surroundings.locked {
+            LOCKED_RATE
+        } else if self.is_handled() {
+            HANDLED_RATE
+        } else if lively {
+            LIVELY_RATE
+        } else {
+            CALM_RATE
+        };
+        let mut engine = Engine::singleton();
+        if engine.get_max_fps() != rate {
+            engine.set_max_fps(rate);
+        }
+    }
+
+    fn is_turned(&self) -> bool {
+        self.turning.is_some()
+    }
+
+    /// How Riggy crosses the screen: it hovers unless it comes or leaves.
+    fn travel(&self) -> Travel {
+        let speed = match &self.flight {
+            Some(flight) if self.zoom.rests() => {
+                flight.speed() * Vector2::new(1.0, -1.0) / self.size
+            }
+            _ => Vector2::ZERO,
+        };
+        let flies_to_the_right = match (self.exit, self.entrance, &self.flight) {
+            (Some(Exit::Through { to_the_right, .. }), ..) => Some(to_the_right),
+            (_, Some(entrance), _) => Some(entrance.to_the_right),
+            (.., Some(flight)) => flight.arrives_to_the_right(),
+            _ => None,
+        };
+        match flies_to_the_right {
+            Some(to_the_right) => Travel::Flying {
+                speed,
+                to_the_right,
+            },
+            None => Travel::Hovering(speed),
+        }
+    }
+
+    /// Riggy looks to where it comes or leaves, so it flies there now.
+    fn set_off(&mut self) {
+        let Some(mascot) = &self.settings else {
+            return;
+        };
+        let speed = FLYING * self.size / mascot.flight_time;
+        let middle = self.middle();
+        if let (Some(entrance), Some(home)) = (self.entrance, self.home())
+            && self.is_at(entrance)
+        {
+            self.entrance = None;
+            self.by_hand = false;
+            self.figure.set_visible(true);
+            self.flight = Some(Flight::arriving(middle, home, speed));
+        }
+        let Some(Exit::Through { to_the_right, .. }) = self.exit else {
+            return;
+        };
+        let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
+        flight.leave(if to_the_right { speed } else { -speed });
+    }
+
     /// What the user has changed, once they are done with it.
-    pub fn change(&mut self) -> Option<MascotSettings> {
+    fn request(&mut self) -> Option<Request> {
+        self.change().map(Request::Mascot)
+    }
+}
+
+#[godot_api]
+impl MascotWindow {
+    /// What the mouse does in one of the windows.
+    #[func]
+    fn handle(&mut self, event: Gd<InputEvent>) {
+        if let Ok(button) = event.try_cast::<InputEventMouseButton>() {
+            self.press(&button);
+        }
+    }
+}
+
+impl MascotWindow {
+    fn window(&self) -> Gd<Window> {
+        let window = self.base().get_window();
+        window.expect("a node in the tree has a window")
+    }
+
+    /// What the user has changed, once they are done with it.
+    fn change(&mut self) -> Option<MascotSettings> {
         if self.farewell.is_some() {
             return self.farewell.take();
         }
@@ -241,24 +375,6 @@ impl MascotWindow {
             || self.turning.is_some()
             || self.flight.is_some()
             || self.exit.is_some()
-    }
-
-    /// Whether something happens that needs smooth pictures.
-    pub fn set_lively(&mut self, lively: bool) {
-        self.lively = lively;
-        let rate = if self.surroundings.locked {
-            LOCKED_RATE
-        } else if self.is_handled() {
-            HANDLED_RATE
-        } else if lively {
-            LIVELY_RATE
-        } else {
-            CALM_RATE
-        };
-        let mut engine = Engine::singleton();
-        if engine.get_max_fps() != rate {
-            engine.set_max_fps(rate);
-        }
     }
 
     /// Gives the window its size and its place, and turns the figure.
@@ -320,80 +436,6 @@ impl MascotWindow {
         if let (Some(home), Some(flight)) = (self.home(), &mut self.flight) {
             self.by_hand = false;
             flight.head_for(home);
-        }
-    }
-
-    /// Leaves the desktop through its closest side. Afterwards nothing is shown any more, unless Riggy is wanted again before that.
-    pub fn fly_away(&mut self) {
-        if self.exit.is_some() {
-            return;
-        }
-        let place = match &self.flight {
-            Some(flight) if self.by_hand => flight.goal(),
-            _ => self.middle(),
-        };
-        let screens = &self.surroundings.screens;
-        if self.changed.take().is_some()
-            && let Some(mascot) = &mut self.settings
-        {
-            placement::remember(mascot, whole(place), screens);
-            self.farewell = Some(mascot.clone());
-        }
-        let size = self.settings.as_ref().map_or(0, |kept| kept.size as i32);
-        let from = self.middle();
-        let outside = placement::outside(whole(from), size, screens);
-        let outside = outside.filter(|_| self.figure.is_visible() && self.number.is_some());
-        self.entrance = None;
-        self.turning = None;
-        self.by_hand = false;
-        self.hurries = !self.zoom.rests();
-        // Until it has turned to the side, Riggy ends what it was doing.
-        if let Some(flight) = &mut self.flight {
-            flight.release();
-        }
-        self.exit = Some(outside.map_or(Exit::AtOnce, |(x, _)| Exit::Through {
-            x: x as f32,
-            to_the_right: x as f32 > from.x,
-        }));
-    }
-
-    /// Riggy looks to where it comes or leaves, so it flies there now.
-    pub fn set_off(&mut self) {
-        let Some(mascot) = &self.settings else {
-            return;
-        };
-        let speed = FLYING * self.size / mascot.flight_time;
-        let middle = self.middle();
-        if let (Some(entrance), Some(home)) = (self.entrance, self.home())
-            && self.is_at(entrance)
-        {
-            self.entrance = None;
-            self.by_hand = false;
-            self.figure.set_visible(true);
-            self.flight = Some(Flight::arriving(middle, home, speed));
-        }
-        let Some(Exit::Through { to_the_right, .. }) = self.exit else {
-            return;
-        };
-        let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
-        flight.leave(if to_the_right { speed } else { -speed });
-    }
-
-    /// Riggy has left the desktop.
-    pub fn is_gone(&self) -> bool {
-        match self.exit {
-            None => false,
-            Some(Exit::AtOnce) => true,
-            Some(Exit::Through { x, to_the_right }) => {
-                let middle = self
-                    .flight
-                    .map_or_else(|| self.middle(), |flight| flight.middle());
-                if to_the_right {
-                    middle.x >= x
-                } else {
-                    middle.x <= x
-                }
-            }
         }
     }
 
@@ -527,11 +569,6 @@ impl MascotWindow {
         }
     }
 
-    /// Follows the user's hand, whatever Riggy does by itself.
-    pub fn is_turning(&self) -> bool {
-        self.turning.is_some()
-    }
-
     fn watch_surroundings(&mut self) {
         let Some(manager) = &self.manager else {
             return;
@@ -622,29 +659,6 @@ impl MascotWindow {
     fn put_window(&self, middle: (i32, i32)) {
         if let (Some(number), Some(manager)) = (self.number, &self.manager) {
             manager.place(number, Area::around(middle, self.window_size));
-        }
-    }
-
-    /// How Riggy crosses the screen: it hovers unless it comes or leaves.
-    pub fn travel(&self) -> Travel {
-        let speed = match &self.flight {
-            Some(flight) if self.zoom.rests() => {
-                flight.speed() * Vector2::new(1.0, -1.0) / self.size
-            }
-            _ => Vector2::ZERO,
-        };
-        let flies_to_the_right = match (self.exit, self.entrance, &self.flight) {
-            (Some(Exit::Through { to_the_right, .. }), ..) => Some(to_the_right),
-            (_, Some(entrance), _) => Some(entrance.to_the_right),
-            (.., Some(flight)) => flight.arrives_to_the_right(),
-            _ => None,
-        };
-        match flies_to_the_right {
-            Some(to_the_right) => Travel::Flying {
-                speed,
-                to_the_right,
-            },
-            None => Travel::Hovering(speed),
         }
     }
 

@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
+[ext_resource type="PackedScene" path="res://avatars/studio.tscn" id="studio"]
+
+[node name="Stage" type="Stage" node_paths=PackedStringArray("avatar", "habitat")]
+avatar = NodePath("Riggy")
+habitat = NodePath("Mascot")
+
+[node name="Studio" parent="." instance=ExtResource("studio")]
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.98481, 0.17365, 0, -0.17365, 0.98481, 0, 0, 0)
+fov = 24.0
+
+[node name="Riggy" parent="." instance=ExtResource("riggy")]
+
+[node name="Mascot" type="MascotWindow" parent="." node_paths=PackedStringArray("camera", "large_window", "large_camera", "figure")]
+camera = NodePath("../Camera")
+large_window = NodePath("../LargeWindow")
+large_camera = NodePath("../LargeWindow/Camera")
+figure = NodePath("../Riggy")
+middle = Vector3(0, 0.1, 0)
+reach = 1.25
+
+[node name="LargeWindow" type="Window" parent="."]
+title = "Riggy"
+size = Vector2i(8, 8)
+visible = false
+borderless = true
+always_on_top = true
+transparent = true
+transparent_bg = true
+unfocusable = true
+msaa_3d = 2
+use_hdr_2d = true
+
+[node name="Camera" type="Camera3D" parent="LargeWindow"]
+fov = 24.0
+cull_mask = 0

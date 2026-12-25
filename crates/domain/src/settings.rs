@@ -54,6 +54,10 @@ impl Settings {
         } else {
             MascotSettings::default().flight_time
         };
+        let (lowest, highest) = RoomSettings::HEIGHTS;
+        let room = &mut self.view.room;
+        room.wide_height = room.wide_height.clamp(lowest, highest);
+        room.tall_height = room.tall_height.clamp(lowest, highest);
         let look = &mut self.view.look;
         for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
             *strength = if strength.is_finite() {
@@ -132,6 +136,7 @@ pub struct ViewSettings {
     /// Clicks on the mascot go to the window underneath.
     pub click_through: bool,
     pub mascot: MascotSettings,
+    pub room: RoomSettings,
     pub look: Look,
 }
 
@@ -141,19 +146,34 @@ impl Default for ViewSettings {
             shown: View::Mascot,
             click_through: true,
             mascot: MascotSettings::default(),
+            room: RoomSettings::default(),
             look: Look::default(),
         }
     }
 }
 
 impl ViewSettings {
-    /// The graphics card the view runs on.
-    pub fn card(&self) -> GraphicsCard {
+    /// What the view has to be started with; none while nothing is shown.
+    pub fn stage(&self) -> Option<Stage> {
         match self.shown {
-            View::RoomWide | View::RoomTall => GraphicsCard::Strongest,
-            View::Off | View::Mascot => self.mascot.card,
+            View::Off => None,
+            View::Mascot => Some(Stage {
+                in_room: false,
+                card: self.mascot.card,
+            }),
+            View::RoomWide | View::RoomTall => Some(Stage {
+                in_room: true,
+                card: GraphicsCard::Strongest,
+            }),
         }
     }
+}
+
+/// What a running view cannot change: whether its window shows the desktop's mascot or a room, and the graphics card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stage {
+    pub in_room: bool,
+    pub card: GraphicsCard,
 }
 
 /// Riggy on the desktop.
@@ -195,6 +215,30 @@ impl Default for MascotSettings {
     }
 }
 
+/// The window of the room. Its format is fixed, so one number says how large it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoomSettings {
+    /// The height of the 16:9 window in pixels.
+    pub wide_height: u32,
+    /// The height of the 9:16 window in pixels.
+    pub tall_height: u32,
+}
+
+impl RoomSettings {
+    /// The smallest and the largest height.
+    pub const HEIGHTS: (u32, u32) = (240, 4320);
+}
+
+impl Default for RoomSettings {
+    fn default() -> Self {
+        Self {
+            wide_height: 720,
+            tall_height: 960,
+        }
+    }
+}
+
 /// The middle of the mascot, seen from the bottom right corner of the area that panels leave free.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
@@ -223,6 +267,12 @@ pub enum View {
     RoomWide,
     /// In the room, 9:16.
     RoomTall,
+}
+
+impl View {
+    pub fn is_room(self) -> bool {
+        matches!(self, Self::RoomWide | Self::RoomTall)
+    }
 }
 
 /// When Riggy starts by itself.

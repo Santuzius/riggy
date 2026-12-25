@@ -3,17 +3,16 @@
 use std::collections::VecDeque;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use godot::classes::{INode3D, Node3D};
+use godot::classes::{INode, INode3D, Node, Node3D, PackedScene};
 use godot::obj::DynGd;
 use godot::prelude::*;
 use riggy_domain::agent::AgentState;
-use riggy_domain::messages::{Event, Request};
+use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
-use riggy_domain::settings::View;
 use riggy_domain::speech::Loudness;
 
 use crate::avatar::AvatarRig;
-use crate::mascot::MascotWindow;
+use crate::habitat::Habitat;
 use crate::start;
 
 #[derive(GodotClass)]
@@ -24,7 +23,7 @@ struct Stage {
     #[export]
     avatar: OnEditor<DynGd<Node3D, dyn AvatarRig>>,
     #[export]
-    mascot: OnEditor<Gd<MascotWindow>>,
+    habitat: OnEditor<DynGd<Node, dyn Habitat>>,
     /// How loud the voice will be; the core knows it a little before it is heard.
     voice: VecDeque<Loudness>,
     mood: Option<AgentState>,
@@ -48,28 +47,25 @@ impl INode3D for Stage {
                 Err(err) => self.leave(&err.to_string()),
             }
         }
-        if self.mascot.bind().is_gone() {
+        if self.habitat.dyn_bind().is_gone() {
             self.leave("Riggy is not shown any more");
             return;
         }
         self.pass_on_voice();
         let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
-        let (change, turning, travel) = {
-            let mut mascot = self.mascot.bind_mut();
-            mascot.set_lively(lively);
-            (mascot.change(), mascot.is_turning(), mascot.travel())
-        };
-        let on_course = {
-            let mut avatar = self.avatar.dyn_bind_mut();
-            avatar.hold_still(turning);
-            avatar.travel(travel);
-            avatar.is_on_course()
-        };
-        if on_course {
-            self.mascot.bind_mut().set_off();
+        let mut habitat = self.habitat.dyn_bind_mut();
+        let mut avatar = self.avatar.dyn_bind_mut();
+        habitat.set_lively(lively);
+        avatar.hold_still(habitat.is_turned());
+        avatar.travel(habitat.travel());
+        if avatar.is_on_course() {
+            habitat.set_off();
         }
-        if let (Some(change), Some(link)) = (change, &mut self.link)
-            && let Err(err) = link.send(&Request::Mascot(change))
+        habitat.light_up(avatar.glow());
+        let request = habitat.request();
+        drop((habitat, avatar));
+        if let (Some(request), Some(link)) = (request, &mut self.link)
+            && let Err(err) = link.send(&request)
         {
             self.leave(&err.to_string());
         }
@@ -83,15 +79,16 @@ impl Stage {
                 self.mood = session.map(|session| session.state);
                 self.avatar.dyn_bind_mut().show_mood(self.mood);
             }
-            Event::View(settings) if settings.shown == View::Off => {
-                self.mascot.bind_mut().fly_away();
-            }
             Event::View(settings) => {
-                self.avatar.dyn_bind_mut().dress(&settings.look);
-                self.mascot
-                    .bind_mut()
-                    .show(&settings.mascot, settings.click_through);
+                let mut habitat = self.habitat.dyn_bind_mut();
+                if habitat.suits(settings.shown) {
+                    self.avatar.dyn_bind_mut().dress(&settings.look);
+                    habitat.show(&settings);
+                } else {
+                    habitat.leave();
+                }
             }
+            Event::Monitors(contents) => self.habitat.dyn_bind_mut().fill_monitors(&contents),
             Event::Speaking(spoken) => {
                 self.speaking = spoken.is_some();
                 let mut avatar = self.avatar.dyn_bind_mut();
@@ -124,5 +121,29 @@ impl Stage {
         godot_print!("{reason}");
         self.link = None;
         self.base().get_tree().quit();
+    }
+}
+
+/// The first scene: opens the one with the place where Riggy is wanted.
+#[derive(GodotClass)]
+#[class(base = Node, init)]
+struct Opening {
+    base: Base<Node>,
+    #[export(file = "*.tscn")]
+    desktop: GString,
+    #[export(file = "*.tscn")]
+    room: GString,
+}
+
+#[godot_api]
+impl INode for Opening {
+    fn ready(&mut self) {
+        let scene = if start::room().is_some() {
+            &self.room
+        } else {
+            &self.desktop
+        };
+        let stage = load::<PackedScene>(scene).instantiate_as::<Node>();
+        self.base_mut().add_child(&stage);
     }
 }

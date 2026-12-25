@@ -8,6 +8,7 @@ use std::time::Duration;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Area, Screen, Surroundings};
 use x11rb::connection::Connection as _;
+use x11rb::properties::{AspectRatio, WmSizeHints};
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
@@ -135,6 +136,14 @@ impl WindowManager for X11Desktop {
         });
     }
 
+    fn keep_format(&self, window: u32, format: (u32, u32)) {
+        if let Some((x11, _)) = &self.mover
+            && let Err(err) = keep_format(x11, window, format)
+        {
+            eprintln!("riggy-view: the window can get any format: {err}");
+        }
+    }
+
     fn place(&self, window: u32, area: Area) {
         if let Some((x11, screen)) = &self.mover
             && let Err(err) = place(x11, *screen, window, area)
@@ -151,6 +160,17 @@ impl WindowManager for X11Desktop {
 /// The mask of messages to the window manager.
 fn to_manager() -> EventMask {
     EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY
+}
+
+/// Adds the format to the hints that Godot has given its window.
+fn keep_format(x11: &RustConnection, window: u32, (width, height): (u32, u32)) -> Outcome<()> {
+    let ratio = AspectRatio::new(width.cast_signed(), height.cast_signed());
+    let mut hints = WmSizeHints::get_normal_hints(x11, window)?
+        .reply()?
+        .unwrap_or_default();
+    hints.aspect = Some((ratio, ratio));
+    hints.set_normal_hints(x11, window)?.check()?;
+    Ok(())
 }
 
 fn place(x11: &RustConnection, screen: usize, window: u32, area: Area) -> Outcome<()> {

@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentSession, AgentState, Message};
 use crate::language::Language;
-use crate::settings::{MascotSettings, View, ViewSettings};
+use crate::monitors::Content;
+use crate::settings::{MascotSettings, RoomSettings, View, ViewSettings};
 use crate::speech::{Loudness, Spoken};
 
 /// Grows with every change an older program would misread. The core refuses clients of another version.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +43,8 @@ pub enum Request {
     Try(Option<AgentState>),
     /// The user has moved, turned or resized the mascot.
     Mascot(MascotSettings),
+    /// The user has resized the window of the room.
+    Room(RoomSettings),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -57,7 +60,9 @@ pub enum Event {
     Trying,
     /// The agent Riggy works for now; none while it is idle.
     Shown(Option<AgentSession>),
-    /// Where and how Riggy is shown now. With [`View::Off`] the view takes its leave and quits, unless it is shown again meanwhile.
+    /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
+    Monitors(Vec<Content>),
+    /// Where and how Riggy is shown now. If that is not where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
     View(ViewSettings),
     /// Riggy starts to say this; none when it falls silent.
     Speaking(Option<Spoken>),

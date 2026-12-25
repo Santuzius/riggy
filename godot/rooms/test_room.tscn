@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+; A room as every room has to be built, only of boxes: the groups Cameras, Monitors and Spots with these names. The tests use it, since the real room is not part of the source code.
+
+[sub_resource type="BoxMesh" id="floor"]
+size = Vector3(6, 0.1, 6)
+
+[sub_resource type="QuadMesh" id="main"]
+size = Vector2(3.2, 1.8)
+
+[sub_resource type="QuadMesh" id="side"]
+size = Vector2(0.8, 0.6)
+
+[node name="Room" type="Node3D"]
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("floor")
+
+[node name="Lamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 1)
+omni_range = 10.0
+
+[node name="Cameras" type="Node3D" parent="."]
+
+[node name="wide" type="Camera3D" parent="Cameras"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 6)
+fov = 44.0
+
+[node name="tall" type="Camera3D" parent="Cameras"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 6)
+fov = 62.0
+
+[node name="Monitors" type="Node3D" parent="."]
+
+[node name="main" type="MeshInstance3D" parent="Monitors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, -3)
+mesh = SubResource("main")
+
+[node name="side" type="MeshInstance3D" parent="Monitors"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 3, 1.6, 0)
+mesh = SubResource("side")
+
+[node name="Spots" type="Node3D" parent="."]
+
+[node name="home" type="Marker3D" parent="Spots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1.4, 0)

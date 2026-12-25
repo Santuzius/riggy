@@ -10,7 +10,7 @@ use riggy_domain::messages::{Answer, Event};
 use riggy_domain::ports::{
     AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{GraphicsCard, Settings, View, ViewSettings};
+use riggy_domain::settings::{Settings, View};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -51,11 +51,12 @@ impl Riggy {
             eprintln!("riggy: {err}; starting with the defaults");
             Settings::default()
         });
+        let settings = possible(settings, ports.view.as_ref());
         ports.server.adapt(&settings.speech);
         if let Err(err) = ports.autostart.set(settings.start.at_login) {
             eprintln!("riggy: {err}");
         }
-        ports.view.run(wanted_card(&settings.view));
+        ports.view.run(settings.view.stage());
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
@@ -92,6 +93,7 @@ impl Riggy {
         self.audience.joined(vec![
             Event::View(settings.view.clone()),
             Event::Shown(sessions.shown().cloned()),
+            Event::Monitors(sessions.contents()),
         ])
     }
 
@@ -109,7 +111,7 @@ impl Riggy {
     /// Shows Riggy there, also if its view has crashed meanwhile.
     pub fn show(&self, view: View) {
         self.change_settings(|settings| settings.view.shown = view);
-        self.view.run(wanted_card(&self.settings().view));
+        self.view.run(self.settings().view.stage());
     }
 
     /// Closes the view, or opens the last one again.
@@ -120,6 +122,11 @@ impl Riggy {
             *self.last_view.lock().unwrap()
         };
         self.show(view);
+    }
+
+    /// Whether the user can choose a room.
+    pub fn has_room(&self) -> bool {
+        self.view.has_room()
     }
 
     /// The agent Riggy works for now.
@@ -136,6 +143,7 @@ impl Riggy {
         let mut settings = self.settings.lock().unwrap();
         let before = settings.clone();
         change(&mut settings);
+        *settings = possible(settings.clone(), self.view.as_ref());
         if *settings != before {
             self.keep(&settings);
             self.adapt(&before, &settings);
@@ -150,6 +158,7 @@ impl Riggy {
         };
         let known = std::mem::replace(&mut *self.stored.lock().unwrap(), read.clone());
         if read != known {
+            let read = possible(read, self.view.as_ref());
             let before = std::mem::replace(&mut *settings, read);
             self.adapt(&before, &settings);
         }
@@ -189,8 +198,8 @@ impl Riggy {
                 settings.view.shown
             };
         }
-        if wanted_card(&settings.view) != wanted_card(&before.view) {
-            self.view.run(wanted_card(&settings.view));
+        if settings.view.stage() != before.view.stage() {
+            self.view.run(settings.view.stage());
         }
         if settings.start.at_login != before.start.at_login
             && let Err(err) = self.autostart.set(settings.start.at_login)
@@ -253,21 +262,27 @@ impl Riggy {
         Answer::Speaking
     }
 
-    /// Changes the sessions and tells the views if another one is shown now, or in another state.
+    /// Changes the sessions and tells the views what has changed for them.
     fn change_sessions(&self, change: impl FnOnce(&mut Sessions)) {
         let mut sessions = self.sessions.lock().unwrap();
-        let before = sessions.shown().cloned();
+        let before = (sessions.shown().cloned(), sessions.contents());
         change(&mut sessions);
-        let now = sessions.shown().cloned();
-        if now != before {
-            self.audience.tell(&Event::Shown(now));
+        let (shown, contents) = (sessions.shown().cloned(), sessions.contents());
+        if shown != before.0 {
+            self.audience.tell(&Event::Shown(shown));
+        }
+        if contents != before.1 {
+            self.audience.tell(&Event::Monitors(contents));
         }
     }
 }
 
-/// The card the view has to run on; none if it is not wanted.
-fn wanted_card(view: &ViewSettings) -> Option<GraphicsCard> {
-    (view.shown != View::Off).then(|| view.card())
+/// The settings, with the mascot instead of a room that is not there.
+fn possible(mut settings: Settings, view: &dyn ViewProgram) -> Settings {
+    if settings.view.shown.is_room() && !view.has_room() {
+        settings.view.shown = View::Mascot;
+    }
+    settings
 }
 
 fn shown_or_mascot(view: View) -> View {
@@ -444,6 +459,19 @@ mod tests {
         riggy.toggle_view();
         assert_eq!(view.last(), Some(true));
         assert_eq!(riggy.settings().view.shown, View::RoomTall);
+    }
+
+    #[test]
+    fn without_a_room_the_mascot_is_shown() {
+        let Scene {
+            riggy, store, view, ..
+        } = scene(false);
+        view.take_room_away();
+        riggy.show(View::RoomWide);
+        assert_eq!(riggy.settings().view.shown, View::Mascot);
+        store.settings.lock().unwrap().view.shown = View::RoomTall;
+        riggy.read_settings();
+        assert_eq!(riggy.settings().view.shown, View::Mascot);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use godot::prelude::*;
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::{Look, Rgb};
 
-use crate::avatar::{AvatarRig, Travel};
+use crate::avatar::{AvatarRig, Glow, Travel};
 use crate::hologram::{Hologram, Shown};
 use crate::motion::{Glide, eased};
 use crate::projection;
@@ -195,6 +195,14 @@ impl AvatarRig for Drone {
         );
         self.shine();
     }
+
+    fn glow(&self) -> Glow {
+        let [red, green, blue] = self.look.holo_color.channels();
+        Glow {
+            colour: Color::from_rgb(red, green, blue),
+            strength: self.hologram_strength(),
+        }
+    }
 }
 
 impl Drone {
@@ -308,16 +316,18 @@ impl Drone {
         }
     }
 
+    /// How bright the main hologram is; 1 is its usual light.
+    fn hologram_strength(&self) -> f32 {
+        let (dark, bright) = VOICE_LIGHT;
+        let voice = dark + (bright - dark) * self.lights.voice;
+        self.look.holo_strength * (1.0 + (voice - 1.0) * self.lights.speaking)
+    }
+
     /// Sets the light of the main hologram. All other lights are constant.
     fn shine(&mut self) {
         let lights = self.lights;
-        let (dark, bright) = VOICE_LIGHT;
-        let voice = dark + (bright - dark) * lights.voice;
         let values = [
-            (
-                "holo_strength",
-                self.look.holo_strength * (1.0 + (voice - 1.0) * lights.speaking),
-            ),
+            ("holo_strength", self.hologram_strength()),
             ("drawn", lights.drawn),
             ("turning", f32::from(u8::from(lights.turning))),
         ];

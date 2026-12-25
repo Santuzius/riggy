@@ -1,12 +1,13 @@
 //! Stand-ins for the adapters, for the tests of the services.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::ports::{
     Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{GraphicsCard, Settings, SpeechSettings, Words};
+use riggy_domain::settings::{Settings, SpeechSettings, Stage, Words};
 use riggy_domain::speech::{Loudness, ServerState, Utterance};
 
 /// Keeps the settings in memory.
@@ -104,17 +105,26 @@ impl Playback for FakePlayback {
 
 /// Stands in for everything that is only switched on and off, and keeps the order.
 #[derive(Clone, Default)]
-pub struct FakeSwitch(pub Arc<Mutex<Vec<bool>>>);
+pub struct FakeSwitch(pub Arc<Mutex<Vec<bool>>>, Arc<AtomicBool>);
 
 impl FakeSwitch {
     pub fn last(&self) -> Option<bool> {
         self.0.lock().unwrap().last().copied()
     }
+
+    /// As a view it has a room before that.
+    pub fn take_room_away(&self) {
+        self.1.store(true, Ordering::Relaxed);
+    }
 }
 
 impl ViewProgram for FakeSwitch {
-    fn run(&self, card: Option<GraphicsCard>) {
-        self.0.lock().unwrap().push(card.is_some());
+    fn run(&self, stage: Option<Stage>) {
+        self.0.lock().unwrap().push(stage.is_some());
+    }
+
+    fn has_room(&self) -> bool {
+        !self.1.load(Ordering::Relaxed)
     }
 }
 

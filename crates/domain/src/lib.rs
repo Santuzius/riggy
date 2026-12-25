@@ -4,6 +4,7 @@ pub mod agent;
 pub mod language;
 pub mod look;
 pub mod messages;
+pub mod monitors;
 pub mod ports;
 pub mod screens;
 pub mod settings;

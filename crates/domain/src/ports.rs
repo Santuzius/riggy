@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::agent::{AgentId, Message};
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
-use crate::settings::{GraphicsCard, Settings, SpeechSettings, Words};
+use crate::settings::{Settings, SpeechSettings, Stage, Words};
 use crate::speech::{Loudness, ServerState, Utterance};
 
 /// What Riggy learns from an agent, whatever way it takes.
@@ -30,14 +30,18 @@ pub trait SettingsStore: Send + Sync {
 
 /// The program that shows Riggy.
 pub trait ViewProgram: Send + Sync {
-    /// Sees to it that it runs on this card, or not at all. What it shows it learns from the core. Returns at once.
-    fn run(&self, card: Option<GraphicsCard>);
+    /// Sees to it that it runs on this stage, or not at all. What it shows it learns from the core. Returns at once.
+    fn run(&self, stage: Option<Stage>);
+    /// Whether there is a room to show Riggy in. Builds for developers may have none.
+    fn has_room(&self) -> bool;
 }
 
 /// What the mascot needs from the window manager.
 pub trait WindowManager {
     /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
     fn keep_as_mascot(&self, window: u32);
+    /// Lets the user resize the window only in this format, width to height. Has to be repeated after the program has given it a size.
+    fn keep_format(&self, window: u32, format: (u32, u32));
     /// Gives the window its place and its size in one go, also beyond the edges of the screen.
     fn place(&self, window: u32, area: Area);
     /// As they were at most some seconds ago.
