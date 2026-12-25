@@ -207,15 +207,16 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode, to copy
 		- [x] View and autostart
 10. [ ] **Agent browser**
-	1. [ ] `web-renderer` with the browsers people have, in [agent-browser-nix](https://github.com/Santuzius/agent-browser-nix) on the branch `installed-browser`; the present version gets the tag `v0.1.0`
+	1. [ ] `web-renderer` with the browsers people have, in [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) (formerly agent-browser-nix) on the branch `installed-browser`
+		- [x] The version before the change has the tag `v0.1.0`; it is the last one with a Nix flake and a Home Manager module
 		- [ ] Reading needs no choice: any installed Chromium-based browser, invisible, in private sessions without the user's sign-ins. If there is none, or it fails, Playwright's Chromium as before.
 		- [ ] Over the direct DevTools connection (`Tab` in `agent_vivaldi.py`), because Playwright hangs with an invisible Vivaldi. It still lacks pagination, forms, rows to click, iframes, blocking of images and PDFs, and has to wait until a button can be clicked.
 		- [ ] A script reads the same pages the old and the new way and compares the text; load-more, pagination, forms and rows are tested on real pages
 		- [ ] Windows with Edge, tested by the user
 		- [ ] Into `main` with the old way as the default and a setting for the new one; the default changes later. Playwright stays as an optional extra for scripts with `--python`.
-		- [ ] Separately, straight to `main`: the Nix package without Firefox, WebKit and the large Chromium, which it never starts (about 0.8 instead of 2.5 GB)
+		- [ ] `agent-browser` in Python instead of a Linux script and the Home Manager module: starts the chosen browser with its own profile, installs the extensions and adds the entry in the application menu, also on Windows and with Chrome or Edge
 	2. [ ] `riggy-browser`, the second MCP server: passes on the tools of `web-renderer` and Browser MCP, which run as child processes, several calls side by side. New tool `show_page(url, reason, text)` with the reasons `sign_in`, `check` and `result`. Tools whose program is missing are not offered.
-	3. [ ] The core starts the browser at the first need, minimised, with the profile, DevTools port, window class and extensions of today (Browser MCP, Consent-O-Matic, Fingerprint Spoofer; each can be unticked). `agent-browser` finds it on its port, so there is never a second one.
+	3. [ ] The core starts the browser at the first need by calling `agent-browser`, minimised, with the profile, DevTools port, window class and extensions of today (Browser MCP, Consent-O-Matic, Fingerprint Spoofer; each can be unticked). `agent-browser` finds it on its port, so there is never a second one.
 	4. [ ] The window comes to the front only for `show_page` or when the user asks: `riggy browser [URL]` and an entry in the tray menu. To be tried out first: whether Riggy can minimise, hide and raise the window of another program reliably.
 	5. [ ] Cleaning up without the agents' help: an agent's tabs close when it reports `done`, leaves, or has not used them for 5 minutes; the browser ends 5 minutes after its last use. A page shown to the user stays until they close it. To be checked: whether sign-ins without "stay signed in" survive this.
 	6. [ ] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
@@ -228,7 +229,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
 		- [x] Core, view and speech server
-		- [ ] `web-renderer`, or how it gets installed, once its size without its own Chromium is known
+		- [ ] `web-renderer`, or how it gets installed, once its size without its own Chromium is known. To be tested on NixOS too, since it no longer has a Nix package of its own; if needed, Riggy's flake packages it.
 	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS.
 	4. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
 	5. [ ] New README with screenshots and setup
