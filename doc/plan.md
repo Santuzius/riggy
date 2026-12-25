@@ -160,7 +160,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] [`doc/room.md`](room.md): one command, expected result, how to change the layout
 	2. [x] Build one small room from the parts of the kit. Only the parts, materials and textures it uses are taken over; pieces joined by material, no collision shapes, textures at most 2K and compressed for the GPU.
 		- [x] Console wall on the left, large screen on the back wall, window bay on the right, landing pad on hard floor, crates apart, space for Riggy to fly
-		- [x] The console wall stands a metre further out, so there is more space and nothing is open behind it. Everything on it can be reached.
+		- [x] The console wall stands one and a half metres further out, so there is more space and nothing is open behind it. Everything on it can be reached.
 		- [x] A swivel chair at the console, made by script because the kit has none
 		- [x] Riggy hovers above the landing pad
 		- [x] Pictures of both formats, looked through by the user
@@ -175,9 +175,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] The chair moves along the console towards the viewer, so that it hides no monitor.
 		- [x] The landing pad goes.
 		- [x] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
-		- [ ] Before step 9: the light of Riggy's hologram is mirrored only on Riggy's own body, nowhere else in the room. At present it leaves an orange dot on the window pane.
+		- [x] The light of Riggy's hologram is mirrored only on Riggy's own body, nowhere else in the room. Its soft glow on the walls stays.
 		- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
-			- [ ] Before step 9: test pictures with a second Riggy, since the corner between the console wall and the left monitor looks too narrow. To compare: the present layout, and both monitors moved to the right, so that the first Riggy hovers in front of the window bay. The user decides by the pictures.
+			- [x] Space for the second Riggy: the console wall stands half a metre further to the left, which opens no gap, so the corner is as wide as the one on the right. Tested in pictures with two Riggies.
 		- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
 		- [x] Monitors
 			- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
@@ -186,13 +186,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 			- [x] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
 		- [x] Camera and mouse
 			- [x] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
-			- [x] The right mouse button turns Riggy as in mascot mode.
-8. [ ] **States and animations** as in the [table](#states)
+			- [x] The right mouse button turns Riggy as in mascot mode, but only if the click hits Riggy itself.
+8. [x] **States and animations** as in the [table](#states)
 	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
 	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see 6.8.
 	3. [x] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
 	4. [x] Monitor content for each state: Riggy's ring when idle, otherwise the state and the last message. Information for the user comes first, so the random holograms stay with Riggy and do not appear on the monitors.
-	5. [ ] Check for flicker while speaking.
+	5. [x] No flicker while speaking: with real sentences the hologram has at most two strong swings per second, and the room next to Riggy changes by about 1 % at most from one picture to the next.
 9. [ ] **Settings GUI and setup routine**
 	1. [ ] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode as a window.
 	2. [ ] Pages
