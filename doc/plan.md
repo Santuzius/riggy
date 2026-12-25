@@ -225,8 +225,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] `riggy-browser` starts the agent browser itself when Browser MCP finds none, so that `browser` also works without the core
 		- [x] Tested with the real programs and throwaway profiles in Vivaldi, with the click on "Allow"
 		- [ ] In the released AppImage and the Nix package: the links are there, not tested before the next pre-release
-	3. [ ] The agent browser starts minimised. The rest is there: `agent-web-renderer browser` finds it on its port, so there is never a second one, whoever starts it.
-	4. [ ] The window comes to the front only for `show_page` or when the user asks: `riggy browser [URL]` and an entry in the tray menu. To be tried out first: whether Riggy can minimise, hide and raise the window of another program reliably.
+	3. [x] The agent browser starts minimised, in agent-web-renderer (`web_renderer/window.py`), so also without Riggy
+		- [x] KDE Plasma: a KWin script minimises the window in the moment it appears and keeps the taskbar from highlighting it with every tab an agent opens. It is loaded for the session, not installed, and replaces the window rule of the old Home Manager module.
+		- [x] Other desktops: DevTools minimises it, after it was visible for about 0.2 seconds. Tested on KDE with the script turned off, with Vivaldi and Chromium.
+		- [ ] Windows, macOS and GNOME not tested
+	4. [x] The window comes to the front only for `show_page` or when the user asks: `riggy browser [URL]`, the entry "Agent browser" in the tray menu, and the entry in the application menu. All go through `agent-web-renderer browser show [URL]`.
+		- [x] Tried out: minimising, hiding from the taskbar and raising the window of another program works reliably on KDE Plasma through KWin scripts, also from another virtual desktop. DevTools alone cannot raise it there, since KWin refuses that while the user works in another window. Tabs that agents open leave the window minimised.
+		- [x] At the very first start of a profile the welcome page of Browser MCP can lie in front of the shown page, once
 	5. [ ] Cleaning up without the agents' help: an agent's tabs close when it reports `done`, leaves, or has not used them for 5 minutes; the browser ends 5 minutes after its last use. A page shown to the user stays until they close it. To be checked: whether sign-ins without "stay signed in" survive this.
 	6. [ ] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
 	7. [ ] Page "Browser" in the settings and its part of the setup
