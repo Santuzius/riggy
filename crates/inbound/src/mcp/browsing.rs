@@ -1,17 +1,16 @@
 //! Everything around web pages: the tools of agent-web-renderer and Browser MCP, which are passed on, and `show_page`.
 
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{Page, PageReason, ReadPage, ReadingPlace, Said};
+use riggy_domain::agent::{Page, PageReason, Said};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Client, Event, Request};
 use riggy_domain::ports::{AgentBrowser, LinkClosed, ToolProgram};
 use serde_json::{Value, json};
 
-use super::passing::{Absence, PassedOn, Running};
-use super::tabs::{OwnTab, Tabs, own_tabs};
+use super::passing::{Absence, PassedOn};
+use super::tabs::{Tabs, own_tabs};
 use super::{Connect, Core, Present, Tools, codes, failed, language, text};
 
 const READING: &str = include_str!("reading.md");
@@ -27,10 +26,8 @@ const OPENING: Duration = Duration::from_secs(40);
 const CONNECTING: Duration = Duration::from_secs(20);
 /// How long the core may take to say what the agent has said.
 const ASKING: Duration = Duration::from_secs(5);
-/// How long Browser MCP may take for a command of Riggy, when it still works through those of the agent.
-const ONE_COMMAND: Duration = Duration::from_secs(30);
-/// Where agent-web-renderer names the pages it has opened for a call, in the metadata of the result: a list of objects with `url`, `title` and `browser` (`agent` or `headless`).
-const PAGES: &str = "agent-web-renderer/pages";
+/// How long Browser MCP may take to close a tab, when it still works through commands of the agent.
+const CLOSING: Duration = Duration::from_secs(30);
 /// How the answer of Browser MCP begins while there is no browser for it. Nothing has been done then.
 const NO_BROWSER: &str = "No browser is connected";
 
@@ -51,23 +48,12 @@ pub struct Browsing<'a> {
     browser_mcp: Option<Arc<PassedOn>>,
     tabs: Tabs,
     browser: Box<dyn AgentBrowser>,
-    news: Sender<News>,
-    news_to_report: Mutex<Receiver<News>>,
-}
-
-/// What the agent has just done with web pages.
-enum News {
-    /// agent-web-renderer has opened these for it.
-    Read(Vec<ReadPage>),
-    /// It has used its tabs, which may show other pages now. These were in them only in between.
-    UsedTabs(Vec<ReadPage>),
 }
 
 impl<'a> Browsing<'a> {
     pub fn new(connect: &'a Connect<'a>, settings: &'a Present<'a>, programs: Programs) -> Self {
         let installed =
             |program: Arc<dyn ToolProgram>| program.is_installed().then(|| PassedOn::new(program));
-        let (news, news_to_report) = mpsc::channel();
         Self {
             settings,
             core: Mutex::new(Core::new(connect)),
@@ -76,40 +62,6 @@ impl<'a> Browsing<'a> {
             browser_mcp: installed(programs.browser_mcp),
             tabs: Tabs::default(),
             browser: programs.browser,
-            news,
-            news_to_report: Mutex::new(news_to_report),
-        }
-    }
-
-    /// Tells the core which pages the agent has opened, for as long as this runs. The agent does not wait for it.
-    pub fn report(&self) {
-        self.report_all(self.news_to_report.lock().unwrap().iter());
-    }
-
-    fn report_all(&self, news: impl Iterator<Item = News>) {
-        let mut known = Vec::new();
-        for news in news {
-            let pages = match news {
-                News::Read(pages) => pages,
-                News::UsedTabs(mut pages) => {
-                    let Some((_, tabs)) = self.own_tabs() else {
-                        continue;
-                    };
-                    let is_new = |tab: &&OwnTab| is_web(&tab.url) && !known.contains(*tab);
-                    pages.extend(
-                        tabs.iter()
-                            .filter(is_new)
-                            .map(|tab| read_in_tab(&tab.url, &tab.title)),
-                    );
-                    known = tabs;
-                    pages
-                }
-            };
-            if !pages.is_empty() {
-                let client = Client::Browser(self.agent.lock().unwrap().clone());
-                // Without a core nobody wants to know.
-                let _ = (self.core.lock().unwrap()).tell(&client, &Request::HasRead(pages));
-            }
         }
     }
 
@@ -139,19 +91,20 @@ impl<'a> Browsing<'a> {
 
     /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
     fn close_tabs(&self) {
-        if let Some((browser_mcp, tabs)) = self.own_tabs() {
-            for tab in tabs {
-                let _ = command(&browser_mcp, &format!("tab close {}", tab.number));
-            }
+        let program = self.browser_mcp.as_ref();
+        let Some(Ok(running)) = program.map(|program| program.running(Instant::now())) else {
+            return;
+        };
+        let answer = |commands: String| {
+            running.call_within(Some(CLOSING), "browser", &json!({ "commands": commands }))
+        };
+        let Ok(list) = answer("tab list".into()) else {
+            return;
+        };
+        let list = list["content"][0]["text"].as_str().unwrap_or_default();
+        for tab in own_tabs(list) {
+            let _ = answer(format!("tab close {tab}"));
         }
-    }
-
-    /// The tabs the agent has opened, and Browser MCP, which knows them; none if it does not run.
-    fn own_tabs(&self) -> Option<(Arc<Running>, Vec<OwnTab>)> {
-        let running = self.browser_mcp.as_ref()?.running(Instant::now()).ok()?;
-        let list = command(&running, "tab list").ok()?;
-        let tabs = own_tabs(list["content"][0]["text"].as_str().unwrap_or_default());
-        Some((running, tabs))
     }
 
     /// The programs that are installed.
@@ -183,17 +136,11 @@ impl<'a> Browsing<'a> {
                         .browser_mcp
                         .as_ref()
                         .is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program));
-                    let (result, news) = if is_browser_mcp {
-                        let result = self.tabs.used(|| self.with_browser(call));
-                        let pages = pages_between(arguments, &result);
-                        (result, News::UsedTabs(pages))
+                    return Some(if is_browser_mcp {
+                        self.tabs.used(|| self.with_browser(call))
                     } else {
-                        let mut result = call();
-                        let pages = pages_in(&mut result);
-                        (result, News::Read(pages))
-                    };
-                    let _ = self.news.send(news);
-                    return Some(result);
+                        call()
+                    });
                 }
                 Ok(_) => {}
                 Err(Absence::StillStarting) => {
@@ -319,74 +266,6 @@ impl Tools for Browsing<'_> {
     }
 }
 
-fn command(browser_mcp: &Running, command: &str) -> Result<Value, String> {
-    browser_mcp.call_within(
-        Some(ONE_COMMAND),
-        "browser",
-        &json!({ "commands": command }),
-    )
-}
-
-fn read_in_tab(url: &str, title: &str) -> ReadPage {
-    ReadPage {
-        url: url.into(),
-        title: title.into(),
-        place: ReadingPlace::AgentBrowser,
-    }
-}
-
-/// The pages that one call of `browser` has opened and left again: all but the last one of its commands `goto URL`, as far as they worked. The tabs show the last one, wherever it has led.
-fn pages_between(arguments: &Value, result: &Value) -> Vec<ReadPage> {
-    let commands = arguments["commands"].as_str().unwrap_or_default();
-    let told = result["content"][0]["text"].as_str().unwrap_or_default();
-    let mut pages: Vec<ReadPage> = commands
-        .lines()
-        .map(str::trim)
-        .filter(|command| {
-            told.lines()
-                .any(|line| line.strip_prefix("✓ ") == Some(command))
-        })
-        .filter_map(|command| command.strip_prefix("goto "))
-        .filter(|url| is_web(url))
-        .map(|url| read_in_tab(url, ""))
-        .collect();
-    pages.pop();
-    pages
-}
-
-/// Takes the pages agent-web-renderer has opened out of its result, since they are not meant for the agent.
-fn pages_in(result: &mut Value) -> Vec<ReadPage> {
-    let Some(metadata) = result["_meta"].as_object_mut() else {
-        return Vec::new();
-    };
-    let pages = metadata.remove(PAGES).unwrap_or_default();
-    if metadata.is_empty() {
-        result.as_object_mut().map(|result| result.remove("_meta"));
-    }
-    let page = |page: &Value| {
-        Some(ReadPage {
-            url: page["url"].as_str().filter(|url| is_web(url))?.into(),
-            title: page["title"].as_str().unwrap_or_default().into(),
-            place: if page["browser"] == "agent" {
-                ReadingPlace::AgentBrowser
-            } else {
-                ReadingPlace::PrivateSession
-            },
-        })
-    };
-    let pages = pages.as_array().into_iter().flatten();
-    pages.filter_map(page).collect()
-}
-
-/// Whether this is the address of a web page. Local files and the browser's own pages are something else.
-fn is_web(url: &str) -> bool {
-    let is_web = ["http://", "https://"].iter().any(|scheme| {
-        url.get(..scheme.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-    });
-    is_web && !url.contains(|c: char| c.is_whitespace() || c.is_control())
-}
-
 fn lacks_browser(result: &Value) -> bool {
     result["isError"] == true
         && result["content"][0]["text"]
@@ -437,8 +316,12 @@ fn show_page_tool(languages: &[Language]) -> Value {
 fn page(arguments: &Value, languages: &[Language]) -> Result<Page, String> {
     let argument = |name: &str| arguments[name].as_str().unwrap_or_default().trim();
     let url = argument("url");
-    // Nothing else should be opened for the user.
-    if !is_web(url) {
+    let is_web = ["http://", "https://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    // Local files and the browser's own pages are nothing an agent should open for the user.
+    if !is_web || url.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return Err(format!("Error: {url:?} is no address of a web page."));
     }
     let text = argument("text");
@@ -467,7 +350,7 @@ mod tests {
     use super::*;
 
     /// A program with these tools. What a call returns depends on the tool:
-    /// `slow` waits for a call of `fast`, unless there was one before, `end` ends the program, `browser` needs a browser, `read` names the pages in its arguments, everything else returns its arguments.
+    /// `slow` waits for a call of `fast`, unless there was one before, `end` ends the program, `browser` needs a browser, everything else returns its arguments.
     struct FakeProgram {
         tools: &'static [&'static str],
         is_installed: bool,
@@ -538,12 +421,6 @@ mod tests {
                                     request["params"]["arguments"].to_string()
                                 })
                             }
-                            "read" => {
-                                let mut result = text("Read");
-                                result["_meta"] =
-                                    json!({ PAGES: request["params"]["arguments"]["pages"] });
-                                result
-                            }
                             _ => text(request["params"]["arguments"].to_string()),
                         },
                         _ => continue,
@@ -586,22 +463,14 @@ mod tests {
     }
 
     /// A core that shows every page but broken ones.
-    struct FakeLink {
-        event: Option<Event>,
-        pages_read: Arc<Mutex<Vec<ReadPage>>>,
-    }
+    struct FakeLink(Option<Event>);
 
     impl CoreLink for FakeLink {
         fn send(&mut self, request: &Request) -> Result<(), LinkClosed> {
-            let page = match request {
-                Request::ShowPage(page) => page,
-                Request::HasRead(pages) => {
-                    self.pages_read.lock().unwrap().extend(pages.clone());
-                    return Ok(());
-                }
-                _ => unreachable!("nothing else is asked for"),
+            let Request::ShowPage(page) = request else {
+                unreachable!("nothing else is asked for");
             };
-            self.event = Some(if page.url.contains("broken") {
+            self.0 = Some(if page.url.contains("broken") {
                 Event::Trouble("no".into())
             } else {
                 Event::PageShown(Answer::Speaking)
@@ -610,7 +479,7 @@ mod tests {
         }
 
         fn event(&mut self, _: Duration) -> Result<Option<Event>, LinkClosed> {
-            Ok(self.event.take())
+            Ok(self.0.take())
         }
     }
 
@@ -620,22 +489,9 @@ mod tests {
         browser_mcp: &Arc<FakeProgram>,
         lines: &[Value],
     ) -> Vec<Value> {
-        told_core(renderer, browser_mcp, lines).0
-    }
-
-    /// The replies, and the pages the core has learnt of.
-    fn told_core(
-        renderer: &Arc<FakeProgram>,
-        browser_mcp: &Arc<FakeProgram>,
-        lines: &[Value],
-    ) -> (Vec<Value>, Vec<ReadPage>) {
-        let pages_read = Arc::<Mutex<Vec<ReadPage>>>::default();
         let connect = |client: Client| {
             assert_eq!(client, Client::Browser("Codex".into()));
-            Ok(Box::new(FakeLink {
-                event: None,
-                pages_read: pages_read.clone(),
-            }) as Box<dyn CoreLink>)
+            Ok(Box::new(FakeLink(None)) as Box<dyn CoreLink>)
         };
         let programs = Programs {
             renderer: renderer.clone(),
@@ -650,13 +506,12 @@ mod tests {
             .collect();
         let mut output = Vec::new();
         serve(&browsing, input.as_bytes(), &mut output).unwrap();
-        browsing.report_all(browsing.news_to_report.lock().unwrap().try_iter());
         browsing.leave();
-        let replies = String::from_utf8(output).unwrap();
-        let replies = replies.lines();
-        let replies = replies.map(|line| serde_json::from_str(line).unwrap());
-        let pages_read = pages_read.lock().unwrap().clone();
-        (replies.collect(), pages_read)
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 
     fn call(id: u32, tool: &str, arguments: Value) -> Value {
@@ -757,64 +612,8 @@ mod tests {
         }
         assert_eq!(browser_mcp.has_browser.load(Ordering::Relaxed), 1);
         // The agent's tab closes when it leaves.
-        let turn = ["goto", "tab list", "tab list", "tab close 5"];
+        let turn = ["goto", "tab list", "tab close 5"];
         assert_eq!(*browser_mcp.commands.lock().unwrap(), turn.repeat(2));
-    }
-
-    #[test]
-    fn the_core_learns_which_pages_were_read_and_the_agent_does_not() {
-        let renderer = Arc::new(FakeProgram::new(&["read"]));
-        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
-        let pages = json!([
-            { "url": "https://example.net", "title": "News", "browser": "headless" },
-            { "url": "https://example.net/mail", "title": "Mail", "browser": "agent" },
-            { "url": "about:blank", "title": "", "browser": "agent" },
-        ]);
-        let (replies, mut read) = told_core(
-            &renderer,
-            &browser_mcp,
-            &[
-                call(1, "read", json!({ "pages": pages })),
-                call(2, "browser", json!({ "commands": "goto" })),
-                call(3, "browser", json!({ "commands": "click" })),
-            ],
-        );
-        assert_eq!(reply(&replies, 1)["result"], text("Read"));
-        read.sort_by(|one, other| one.url.cmp(&other.url));
-        let page = |url: &str, title: &str, place| ReadPage {
-            url: url.into(),
-            title: title.into(),
-            place,
-        };
-        assert_eq!(
-            read,
-            [
-                page("https://example.net", "News", ReadingPlace::PrivateSession),
-                page(
-                    "https://example.net/mail",
-                    "Mail",
-                    ReadingPlace::AgentBrowser
-                ),
-                // The agent's own tab, once, and not that of the user.
-                page("https://example.org", "", ReadingPlace::AgentBrowser),
-            ]
-        );
-    }
-
-    #[test]
-    fn pages_that_one_call_opens_and_leaves_are_known() {
-        let commands = json!({ "commands": "goto https://a.org\nget text\n goto https://b.org\ngoto https://broken.org\ngoto https://c.org" });
-        let told = text(
-            "✓ goto https://a.org\nPage text\n✓ goto https://b.org\n✗ goto https://broken.org\n✓ goto https://c.org",
-        );
-        let urls = |pages: Vec<ReadPage>| -> Vec<String> {
-            pages.into_iter().map(|page| page.url).collect()
-        };
-        assert_eq!(
-            urls(pages_between(&commands, &told)),
-            ["https://a.org", "https://b.org"]
-        );
-        assert!(pages_between(&json!({}), &text("")).is_empty());
     }
 
     #[test]

@@ -94,38 +94,13 @@ fn is_needed(idle: Duration, said: Option<Said>) -> bool {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnTab {
-    /// What Browser MCP calls it.
-    pub number: String,
-    pub title: String,
-    pub url: String,
-}
-
-/// The tabs that Browser MCP marks as the agent's in its answer to `tab list`, with lines like `* 12 "Title" — https://example.org (yours, active)`.
-pub fn own_tabs(list: &str) -> Vec<OwnTab> {
-    list.lines().filter_map(own_tab).collect()
-}
-
-/// None if the line is about something else.
-fn own_tab(line: &str) -> Option<OwnTab> {
-    let line = line
-        .strip_suffix(" (yours)")
-        .or_else(|| line.strip_suffix(" (yours, active)"))?;
-    let (number, rest) = line.trim_start_matches(['*', ' ']).split_once(' ')?;
-    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    // The title is the page's own and may contain anything, an address no spaces.
-    let (title, url) = rest.rsplit_once(" — ")?;
-    let title = title
-        .split_once('"')
-        .map_or("", |(_, title)| title.strip_suffix('"').unwrap_or(title));
-    Some(OwnTab {
-        number: number.into(),
-        title: title.into(),
-        url: url.into(),
-    })
+/// The numbers of the tabs that Browser MCP marks as the agent's in its answer to `tab list`, with lines like `* 12 "Title" — https://example.org (yours, active)`.
+pub fn own_tabs(list: &str) -> Vec<&str> {
+    list.lines()
+        .filter(|line| line.ends_with("(yours)") || line.ends_with("(yours, active)"))
+        .filter_map(|line| line.trim_start_matches(['*', ' ']).split(' ').next())
+        .filter(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -186,19 +161,8 @@ mod tests {
 
     #[test]
     fn only_the_agents_own_tabs_are_named() {
-        let list = "  3 \"Bank (yours)\" — https://example.org/a (active)\n* 12 \"A \"B\" — C\" — https://example.org (yours)\n  100001 [Vivaldi] \"\" — about:blank (yours, active)\nSeveral browsers are connected (yours)";
-        let tab = |number: &str, title: &str, url: &str| OwnTab {
-            number: number.into(),
-            title: title.into(),
-            url: url.into(),
-        };
-        assert_eq!(
-            own_tabs(list),
-            [
-                tab("12", "A \"B\" — C", "https://example.org"),
-                tab("100001", "", "about:blank"),
-            ]
-        );
+        let list = "  3 \"Bank (yours)\" — https://example.org/a (active)\n* 12 \"Mine\" — https://example.org (yours)\n  100001 [Vivaldi] \"\" — about:blank (yours, active)\nSeveral browsers are connected (yours)";
+        assert_eq!(own_tabs(list), ["12", "100001"]);
         assert!(own_tabs("(no tabs)").is_empty());
     }
 }

@@ -1,20 +1,17 @@
 //! The tray icon: the few things needed daily. Everything else is in the settings.
 
 mod icon;
-mod pages;
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ksni::blocking::TrayMethods;
 use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{Icon, MenuItem, ToolTip};
-use riggy_domain::agent::ReadingPlace;
 use riggy_domain::ports::Desktop;
 use riggy_domain::settings::{Settings, View};
 use riggy_domain::speech::ServerState;
-use riggy_services::{Entry, Riggy};
+use riggy_services::Riggy;
 
 use icon::{Icons, TrayState};
 
@@ -23,14 +20,6 @@ const VIEWS: [(&str, View); 3] = [
     ("Off", View::Off),
     ("Mascot on the desktop", View::Mascot),
     ("Window", View::Window),
-];
-/// Where agents read pages, above all those where they may have used the user's sign-ins.
-const PLACES: [(&str, ReadingPlace); 2] = [
-    (
-        "In the agent browser, with your sign-ins",
-        ReadingPlace::AgentBrowser,
-    ),
-    ("Without your sign-ins", ReadingPlace::PrivateSession),
 ];
 /// How often the tray looks for changes that did not come from its menu.
 const WATCH: Duration = Duration::from_secs(2);
@@ -77,33 +66,6 @@ impl RiggyTray {
         self.icons.pick(state, self.dark)
     }
 
-    fn show_browser(&self, url: Option<String>) {
-        let riggy = self.riggy.clone();
-        std::thread::spawn(move || riggy.show_browser(url.as_deref()));
-    }
-
-    /// What agents have read last, so that the user can check it; none before they have read anything. A click opens the page in the agent browser.
-    fn pages_read(&self) -> Option<MenuItem<Self>> {
-        let lists = PLACES.map(|(title, place)| (title, self.riggy.pages_read(place)));
-        let agents: HashSet<&str> = lists
-            .iter()
-            .flat_map(|(_, entries)| entries.iter().map(|entry| entry.agent.as_str()))
-            .collect();
-        let entry = |entry: &Entry| {
-            let url = entry.page.url.clone();
-            let label = pages::label(entry, agents.len() > 1);
-            action(&escaped(&label), "", move |tray| {
-                tray.show_browser(Some(url.clone()));
-            })
-        };
-        let mut items = Vec::new();
-        for (title, entries) in lists.iter().filter(|(_, entries)| !entries.is_empty()) {
-            items.push(heading((*title).into()));
-            items.extend(entries.iter().map(entry));
-        }
-        (!items.is_empty()).then(|| submenu("Pages agents read", items))
-    }
-
     /// How the speech does, and what the agent does if there is one.
     fn status(&self) -> Vec<String> {
         let speech = match self.riggy.server_state() {
@@ -120,25 +82,17 @@ impl RiggyTray {
     }
 }
 
-/// An underscore would mark the key that chooses the entry.
-fn escaped(label: &str) -> String {
-    label.replace('_', "__")
-}
-
 fn heading(label: String) -> MenuItem<RiggyTray> {
     StandardItem {
-        label: escaped(&label),
+        // An underscore would mark the key that chooses the entry.
+        label: label.replace('_', "__"),
         enabled: false,
         ..Default::default()
     }
     .into()
 }
 
-fn action(
-    label: &str,
-    icon: &str,
-    activate: impl Fn(&mut RiggyTray) + Send + 'static,
-) -> MenuItem<RiggyTray> {
+fn action(label: &str, icon: &str, activate: fn(&mut RiggyTray)) -> MenuItem<RiggyTray> {
     StandardItem {
         label: label.into(),
         icon_name: icon.into(),
@@ -246,9 +200,9 @@ impl ksni::Tray for RiggyTray {
         ]);
         if self.riggy.has_browser() {
             items.push(action("Agent browser", "internet-web-browser", |tray| {
-                tray.show_browser(None);
+                let riggy = tray.riggy.clone();
+                std::thread::spawn(move || riggy.show_browser());
             }));
-            items.extend(self.pages_read());
         }
         items.extend([
             action("Settings", "configure", |tray| {

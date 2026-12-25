@@ -118,7 +118,6 @@ fn serve_agent(
                 },
             )?,
             Request::LastSaid => send(stream, &Event::LastSaid(riggy.last_said(agent)))?,
-            Request::HasRead(pages) => riggy.has_read(agent, pages),
             _ => {}
         }
     }

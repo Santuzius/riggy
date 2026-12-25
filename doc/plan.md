@@ -239,13 +239,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Sign-ins survive this, also those without "stay signed in": Vivaldi keeps them anyway, Chromium only with `--restore-last-session` (tried out with both). Pages left over from an earlier session come back with it, but do not keep the browser running.
 		- [x] Tested with the real programs in Vivaldi, the browser's end in Chromium too
 		- [ ] Not covered: the tabs of an agent that is killed outright stay, and with them the browser. Windows and macOS not tested.
-	6. [x] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
-		- [x] Two lists of 10 under "Pages agents read": in the agent browser with the user's sign-ins, and without them, so that invisible reading does not push out what matters. Whether the user is signed in to a certain page is not known.
-		- [x] The site comes before the title, which could pretend to be another site. A click opens the page in the agent browser.
-		- [x] In the core's memory only, never in a file
-		- [x] agent-web-renderer names the pages in the metadata of its answers (`web_renderer/pages_read.py`), so another version of it without this leaves its pages out
-		- [x] Tested with the real programs and two agents
-	7. [ ] Page "Browser" in the settings and its part of the setup
+	6. [ ] Page "Browser" in the settings and its part of the setup
 		- [ ] Entries for `riggy-browser` next to those for `riggy-mcp`, to copy
 		- [ ] Agents never reach the user's own browser by accident if that has the extension of Browser MCP too: it opens new tabs in the browser the user looked at last
 		- [ ] Own profile in an installed browser (recommended, as today), a separate browser (Vivaldi, or Chromium), or none. Without Riggy the agent asks once, when it first needs the agent browser.
