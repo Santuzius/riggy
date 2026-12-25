@@ -29,11 +29,11 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 
 | Action | Effect |
 |---|---|
-| drag with the left button | moves Riggy; the place is kept per screen |
+| drag with the left button | Riggy flies after the mouse and lands where it is let go; the place is kept per screen |
 | drag with the right button | turns Riggy in every direction; this is where it sees the user from now on, so it looks there while it speaks, asks or shows a plan |
 | wheel | changes the size |
 
-The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on. `[view.look]` holds its colours and strengths.
+The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it. `[view.look]` holds its colours and strengths.
 
 ## Files
 | File | Content |

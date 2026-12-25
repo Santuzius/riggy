@@ -13,6 +13,16 @@ pub struct Glide {
 }
 
 impl Glide {
+    /// Rests there.
+    pub fn at(place: f32) -> Self {
+        Self { place, speed: 0.0 }
+    }
+
+    /// How far it comes per second at this moment.
+    pub fn speed(self) -> f32 {
+        self.speed
+    }
+
     /// The movement `delta` seconds later. Most of the way takes `4 / rate` seconds.
     pub fn towards(self, goal: f32, rate: f32, delta: f32) -> Self {
         // A spring with critical damping, solved exactly.

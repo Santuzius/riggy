@@ -48,6 +48,12 @@ impl Settings {
         } else {
             MascotSettings::default().tilt
         };
+        mascot.flight_time = if mascot.flight_time.is_finite() {
+            let (shortest, longest) = MascotSettings::FLIGHT_TIMES;
+            mascot.flight_time.clamp(shortest, longest)
+        } else {
+            MascotSettings::default().flight_time
+        };
         let look = &mut self.view.look;
         for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
             *strength = if strength.is_finite() {
@@ -160,6 +166,8 @@ pub struct MascotSettings {
     pub turn: f32,
     /// How far it is turned down, in degrees.
     pub tilt: f32,
+    /// How many seconds it needs to catch up with the mouse that drags it.
+    pub flight_time: f32,
     pub card: GraphicsCard,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
     pub places: Vec<Place>,
@@ -170,6 +178,8 @@ impl MascotSettings {
     pub const SIZES: (u32, u32) = (120, 2000);
     /// How far it can be turned up and down, in degrees.
     pub const TILT_LIMIT: f32 = 90.0;
+    /// The shortest and the longest flight time.
+    pub const FLIGHT_TIMES: (f32, f32) = (0.1, 5.0);
 }
 
 impl Default for MascotSettings {
@@ -178,6 +188,7 @@ impl Default for MascotSettings {
             size: 420,
             turn: -18.0,
             tilt: 0.0,
+            flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
             places: Vec::new(),
         }
