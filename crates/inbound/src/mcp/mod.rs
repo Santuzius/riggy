@@ -1,0 +1,325 @@
+//! The MCP servers of one agent, over stdin and stdout: [`speaking`] with the voice, [`browsing`] with everything around web pages.
+//!
+//! They serve both kinds of clients the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) knows: those that open with `initialize` (up to revision 2025-11-25) and those that send version and name with every request.
+
+use std::io::{self, BufRead, Write};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use riggy_domain::language::Language;
+use riggy_domain::messages::{Client, Event, Request};
+use riggy_domain::ports::{CoreLink, LinkClosed};
+use riggy_domain::settings::Settings;
+use serde_json::{Value, json};
+
+pub mod browsing;
+mod passing;
+pub mod speaking;
+
+/// The revision without a handshake.
+const MODERN_VERSION: &str = "2026-07-28";
+/// The revisions with a handshake, the newest first.
+const HANDSHAKE_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const UNKNOWN_METHOD: i64 = -32601;
+const UNSUPPORTED_VERSION: i64 = -32022;
+
+/// Connects to the core as this client.
+pub type Connect<'a> = dyn Fn(Client) -> Result<Box<dyn CoreLink>, LinkClosed> + Sync + 'a;
+
+/// The settings at this moment: the user may change them while the agent runs.
+pub type Present<'a> = dyn Fn() -> Settings + Sync + 'a;
+
+/// What one server offers.
+pub trait Tools: Sync {
+    const NAME: &'static str;
+    const TITLE: &'static str;
+    /// Whether a request may be answered while an earlier one still waits.
+    const SIDE_BY_SIDE: bool;
+
+    /// The agent says who it is, with its name as people write it.
+    fn meet(&self, agent: &str);
+    /// What the agent is told to do.
+    fn instructions(&self) -> Option<String>;
+    /// The tools there are now, and whether more may come.
+    fn tools(&self) -> (Vec<Value>, bool);
+    /// Returns once no more tools come, and whether there are any new ones.
+    fn all_there(&self) -> bool {
+        false
+    }
+    /// The result of a call; none if there is no such tool.
+    fn call(&self, tool: &str, arguments: &Value) -> Option<Value>;
+}
+
+struct Failure {
+    code: i64,
+    message: String,
+    data: Value,
+}
+
+/// Answers the requests in `input` until it ends.
+pub fn serve<T: Tools>(
+    tools: &T,
+    input: impl BufRead,
+    output: impl Write + Send,
+) -> io::Result<()> {
+    let output = Mutex::new(output);
+    let send = |message: Value| {
+        let mut output = output.lock().unwrap();
+        writeln!(output, "{message}")?;
+        output.flush()
+    };
+    let answer = |id: Value, method: String, params: Value| {
+        let (reply, more_come) = match result(tools, &method, &params) {
+            Ok((result, more_come)) => (
+                json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                more_come,
+            ),
+            Err(Failure {
+                code,
+                message,
+                data,
+            }) => (
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message, "data": data } }),
+                false,
+            ),
+        };
+        send(reply)?;
+        if more_come && tools.all_there() {
+            send(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }))?;
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        for line in input.lines() {
+            let Ok(mut message) = serde_json::from_str::<Value>(&line?) else {
+                continue;
+            };
+            // Notifications carry no id and get no reply.
+            let (Some(id), Some(method)) = (
+                message.get("id").cloned(),
+                message["method"].as_str().map(str::to_owned),
+            ) else {
+                continue;
+            };
+            let params = message["params"].take();
+            let slow = matches!(method.as_str(), "tools/list" | "tools/call");
+            if T::SIDE_BY_SIDE && slow {
+                // If the agent is gone, the input ends too.
+                scope.spawn(move || -> io::Result<()> { answer(id, method, params) });
+            } else {
+                answer(id, method, params)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The result of a request, and whether more tools than those in it may come.
+fn result<T: Tools>(tools: &T, method: &str, params: &Value) -> Result<(Value, bool), Failure> {
+    let version = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    if let Some(version) = version
+        && version != MODERN_VERSION
+    {
+        let data = json!({ "supported": [MODERN_VERSION], "requested": version });
+        return Err(Failure {
+            code: UNSUPPORTED_VERSION,
+            message: "Unsupported protocol version".into(),
+            data,
+        });
+    }
+    for client in [
+        &params["_meta"]["io.modelcontextprotocol/clientInfo"],
+        &params["clientInfo"],
+    ] {
+        if let Some(name) = client["title"].as_str().or(client["name"].as_str()) {
+            tools.meet(&agent_name(name));
+        }
+    }
+    let mut more_come = false;
+    let mut result = match method {
+        "initialize" => handshake::<T>(params["protocolVersion"].as_str().unwrap_or_default()),
+        "server/discover" => discovery::<T>(),
+        "ping" => json!({}),
+        "tools/list" => {
+            let (list, incomplete) = tools.tools();
+            more_come = incomplete;
+            json!({ "tools": list })
+        }
+        "tools/call" => {
+            let tool = params["name"].as_str().unwrap_or_default();
+            tools
+                .call(tool, &params["arguments"])
+                .ok_or_else(|| unknown(format!("Unknown tool: {tool}")))?
+        }
+        _ => return Err(unknown(format!("Unknown method: {method}"))),
+    };
+    if matches!(method, "initialize" | "server/discover")
+        && let Some(text) = tools.instructions()
+    {
+        result["instructions"] = text.into();
+    }
+    if version.is_some() {
+        result["resultType"] = "complete".into();
+        if matches!(method, "server/discover" | "tools/list") {
+            // The settings may change while the agent runs, so nothing is kept.
+            result["ttlMs"] = 0.into();
+            result["cacheScope"] = "private".into();
+        }
+    }
+    Ok((result, more_come))
+}
+
+fn unknown(message: String) -> Failure {
+    Failure {
+        code: UNKNOWN_METHOD,
+        message,
+        data: Value::Null,
+    }
+}
+
+fn server_info<T: Tools>() -> Value {
+    json!({ "name": T::NAME, "title": T::TITLE, "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Only a server that answers side by side can have tools that come later.
+fn capabilities<T: Tools>() -> Value {
+    json!({ "tools": if T::SIDE_BY_SIDE { json!({ "listChanged": true }) } else { json!({}) } })
+}
+
+/// The reply to `initialize`, in the version the client asks for or the newest one with a handshake.
+fn handshake<T: Tools>(asked: &str) -> Value {
+    let version = HANDSHAKE_VERSIONS
+        .into_iter()
+        .find(|v| *v == asked)
+        .unwrap_or(HANDSHAKE_VERSIONS[0]);
+    json!({ "protocolVersion": version, "capabilities": capabilities::<T>(), "serverInfo": server_info::<T>() })
+}
+
+fn discovery<T: Tools>() -> Value {
+    json!({ "supportedVersions": [MODERN_VERSION], "capabilities": capabilities::<T>(), "_meta": { "io.modelcontextprotocol/serverInfo": server_info::<T>() } })
+}
+
+/// The result of a call that is just a text.
+fn text(text: impl Into<String>) -> Value {
+    json!({ "content": [{ "type": "text", "text": text.into() }] })
+}
+
+/// The result of a call that has failed, so that the agent reads the reason.
+fn failed(reason: impl Into<String>) -> Value {
+    let mut result = text(reason);
+    result["isError"] = true.into();
+    result
+}
+
+/// The language in the arguments of a tool, or what is wrong with it.
+fn language(arguments: &Value, switched_on: &[Language]) -> Result<Language, String> {
+    let language: Language = arguments["language"]
+        .as_str()
+        .unwrap_or_default()
+        .parse()
+        .map_err(|err| format!("Error: {err}."))?;
+    if switched_on.contains(&language) {
+        Ok(language)
+    } else {
+        Err(format!(
+            "Error: {language} is not switched on in Riggy's settings, only {}.",
+            codes(switched_on).join(", ")
+        ))
+    }
+}
+
+fn codes(languages: &[Language]) -> Vec<&'static str> {
+    languages.iter().map(|language| language.code()).collect()
+}
+
+/// The core as one client sees it. The connection is opened by the first request, because some agents start their servers twice and use only one.
+struct Core<'a> {
+    connect: &'a Connect<'a>,
+    link: Option<Box<dyn CoreLink>>,
+}
+
+impl<'a> Core<'a> {
+    fn new(connect: &'a Connect<'a>) -> Self {
+        Self {
+            connect,
+            link: None,
+        }
+    }
+
+    /// What `wanted` makes of the first event that it takes.
+    fn answer<A>(
+        &mut self,
+        client: &Client,
+        request: &Request,
+        patience: Duration,
+        wanted: impl Fn(Event) -> Option<A>,
+    ) -> Result<A, LinkClosed> {
+        let is_old = self.link.is_some();
+        let mut answer = self.first_answer(client, request, patience, &wanted);
+        // The core may have been restarted since the last request.
+        if answer.is_err() && is_old {
+            self.link = None;
+            answer = self.first_answer(client, request, patience, &wanted);
+        }
+        if !matches!(answer, Ok(Some(_))) {
+            self.link = None;
+        }
+        answer?.ok_or_else(|| LinkClosed("Riggy does not answer".into()))
+    }
+
+    /// None if the core takes too long.
+    fn first_answer<A>(
+        &mut self,
+        client: &Client,
+        request: &Request,
+        patience: Duration,
+        wanted: &impl Fn(Event) -> Option<A>,
+    ) -> Result<Option<A>, LinkClosed> {
+        let link = match &mut self.link {
+            Some(link) => link,
+            none => none.insert((self.connect)(client.clone())?),
+        };
+        link.send(request)?;
+        while let Some(event) = link.event(patience)? {
+            if let Some(answer) = wanted(event) {
+                return Ok(Some(answer));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// The name of an agent as people write it: "claude-code" becomes "Claude Code", "codex-mcp-client" becomes "Codex".
+fn agent_name(name: &str) -> String {
+    let words = name.split(['-', '_', ' ']).filter(|word| {
+        !word.is_empty() && !["mcp", "client"].contains(&word.to_lowercase().as_str())
+    });
+    let words: Vec<String> = words
+        .map(|word| {
+            let mut letters = word.chars();
+            letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    if words.is_empty() {
+        name.into()
+    } else {
+        words.join(" ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agents_get_readable_names() {
+        assert_eq!(agent_name("claude-code"), "Claude Code");
+        assert_eq!(agent_name("codex-mcp-client"), "Codex");
+        assert_eq!(agent_name("Zed"), "Zed");
+        assert_eq!(agent_name("mcp"), "mcp");
+        assert_eq!(agent_name("übersetzer"), "Übersetzer");
+    }
+}

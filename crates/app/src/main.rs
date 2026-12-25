@@ -9,15 +9,19 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::Client;
 use riggy_domain::ports::{CoreLink, SettingsStore};
 use riggy_domain::settings::Settings;
-use riggy_inbound::command_line::{self, Invocation, USAGE};
-use riggy_inbound::mcp::{self, McpServer};
+use riggy_inbound::command_line::{self, Invocation, Server, USAGE};
+use riggy_inbound::mcp;
+use riggy_inbound::mcp::browsing::{self, Browsing, Programs};
+use riggy_inbound::mcp::speaking::{self, Speaking};
 use riggy_inbound::{socket, tray};
+use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::child;
+use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
@@ -33,11 +37,15 @@ fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core) => core(),
         Ok(Invocation::Settings) => settings(),
-        Ok(Invocation::Mcp) => mcp_server(),
+        Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Show(state)) => show(state),
-        Ok(Invocation::McpHelp) => {
-            print!("{}", mcp::help(&present_settings().agents));
+        Ok(Invocation::McpHelp(server)) => {
+            let help = match server {
+                Server::Speaking => speaking::help(&present_settings().agents),
+                Server::Browsing => browsing::help(),
+            };
+            print!("{help}");
             Ok(())
         }
         Ok(Invocation::Help) => {
@@ -93,6 +101,7 @@ fn core() -> Outcome {
             app_image.clone().map(Into::into),
         )),
         download: Box::new(QwenDownload::new(models)),
+        browser: Box::new(RenderersBrowser),
         mcp_command: match app_image {
             Some(file) => vec![file.to_string_lossy().into(), "mcp".into()],
             None => vec!["riggy-mcp".into()],
@@ -119,7 +128,7 @@ fn present_settings() -> Settings {
     settings_files().settings().unwrap_or_default()
 }
 
-fn mcp_server() -> Outcome {
+fn mcp_server(server: Server) -> Outcome {
     // Only now and never later: a Riggy that the user quits stays quit.
     let core_ready_by =
         (present_settings().start.with_agent && start_core()).then(|| Instant::now() + CORE_START);
@@ -131,8 +140,23 @@ fn mcp_server() -> Outcome {
             link => return link.map(|link| Box::new(link) as Box<dyn CoreLink>),
         }
     };
-    McpServer::new(&connect, &present_settings)
-        .serve(std::io::stdin().lock(), std::io::stdout())?;
+    let (input, output) = (std::io::stdin().lock(), std::io::stdout());
+    match server {
+        Server::Speaking => {
+            mcp::serve(&Speaking::new(&connect, &present_settings), input, output)?;
+        }
+        Server::Browsing => {
+            let settings = present_settings().browser;
+            let program = |name, command| Arc::new(PipedProgram::new(name, command));
+            let programs = Programs {
+                renderer: program("agent-web-renderer", settings.renderer_with("mcp")),
+                browser_mcp: program("Browser MCP", settings.browser_mcp()),
+                browser: Box::new(RenderersBrowser),
+            };
+            let browsing = Browsing::new(&connect, &present_settings, programs);
+            mcp::serve(&browsing, input, output)?;
+        }
+    }
     Ok(())
 }
 

@@ -23,7 +23,7 @@ In the style of [Zed's](https://github.com/zed-industries/zed/releases): one sen
 - `appimage/Dockerfile` builds in Ubuntu 22.04, so glibc 2.35 is the minimum. The view is exported outside the container, with the Godot of the flake, and runs in Godot's official Linux template.
 - Libraries that a system may lack lie in `usr/lib/fallback/`; `AppRun` uses each of them only where the system has none.
 - The licenses of everything inside are collected during the build into `usr/share/licenses/riggy/`. A crate whose license is not in `appimage/about.toml` stops the build.
-- A link named `riggy-mcp` to the AppImage starts the MCP server, as does `Riggy-….AppImage mcp`.
+- Links named `riggy-mcp` and `riggy-browser` to the AppImage start the MCP servers, as do `Riggy-….AppImage mcp` and `Riggy-….AppImage mcp browser`.
 - The room lies next to the programs as a pack of its own, `rooms/control_deck.pck`, with its credits and license among the others. A room older than its layout stops the build.
 - The voice model is not inside.
 

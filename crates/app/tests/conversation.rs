@@ -9,7 +9,9 @@ use riggy_domain::messages::{Client, Event};
 use riggy_domain::ports::{Autostart, CoreLink, Playback, SettingsStore, SoundOutput, ViewProgram};
 use riggy_domain::settings::{Settings, Stage};
 use riggy_domain::speech::Loudness;
-use riggy_inbound::{command_line, mcp::McpServer, socket};
+use riggy_inbound::mcp::{self, speaking::Speaking};
+use riggy_inbound::{command_line, socket};
+use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::CoreSocket;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
@@ -83,6 +85,7 @@ fn an_agent_works_asks_and_finishes() {
         view: Box::new(Silence),
         autostart: Box::new(Silence),
         download: Box::new(QwenDownload::new(folder.join("models"))),
+        browser: Box::new(RenderersBrowser),
         mcp_command: vec!["riggy-mcp".into()],
     });
     std::thread::spawn(move || socket::serve(&listener, &riggy));
@@ -105,9 +108,13 @@ fn an_agent_works_asks_and_finishes() {
     ];
     let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let mut output = Vec::new();
-    McpServer::new(&connect, &present)
-        .serve(input.as_bytes(), &mut output)
-        .unwrap();
+    // The agent leaves when its server is gone.
+    mcp::serve(
+        &Speaking::new(&connect, &present),
+        input.as_bytes(),
+        &mut output,
+    )
+    .unwrap();
     let replies: Vec<Value> = String::from_utf8(output)
         .unwrap()
         .lines()

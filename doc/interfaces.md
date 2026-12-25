@@ -2,7 +2,7 @@
 
 How agents, users and other programs reach Riggy.
 
-## For agents: the MCP server
+## For agents: the voice
 `riggy-mcp` (or `riggy mcp`) is an MCP server over stdin and stdout, one per agent. It has one tool:
 
 | `speak` | |
@@ -13,7 +13,34 @@ How agents, users and other programs reach Riggy.
 
 It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection.
 
-The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/instructions.md), [when to compact the context](../crates/inbound/src/compacting.md) and [which thinking level fits](../crates/inbound/src/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it.
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md) and [which thinking level fits](../crates/inbound/src/mcp/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it.
+
+## For agents: web pages
+`riggy-browser` (or `riggy mcp browser`) is a second MCP server, for agents that need web pages. It passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own:
+
+| Tools | From | Needs |
+|---|---|---|
+| `render_page`, `render_pages` and others for reading | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
+| `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
+| `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser, and a running core |
+
+Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. If `browser` finds no browser, `riggy-browser` starts the agent browser. A program that ends is started again with the next call.
+
+| `show_page` | |
+|---|---|
+| `url` | a web page, `http://` or `https://` |
+| `reason` | `sign_in` or `check` if the agent cannot go on without the user, `result` if the user asked for the page |
+| `text`, `language` | what Riggy says about it |
+
+The page opens in a new tab of the agent browser. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose `riggy-mcp` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
+
+Other commands for the two programs go into `settings.toml`, for example where Node.js is not in `PATH`:
+
+```toml
+[browser]
+renderer = ["/path/to/agent-web-renderer"]
+browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@2.4.0"]
+```
 
 ## Command line
 | Command | Effect |
@@ -23,7 +50,8 @@ The server also tells the agent what to do, each part with a switch in the setti
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy show STATE` | shows Riggy as it is at `working`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
-| `riggy mcp`, `riggy-mcp` | the MCP server; it starts the core if `with_agent` is set |
+| `riggy mcp`, `riggy-mcp` | the MCP server with the voice; it starts the core if `with_agent` is set |
+| `riggy mcp browser`, `riggy-browser` | the MCP server for web pages; the same applies |
 
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
@@ -97,7 +125,7 @@ The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON o
 {"hello":{"protocol":2,"client":"view"}}
 ```
 
-A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`).
+A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
 
 ## Environment variables
 | Variable | Effect |

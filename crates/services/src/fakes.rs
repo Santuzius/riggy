@@ -5,9 +5,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::ports::{
-    Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    AgentBrowser, Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    VoiceDownload,
 };
-use riggy_domain::settings::{Settings, SpeechSettings, Stage, WordChange, Words};
+use riggy_domain::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
 use riggy_domain::speech::{Loudness, ServerState, Utterance, VoiceFiles};
 
 /// Keeps the settings in memory.
@@ -173,5 +174,23 @@ impl VoiceDownload for FakeDownload {
 
     fn stop(&self) {
         self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Keeps the addresses it was asked to open, and refuses those with "broken" in them.
+#[derive(Clone, Default)]
+pub struct FakeBrowser(pub Arc<Mutex<Vec<String>>>);
+
+impl AgentBrowser for FakeBrowser {
+    fn start(&self, _: &BrowserSettings) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn open(&self, _: &BrowserSettings, url: &str) -> Result<(), String> {
+        if url.contains("broken") {
+            return Err("the browser is broken".into());
+        }
+        self.0.lock().unwrap().push(url.into());
+        Ok(())
     }
 }

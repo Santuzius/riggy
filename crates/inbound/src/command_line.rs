@@ -16,7 +16,9 @@ Usage:
   riggy show speaking [--language CODE] [TEXT]
                                        the same as say, with a text of its own if there is none
   riggy mcp                            MCP server (stdio) for an AI agent, also available as riggy-mcp
-  riggy mcp --help                     what the MCP server tells the agent";
+  riggy mcp --help                     what the MCP server tells the agent
+  riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages, also available as riggy-browser
+  riggy mcp browser --help             what that one tells the agent";
 
 /// How long to wait for the core at a time.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -26,27 +28,48 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub enum Invocation {
     Core,
     Settings,
-    Mcp,
-    McpHelp,
+    Mcp(Server),
+    McpHelp(Server),
     Say { text: String, language: Language },
     Show(Option<AgentState>),
     Help,
 }
 
-/// The invocation that `args` ask for, the first being the name the program was started with: as `riggy-mcp` it is the MCP server.
+/// The MCP servers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Server {
+    Speaking,
+    Browsing,
+}
+
+/// The invocation that `args` ask for, the first being the name the program was started with: as `riggy-mcp` or `riggy-browser` it is one of the MCP servers.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, String> {
     let mut args = args.into_iter().peekable();
     let program = args.next().unwrap_or_default();
-    let mcp = program.rsplit('/').next() == Some("riggy-mcp")
-        || args.next_if(|arg| arg == "mcp").is_some();
+    let server = match program.rsplit('/').next() {
+        Some("riggy-mcp") => Some(Server::Speaking),
+        Some("riggy-browser") => Some(Server::Browsing),
+        _ if args.next_if(|arg| arg == "mcp").is_some() => {
+            Some(match args.next_if(|arg| arg == "browser") {
+                Some(_) => Server::Browsing,
+                None => Server::Speaking,
+            })
+        }
+        _ => None,
+    };
+    if let Some(server) = server {
+        return match args.next().as_deref() {
+            None => Ok(Invocation::Mcp(server)),
+            Some("help" | "--help" | "-h") => Ok(Invocation::McpHelp(server)),
+            Some(other) => Err(format!("unknown command {other:?}")),
+        };
+    }
     match args.next().as_deref() {
-        None if mcp => Ok(Invocation::Mcp),
         None => Ok(Invocation::Core),
-        Some("help" | "--help" | "-h") if mcp => Ok(Invocation::McpHelp),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
-        Some("settings") if !mcp => Ok(Invocation::Settings),
-        Some("say") if !mcp => say(args, None),
-        Some("show") if !mcp => show(args),
+        Some("settings") => Ok(Invocation::Settings),
+        Some("say") => say(args, None),
+        Some("show") => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
 }
@@ -129,11 +152,19 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_the_program_chooses_the_mcp_server() {
+    fn the_name_of_the_program_or_a_command_chooses_the_mcp_server() {
         assert_eq!(parsed("/usr/bin/riggy"), Ok(Invocation::Core));
-        assert_eq!(parsed("/usr/bin/riggy-mcp"), Ok(Invocation::Mcp));
-        assert_eq!(parsed("riggy-mcp --help"), Ok(Invocation::McpHelp));
-        assert_eq!(parsed("riggy mcp"), Ok(Invocation::Mcp));
+        for (server, name, command) in [
+            (Server::Speaking, "riggy-mcp", "riggy mcp"),
+            (Server::Browsing, "riggy-browser", "riggy mcp browser"),
+        ] {
+            for line in [format!("/usr/bin/{name}"), command.into()] {
+                assert_eq!(parsed(&line), Ok(Invocation::Mcp(server)));
+                let help = format!("{line} --help");
+                assert_eq!(parsed(&help), Ok(Invocation::McpHelp(server)));
+            }
+        }
+        assert!(parsed("riggy mcp dance").is_err());
         assert_eq!(parsed("riggy --help"), Ok(Invocation::Help));
         assert!(parsed("riggy dance").is_err());
     }

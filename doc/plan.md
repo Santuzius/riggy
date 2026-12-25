@@ -219,12 +219,19 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Extensions: Browser MCP, Consent-O-Matic and Fingerprint Spoofer, each can be turned off (`browser extensions off NAME`). Vivaldi, Brave and Chromium on Linux and all browsers on macOS install them from a file in the profile (from Chromium's source; only Vivaldi tested). Chrome and Edge on Linux do not read it, and on Windows only the registry works, which would reach the user's own profile too: there the store pages open at the first start and the user clicks "Add".
 		- [ ] Entry in the start menu on Windows: written, not tested
 		- [ ] The same name for the folders and the window class: one profile per browser in `~/.config/agent-web-renderer/<browser>/`, settings next to them, cache in `~/.cache/agent-web-renderer/`. The present profile in `~/.config/agent-browser/` is copied when the user's system switches to the new version, with the browser closed, and deleted only after the sign-ins have been checked.
-	2. [ ] `riggy-browser`, the second MCP server: passes on the tools of `web-renderer` and Browser MCP, which run as child processes, several calls side by side. New tool `show_page(url, reason, text)` with the reasons `sign_in`, `check` and `result`. Tools whose program is missing are not offered.
-	3. [ ] The core starts the browser at the first need by calling `agent-web-renderer browser`, minimised, with the profile, DevTools port, window class and extensions of today (Browser MCP, Consent-O-Matic, Fingerprint Spoofer; each can be unticked). The command finds it on its port, so there is never a second one.
+	2. [x] `riggy-browser` (or `riggy mcp browser`), the second MCP server
+		- [x] Passes on the tools of `web-renderer` and Browser MCP, which run as child processes, several calls side by side. Tools whose program is missing are not offered; what needs longer than 20 seconds to start is announced later.
+		- [x] New tool `show_page(url, reason, text, language)` with the reasons `sign_in`, `check` and `result`. It goes through the core: the page opens in a new tab, Riggy says the text, and the state of the same agent changes (found through the program that started both servers).
+		- [x] `riggy-browser` starts the agent browser itself when Browser MCP finds none, so that `browser` also works without the core
+		- [x] Tested with the real programs and throwaway profiles in Vivaldi, with the click on "Allow"
+		- [ ] In the released AppImage and the Nix package: the links are there, not tested before the next pre-release
+	3. [ ] The agent browser starts minimised. The rest is there: `agent-web-renderer browser` finds it on its port, so there is never a second one, whoever starts it.
 	4. [ ] The window comes to the front only for `show_page` or when the user asks: `riggy browser [URL]` and an entry in the tray menu. To be tried out first: whether Riggy can minimise, hide and raise the window of another program reliably.
 	5. [ ] Cleaning up without the agents' help: an agent's tabs close when it reports `done`, leaves, or has not used them for 5 minutes; the browser ends 5 minutes after its last use. A page shown to the user stays until they close it. To be checked: whether sign-ins without "stay signed in" survive this.
 	6. [ ] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
 	7. [ ] Page "Browser" in the settings and its part of the setup
+		- [ ] Entries for `riggy-browser` next to those for `riggy-mcp`, to copy
+		- [ ] Agents never reach the user's own browser by accident if that has the extension of Browser MCP too: it opens new tabs in the browser the user looked at last
 		- [ ] Own profile in an installed browser (recommended, as today), a separate browser (Vivaldi, or Chromium), or none. Without Riggy the agent asks once, when it first needs the agent browser.
 		- [ ] The user's present profile, not recommended: agents would reach everything they are signed in to. Only through the Browser MCP extension, since these browsers refuse direct control of their normal profile.
 		- [ ] "Hide from the taskbar", off by default

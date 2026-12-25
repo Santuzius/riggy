@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
-use riggy_domain::agent::AgentId;
+use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::messages::{Answer, Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
 use riggy_services::Riggy;
@@ -66,9 +66,15 @@ fn serve_client(stream: UnixStream, riggy: &Riggy, id: AgentId) -> io::Result<()
         Some(Request::Hello {
             protocol: PROTOCOL,
             client,
+            ancestors,
         }) => match client {
-            Client::Agent(name) => {
-                let result = serve_agent(&stream, requests, riggy, id, &name);
+            Client::Agent(name) | Client::Browser(name) => {
+                let caller = Caller {
+                    id,
+                    name,
+                    ancestors,
+                };
+                let result = serve_agent(&stream, requests, riggy, &caller);
                 riggy.left(id);
                 result
             }
@@ -97,12 +103,21 @@ fn serve_agent(
     stream: &UnixStream,
     mut requests: Lines<BufReader<UnixStream>>,
     riggy: &dyn AgentEvents,
-    id: AgentId,
-    name: &str,
+    agent: &Caller,
 ) -> io::Result<()> {
     while let Some(request) = next_request(&mut requests)? {
-        if let Request::Speak(message) = request {
-            send(stream, &Event::Answer(riggy.spoke(id, name, message)))?;
+        match request {
+            Request::Speak(message) => {
+                send(stream, &Event::Answer(riggy.spoke(agent, message)))?;
+            }
+            Request::ShowPage(page) => send(
+                stream,
+                &match riggy.shows(agent, page) {
+                    Ok(answer) => Event::PageShown(answer),
+                    Err(reason) => Event::Trouble(reason),
+                },
+            )?,
+            _ => {}
         }
     }
     Ok(())

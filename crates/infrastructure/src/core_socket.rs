@@ -10,6 +10,8 @@ use std::time::Duration;
 use riggy_domain::messages::{Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
 
+use crate::processes::ancestors::ancestors;
+
 pub struct CoreSocket {
     stream: UnixStream,
     /// Filled by a thread, so that waiting for an event never takes longer than asked.
@@ -37,6 +39,7 @@ impl CoreSocket {
         link.send(&Request::Hello {
             protocol: PROTOCOL,
             client,
+            ancestors: ancestors(),
         })?;
         Ok(link)
     }

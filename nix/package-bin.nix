@@ -60,13 +60,14 @@ stdenv.mkDerivation {
   # The programs are stripped already.
   dontStrip = true;
 
-  # Each program looks for the others next to itself, so they stay in one folder. As riggy-mcp the core is the MCP server.
+  # Each program looks for the others next to itself, so they stay in one folder. As riggy-mcp and riggy-browser the core is one of the MCP servers.
   installPhase = ''
     runHook preInstall
     mkdir -p $out/libexec $out/bin $out/share
     cp -r usr/bin $out/libexec/riggy
     ln -s $out/libexec/riggy/riggy $out/bin/riggy
     ln -s $out/libexec/riggy/riggy $out/bin/riggy-mcp
+    ln -s $out/libexec/riggy/riggy $out/bin/riggy-browser
     cp -r usr/share/{applications,icons,licenses} $out/share/
     runHook postInstall
   '';

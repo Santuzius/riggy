@@ -9,6 +9,9 @@ for folder in "$here"/usr/lib/fallback/*; do
     *) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$folder" ;;
   esac
 done
-# A link named riggy-mcp to the AppImage is the MCP server.
-[ "${ARGV0##*/}" = riggy-mcp ] && set -- mcp "$@"
+# Links named riggy-mcp and riggy-browser to the AppImage are the MCP servers.
+case "${ARGV0##*/}" in
+  riggy-mcp) set -- mcp "$@" ;;
+  riggy-browser) set -- mcp browser "$@" ;;
+esac
 exec "$here/usr/bin/riggy" "$@"

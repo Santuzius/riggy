@@ -1,0 +1,579 @@
+//! Everything around web pages: the tools of agent-web-renderer and Browser MCP, which are passed on, and `show_page`.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use riggy_domain::agent::{Page, PageReason};
+use riggy_domain::language::Language;
+use riggy_domain::messages::{Answer, Client, Event, Request};
+use riggy_domain::ports::{AgentBrowser, LinkClosed, ToolProgram};
+use serde_json::{Value, json};
+
+use super::passing::{Absence, PassedOn};
+use super::{Connect, Core, Present, Tools, codes, failed, language, text};
+
+const READING: &str = include_str!("reading.md");
+const CLICKING: &str = include_str!("clicking.md");
+const SHOWING: &str = include_str!("showing.md");
+/// How long an agent waits for the list of tools. What is not there by then is announced later.
+const LIST: Duration = Duration::from_secs(20);
+/// How long a call waits for a program that still starts.
+const START: Duration = Duration::from_secs(120);
+/// How long the core may take to open a page, with the start of the browser.
+const OPENING: Duration = Duration::from_secs(40);
+/// How long the extension of a browser that was just started may take to connect.
+const CONNECTING: Duration = Duration::from_secs(20);
+/// How the answer of Browser MCP begins while there is no browser for it. Nothing has been done then.
+const NO_BROWSER: &str = "No browser is connected";
+
+/// The programs behind the tools.
+pub struct Programs {
+    /// agent-web-renderer, which reads pages and starts the agent browser.
+    pub renderer: Arc<dyn ToolProgram>,
+    pub browser_mcp: Arc<dyn ToolProgram>,
+    pub browser: Box<dyn AgentBrowser>,
+}
+
+pub struct Browsing<'a> {
+    settings: &'a Present<'a>,
+    core: Mutex<Core<'a>>,
+    agent: Mutex<String>,
+    has_renderer: bool,
+    has_browser_mcp: bool,
+    /// Those that are installed.
+    passed_on: Vec<Arc<PassedOn>>,
+    browser: Box<dyn AgentBrowser>,
+}
+
+impl<'a> Browsing<'a> {
+    pub fn new(connect: &'a Connect<'a>, settings: &'a Present<'a>, programs: Programs) -> Self {
+        let has_renderer = programs.renderer.is_installed();
+        let has_browser_mcp = programs.browser_mcp.is_installed();
+        let mut passed_on = Vec::new();
+        for (program, is_installed) in [
+            (programs.renderer, has_renderer),
+            (programs.browser_mcp, has_browser_mcp),
+        ] {
+            if is_installed {
+                passed_on.push(PassedOn::new(program));
+            }
+        }
+        Self {
+            settings,
+            core: Mutex::new(Core::new(connect)),
+            agent: Mutex::new("Agent".into()),
+            has_renderer,
+            has_browser_mcp,
+            passed_on,
+            browser: programs.browser,
+        }
+    }
+
+    fn start_programs(&self) {
+        let agent = self.agent.lock().unwrap().clone();
+        for program in &self.passed_on {
+            program.start(&agent);
+        }
+    }
+
+    /// The result of a tool of another program; none if no program has it.
+    fn passed_on(&self, tool: &str, arguments: &Value) -> Option<Value> {
+        self.start_programs();
+        let until = Instant::now() + START;
+        let mut missing = Vec::new();
+        for program in &self.passed_on {
+            match program.running(until) {
+                Ok(running) if running.has(tool) => {
+                    let call = || {
+                        running.call(tool, arguments).unwrap_or_else(|reason| {
+                            failed(format!("{}: {reason}", program.name()))
+                        })
+                    };
+                    return Some(self.with_browser(call));
+                }
+                Ok(_) => {}
+                Err(Absence::StillStarting) => {
+                    missing.push(format!("{} still starts", program.name()));
+                }
+                Err(Absence::Failed(reason)) => {
+                    missing.push(format!("{} does not run: {reason}", program.name()));
+                }
+            }
+        }
+        (!missing.is_empty()).then(|| {
+            failed(format!(
+                "There is no tool {tool} at the moment. {}.",
+                missing.join(". ")
+            ))
+        })
+    }
+
+    /// The result of `call`, for which the agent browser is started if there is none.
+    fn with_browser(&self, call: impl Fn() -> Value) -> Value {
+        let mut result = call();
+        if !self.has_renderer || !lacks_browser(&result) {
+            return result;
+        }
+        if let Err(reason) = self.browser.start(&(self.settings)().browser) {
+            return failed(format!("The agent browser does not start: {reason}"));
+        }
+        let until = Instant::now() + CONNECTING;
+        while lacks_browser(&result) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(500));
+            result = call();
+        }
+        result
+    }
+
+    fn show_page(&self, arguments: &Value) -> Value {
+        let page = match page(arguments, &(self.settings)().speech.languages) {
+            Ok(page) => page,
+            Err(reason) => return failed(format!("{reason} The page is not open.")),
+        };
+        let needs_user = page.reason.needs_user();
+        let client = Client::Browser(self.agent.lock().unwrap().clone());
+        let answer =
+            self.core
+                .lock()
+                .unwrap()
+                .answer(
+                    &client,
+                    &Request::ShowPage(page),
+                    OPENING,
+                    |event| match event {
+                        Event::PageShown(answer) => Some(Ok(answer)),
+                        Event::Trouble(reason) => Some(Err(reason)),
+                        _ => None,
+                    },
+                );
+        let told = match answer {
+            Ok(Ok(Answer::Speaking)) => "The page is open and the user has been told.".to_owned(),
+            Ok(Ok(Answer::Silent(reason))) => format!(
+                "The page is open, but nothing was spoken: {reason} Tell the user in your message."
+            ),
+            Ok(Err(reason)) | Err(LinkClosed(reason)) => {
+                return failed(format!(
+                    "The page is not open: {reason}. Give the user its address in your message."
+                ));
+            }
+        };
+        text(if needs_user {
+            format!("{told} End your turn now and go on when the user says that they are done.")
+        } else {
+            told
+        })
+    }
+}
+
+impl Tools for Browsing<'_> {
+    const NAME: &'static str = "riggy-browser";
+    const TITLE: &'static str = "Riggy's browser";
+    /// Some pages take minutes.
+    const SIDE_BY_SIDE: bool = true;
+
+    fn meet(&self, agent: &str) {
+        *self.agent.lock().unwrap() = agent.into();
+    }
+
+    fn instructions(&self) -> Option<String> {
+        instructions(self.has_renderer, self.has_browser_mcp)
+    }
+
+    fn tools(&self) -> (Vec<Value>, bool) {
+        self.start_programs();
+        let until = Instant::now() + LIST;
+        let mut tools = Vec::new();
+        let mut more_come = false;
+        for program in &self.passed_on {
+            match program.running(until) {
+                Ok(running) => tools.extend(running.tools.iter().cloned()),
+                Err(Absence::StillStarting) => more_come = true,
+                Err(Absence::Failed(_)) => {}
+            }
+        }
+        if self.has_renderer {
+            tools.push(show_page_tool(&(self.settings)().speech.languages));
+        }
+        (tools, more_come)
+    }
+
+    fn all_there(&self) -> bool {
+        // Starting ends by itself, one way or the other.
+        let until = Instant::now() + Duration::from_secs(3600);
+        self.passed_on
+            .iter()
+            .filter(|program| program.running(until).is_ok())
+            .count()
+            > 0
+    }
+
+    fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
+        if tool == "show_page" && self.has_renderer {
+            Some(self.show_page(arguments))
+        } else {
+            self.passed_on(tool, arguments)
+        }
+    }
+}
+
+fn lacks_browser(result: &Value) -> bool {
+    result["isError"] == true
+        && result["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with(NO_BROWSER))
+}
+
+/// What the agent is told to do with the tools there are; none if there are none.
+fn instructions(has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
+    let parts = [
+        (has_renderer, READING),
+        (has_browser_mcp, CLICKING),
+        (has_renderer, SHOWING),
+    ];
+    let wanted: Vec<&str> = parts
+        .into_iter()
+        .filter_map(|(is_there, text)| is_there.then_some(text))
+        .collect();
+    (!wanted.is_empty()).then(|| wanted.join("\n"))
+}
+
+/// The help of `riggy-browser`, with the instructions for all its tools.
+pub fn help() -> String {
+    format!(
+        "riggy-browser: MCP server (stdio) for web pages. It passes on the tools of agent-web-renderer, which reads pages, and of Browser MCP, which clicks and types in the agent browser, and adds `show_page(url, reason, text, language)`, which shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy-browser [--help]\n\n# Instructions for the agent\n\n{}",
+        instructions(true, true).unwrap_or_default()
+    )
+}
+
+fn show_page_tool(languages: &[Language]) -> Value {
+    json!({
+        "name": "show_page",
+        "description": "Open a page in the agent browser for the user and tell them why. Only if you cannot go on without them, or if they asked to see it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": { "type": "string", "description": "Address of the page, with http:// or https://." },
+                "reason": { "type": "string", "enum": PageReason::ALL.map(PageReason::name), "description": "sign_in: the user has to sign in. check: the page wants a proof that a human is there. result: the user asked for this page." },
+                "text": { "type": "string", "description": "One short sentence for the user, which is read aloud: what the page is and what to do there. No Markdown, no address." },
+                "language": { "type": "string", "enum": codes(languages), "description": "Language of the text." },
+            },
+            "required": ["url", "reason", "text", "language"],
+        },
+    })
+}
+
+/// The page in the arguments of the tool, or what is wrong with them.
+fn page(arguments: &Value, languages: &[Language]) -> Result<Page, String> {
+    let argument = |name: &str| arguments[name].as_str().unwrap_or_default().trim();
+    let url = argument("url");
+    let is_web = ["http://", "https://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    // Local files and the browser's own pages are nothing an agent should open for the user.
+    if !is_web || url.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return Err(format!("Error: {url:?} is no address of a web page."));
+    }
+    let text = argument("text");
+    if text.is_empty() {
+        return Err("Error: the text is empty.".into());
+    }
+    Ok(Page {
+        url: url.into(),
+        reason: argument("reason")
+            .parse()
+            .map_err(|err| format!("Error: {err}."))?,
+        text: text.into(),
+        language: language(arguments, languages)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use riggy_domain::ports::{CoreLink, Pipes};
+    use riggy_domain::settings::{BrowserSettings, Settings};
+
+    use super::super::serve;
+    use super::*;
+
+    /// A program with these tools. What a call returns depends on the tool:
+    /// `slow` waits for a call of `fast`, `end` ends the program, `browser` needs a browser, everything else returns its arguments.
+    struct FakeProgram {
+        tools: &'static [&'static str],
+        is_installed: bool,
+        starts: AtomicUsize,
+        has_browser: Arc<AtomicUsize>,
+    }
+
+    impl FakeProgram {
+        fn new(tools: &'static [&'static str]) -> Self {
+            Self {
+                tools,
+                is_installed: true,
+                starts: AtomicUsize::new(0),
+                has_browser: Arc::default(),
+            }
+        }
+    }
+
+    impl ToolProgram for FakeProgram {
+        fn name(&self) -> &str {
+            "Fake"
+        }
+
+        fn is_installed(&self) -> bool {
+            self.is_installed
+        }
+
+        fn start(&self) -> Result<Pipes, String> {
+            self.starts.fetch_add(1, Ordering::Relaxed);
+            let (requests, input) = std::io::pipe().unwrap();
+            let (output, mut answers) = std::io::pipe().unwrap();
+            let (tools, has_browser) = (self.tools, self.has_browser.clone());
+            std::thread::spawn(move || {
+                let mut held_back = None;
+                for line in BufReader::new(requests).lines().map_while(Result::ok) {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let id = &request["id"];
+                    let result = match request["method"].as_str().unwrap() {
+                        "initialize" => json!({}),
+                        "tools/list" => {
+                            json!({ "tools": tools.iter().map(|tool| json!({ "name": tool })).collect::<Vec<_>>() })
+                        }
+                        "tools/call" => match request["params"]["name"].as_str().unwrap() {
+                            "slow" => {
+                                held_back = Some(id.clone());
+                                continue;
+                            }
+                            "end" => return,
+                            "browser" if has_browser.load(Ordering::Relaxed) == 0 => {
+                                failed("No browser is connected. Install it.")
+                            }
+                            _ => text(request["params"]["arguments"].to_string()),
+                        },
+                        _ => continue,
+                    };
+                    writeln!(answers, "Not every line is an answer").unwrap();
+                    writeln!(answers, "{}", json!({ "id": id, "result": result })).unwrap();
+                    if request["params"]["name"] == "fast"
+                        && let Some(id) = held_back.take()
+                    {
+                        writeln!(answers, "{}", json!({ "id": id, "result": text("late") }))
+                            .unwrap();
+                    }
+                }
+            });
+            Ok(Pipes {
+                input: Box::new(input),
+                output: Box::new(BufReader::new(output)),
+            })
+        }
+    }
+
+    /// Is there for the program once it has been started.
+    #[derive(Default)]
+    struct FakeBrowser(Arc<AtomicUsize>);
+
+    impl AgentBrowser for FakeBrowser {
+        fn start(&self, _: &BrowserSettings) -> Result<(), String> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn open(&self, _: &BrowserSettings, _: &str) -> Result<(), String> {
+            unreachable!("the core opens pages")
+        }
+    }
+
+    /// A core that shows every page but broken ones.
+    struct FakeLink(Option<Event>);
+
+    impl CoreLink for FakeLink {
+        fn send(&mut self, request: &Request) -> Result<(), LinkClosed> {
+            let Request::ShowPage(page) = request else {
+                unreachable!("nothing else is asked for");
+            };
+            self.0 = Some(if page.url.contains("broken") {
+                Event::Trouble("no".into())
+            } else {
+                Event::PageShown(Answer::Speaking)
+            });
+            Ok(())
+        }
+
+        fn event(&mut self, _: Duration) -> Result<Option<Event>, LinkClosed> {
+            Ok(self.0.take())
+        }
+    }
+
+    /// The replies to `lines` in the order in which they come.
+    fn conversation(
+        renderer: &Arc<FakeProgram>,
+        browser_mcp: &Arc<FakeProgram>,
+        lines: &[Value],
+    ) -> Vec<Value> {
+        let connect = |client: Client| {
+            assert_eq!(client, Client::Browser("Codex".into()));
+            Ok(Box::new(FakeLink(None)) as Box<dyn CoreLink>)
+        };
+        let programs = Programs {
+            renderer: renderer.clone(),
+            browser_mcp: browser_mcp.clone(),
+            browser: Box::new(FakeBrowser(browser_mcp.has_browser.clone())),
+        };
+        let browsing = Browsing::new(&connect, &Settings::default, programs);
+        let greeting = json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "codex" } } });
+        let input: String = std::iter::once(&greeting)
+            .chain(lines)
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let mut output = Vec::new();
+        serve(&browsing, input.as_bytes(), &mut output).unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn call(id: u32, tool: &str, arguments: Value) -> Value {
+        json!({ "id": id, "method": "tools/call", "params": { "name": tool, "arguments": arguments } })
+    }
+
+    fn reply(replies: &[Value], id: u32) -> &Value {
+        replies.iter().find(|reply| reply["id"] == id).unwrap()
+    }
+
+    fn told(replies: &[Value], id: u32) -> &str {
+        reply(replies, id)["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_tools_of_both_programs_and_its_own_are_offered() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let list = json!({ "id": 1, "method": "tools/list" });
+        let names = |replies: &[Value]| -> Vec<String> {
+            let tools = reply(replies, 1)["result"]["tools"].as_array().unwrap();
+            tools
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let replies = conversation(&renderer, &browser_mcp, std::slice::from_ref(&list));
+        assert_eq!(names(&replies), ["render_page", "browser", "show_page"]);
+
+        let missing = Arc::new(FakeProgram {
+            is_installed: false,
+            ..FakeProgram::new(&["render_page"])
+        });
+        let replies = conversation(&missing, &browser_mcp, &[list]);
+        assert_eq!(names(&replies), ["browser"]);
+        assert_eq!(replies[0]["result"]["instructions"], CLICKING);
+        assert_eq!(missing.starts.load(Ordering::Relaxed), 0);
+        assert_eq!(instructions(false, false), None);
+    }
+
+    #[test]
+    fn a_slow_call_holds_no_other_up() {
+        let renderer = Arc::new(FakeProgram::new(&["slow", "fast"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["other"]));
+        // The program itself holds "slow" back until "fast" comes, so in a row this would never end.
+        let replies = conversation(
+            &renderer,
+            &browser_mcp,
+            &[
+                call(1, "slow", json!({})),
+                call(2, "other", json!({ "b": 2 })),
+                call(3, "nowhere", json!({})),
+            ]
+            .into_iter()
+            .chain((4..8).map(|id| call(id, "fast", json!({ "a": id }))))
+            .collect::<Vec<_>>(),
+        );
+        assert_eq!(told(&replies, 1), "late");
+        assert_eq!(told(&replies, 2), r#"{"b":2}"#);
+        assert_eq!(told(&replies, 7), r#"{"a":7}"#);
+        assert_eq!(
+            reply(&replies, 3)["error"]["message"],
+            "Unknown tool: nowhere"
+        );
+        assert_eq!(renderer.starts.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_program_that_has_ended_starts_again() {
+        let program = PassedOn::new(Arc::new(FakeProgram::new(&["end", "echo"])));
+        let running = || {
+            program.start("Codex");
+            let running = program.running(Instant::now() + START);
+            running.ok().expect("the program runs")
+        };
+        let first = running();
+        assert_eq!(
+            first.call("end", &Value::Null).unwrap_err(),
+            "It has ended without an answer"
+        );
+        assert_eq!(running().call("echo", &json!(1)).unwrap(), text("1"));
+    }
+
+    #[test]
+    fn the_browser_starts_when_it_is_needed() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let commands = json!({ "commands": "goto" });
+        for _ in 0..2 {
+            let replies = conversation(
+                &renderer,
+                &browser_mcp,
+                &[call(1, "browser", commands.clone())],
+            );
+            assert_eq!(told(&replies, 1), commands.to_string());
+        }
+        assert_eq!(browser_mcp.has_browser.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_page_is_shown_and_the_agent_learns_what_to_do() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let show = |id, url: &str, reason: &str| {
+            call(
+                id,
+                "show_page",
+                json!({ "url": url, "reason": reason, "text": "Please sign in.", "language": "en" }),
+            )
+        };
+        let replies = conversation(
+            &renderer,
+            &browser_mcp,
+            &[
+                show(1, "https://example.org", "sign_in"),
+                show(2, "HTTPS://example.org", "result"),
+                show(3, "https://broken.org", "result"),
+                show(4, "file:///etc/passwd", "result"),
+                show(5, "https://example.org", "fun"),
+            ],
+        );
+        assert_eq!(
+            told(&replies, 1),
+            "The page is open and the user has been told. End your turn now and go on when the user says that they are done."
+        );
+        assert_eq!(
+            told(&replies, 2),
+            "The page is open and the user has been told."
+        );
+        assert!(told(&replies, 3).starts_with("The page is not open: no."));
+        assert!(told(&replies, 4).contains("no address of a web page"));
+        assert!(told(&replies, 5).contains("unknown reason \"fun\""));
+        for (id, is_error) in [(1, false), (2, false), (3, true), (4, true), (5, true)] {
+            let result = &reply(&replies, id)["result"];
+            assert_eq!(result["isError"] == true, is_error, "{id}");
+        }
+    }
+}

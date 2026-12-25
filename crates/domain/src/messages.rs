@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentSession, AgentState, Message};
+use crate::agent::{AgentSession, AgentState, Message, Page};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
@@ -17,6 +17,8 @@ pub const PROTOCOL: u32 = 2;
 pub enum Client {
     /// The MCP server of the agent with this name.
     Agent(String),
+    /// The server with the browser tools of the agent with this name.
+    Browser(String),
     /// A window that shows Riggy. It gets everything it shows as events, first the present state.
     View,
     /// The window with the settings alone. It gets the same events.
@@ -31,9 +33,14 @@ pub enum Request {
     Hello {
         protocol: u32,
         client: Client,
+        /// The process numbers of the programs that started the client, its parent first.
+        #[serde(default)]
+        ancestors: Vec<u32>,
     },
     /// An agent speaks; the core answers with [`Event::Answer`].
     Speak(Message),
+    /// An agent wants the user to see a page. The core answers with [`Event::PageShown`], or with [`Event::Trouble`] if it cannot be opened.
+    ShowPage(Page),
     /// Riggy speaks for the user. The core answers with [`Event::Answer`] and, once the text has been played, with [`Event::Played`].
     Say {
         text: String,
@@ -61,6 +68,8 @@ pub enum Event {
     Refused(String),
     /// What became of a request.
     Answer(Answer),
+    /// The page of [`Request::ShowPage`] is open, and what became of its text.
+    PageShown(Answer),
     /// The text of [`Request::Say`] has been played.
     Played,
     /// The state of [`Request::Try`] is shown.
@@ -121,5 +130,16 @@ mod tests {
         let line = r#"{"speak":{"text":"Hi","language":"en","state":"done"}}"#;
         assert_eq!(serde_json::to_string(&request).unwrap(), line);
         assert_eq!(serde_json::from_str::<Request>(line).unwrap(), request);
+    }
+
+    #[test]
+    fn clients_from_before_the_ancestors_are_understood() {
+        let line = r#"{"hello":{"protocol":2,"client":{"agent":"Codex"}}}"#;
+        let hello = Request::Hello {
+            protocol: 2,
+            client: Client::Agent("Codex".into()),
+            ancestors: Vec::new(),
+        };
+        assert_eq!(serde_json::from_str::<Request>(line).unwrap(), hello);
     }
 }

@@ -6,11 +6,11 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  one riggy-mcp per agent
+   │  one riggy-mcp per agent, and one riggy-browser with agent-web-renderer and Browser MCP as child processes
    ▼
 riggy (core) ──┬── tray icon
    │           ├── speech server (child process)
-   │           └── agent browser (child process)
+   │           └── agent browser (started by agent-web-renderer)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
 riggy-view (Godot): desktop mascot | window with the room
@@ -18,7 +18,7 @@ riggy-view (Godot): desktop mascot | window with the room
 
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and sends the view only what it needs to move Riggy.
-- **Child processes end with the core**, even if it crashes. Nothing Riggy started is left running after it quits.
+- **Child processes end with the program that started them**, even if it crashes. Two things run on by themselves: the agent browser, which other programs may use as well, and the background process of Browser MCP, which all agents share and which ends ten minutes after the last one.
 - **The core decides, the view shows.** A view holds no state that would be missed after a restart. What the user does in it (a setting, a click on a monitor) goes to the core as a request and comes back as an event.
 
 ## Layers
@@ -56,10 +56,11 @@ And those of the adapters:
 
 | Part | Does |
 |---|---|
+| `agent_browser.rs` | starts the agent browser through agent-web-renderer and opens pages in it |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |
-| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card |
+| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one |
 | `sound/` | loudspeakers, tempo, loudness |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens |
@@ -72,7 +73,7 @@ Each gap is a trait or a manifest without unused code behind it:
 |---|---|---|
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
 | Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
-| `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
+| `AgentEvents` | `speak` and `show_page` of the MCP servers | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | not built | any program on a monitor |
 | `CoreLink` | socket | same process on Android |
