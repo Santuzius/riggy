@@ -44,7 +44,7 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 | click on a monitor that is on | the camera rides to it |
 | click beside it, or Esc | the camera rides back |
 | wheel | zooms in as far as the monitors of all agents and the Riggies next to them stay in the picture; Esc leads back to the whole room |
-| right button | turns Riggy |
+| drag Riggy with the right button | turns it; beside Riggy the button does nothing |
 | close the window | switches the view off, as in the tray |
 
 The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.
