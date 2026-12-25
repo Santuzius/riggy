@@ -27,5 +27,6 @@ jobs:
           out="$(nix build --no-link --print-out-paths "github:${{ github.repository }}/$TAG")"
           "$out/bin/riggy" --help >/dev/null
           "$out/bin/riggy-mcp" --help >/dev/null
+          "$out/bin/riggy-browser" --help >/dev/null
           RIGGY_SOCKET=/nonexistent "$out/libexec/riggy/riggy-view" --headless --quit-after 100
           echo "Nix: $TAG builds from the release's AppImage and runs."

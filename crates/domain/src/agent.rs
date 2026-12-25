@@ -60,6 +60,16 @@ impl AgentId {
     pub const NOBODY: Self = Self(0);
 }
 
+/// Who has connected to the core for an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caller {
+    pub id: AgentId,
+    /// The name of the agent's program, such as "Claude Code".
+    pub name: String,
+    /// The process numbers of the programs that started this one, its parent first. They tell which servers belong to the same agent.
+    pub ancestors: Vec<u32>,
+}
+
 /// An agent from its first message until its connection ends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSession {
@@ -77,4 +87,54 @@ pub struct Message {
     pub text: String,
     pub language: Language,
     pub state: AgentState,
+}
+
+/// A web page an agent wants the user to see.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    pub url: String,
+    pub reason: PageReason,
+    /// What Riggy says about it.
+    pub text: String,
+    pub language: Language,
+}
+
+/// Why the user should see a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageReason {
+    /// The agent needs the user's sign-in.
+    SignIn,
+    /// The page wants to know that a human is there.
+    Check,
+    /// It is what the user has asked for.
+    Result,
+}
+
+impl PageReason {
+    pub const ALL: [Self; 3] = [Self::SignIn, Self::Check, Self::Result];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SignIn => "sign_in",
+            Self::Check => "check",
+            Self::Result => "result",
+        }
+    }
+
+    /// Whether the agent cannot go on before the user has done something.
+    pub fn needs_user(self) -> bool {
+        self != Self::Result
+    }
+}
+
+impl FromStr for PageReason {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|reason| reason.name() == name)
+            .ok_or_else(|| format!("unknown reason {name:?}"))
+    }
 }

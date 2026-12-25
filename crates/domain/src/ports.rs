@@ -1,19 +1,22 @@
 //! What Riggy's services need from outside and offer to it. Adapters implement these traits; which one is used is decided where a process starts.
 
 use std::fmt;
+use std::io::{BufRead, Write};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use crate::agent::{AgentId, Message};
+use crate::agent::{AgentId, Caller, Message, Page};
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
-use crate::settings::{Settings, SpeechSettings, Stage, WordChange, Words};
+use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
 use crate::speech::{Loudness, ServerState, Utterance, VoiceFiles};
 
 /// What Riggy learns from an agent, whatever way it takes.
 pub trait AgentEvents: Send + Sync {
-    /// The agent called `name` tells the user something. Its first message starts its session.
-    fn spoke(&self, agent: AgentId, name: &str, message: Message) -> Answer;
+    /// The agent tells the user something. Its first message starts its session.
+    fn spoke(&self, agent: &Caller, message: Message) -> Answer;
+    /// The agent wants the user to see a page, through its server with the browser tools. An error if the page cannot be opened.
+    fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String>;
     /// The agent is gone.
     fn left(&self, agent: AgentId);
 }
@@ -85,6 +88,29 @@ pub trait VoiceDownload: Send + Sync {
     fn start(&self, settings: &SpeechSettings);
     /// What has arrived stays for the next time.
     fn stop(&self);
+}
+
+/// The browser the agents use, with a profile of its own.
+pub trait AgentBrowser: Send + Sync {
+    /// Sees to it that it runs. Returns once pages can be opened in it.
+    fn start(&self, settings: &BrowserSettings) -> Result<(), String>;
+    /// Opens the page in a new tab, in front of the others.
+    fn open(&self, settings: &BrowserSettings, url: &str) -> Result<(), String>;
+}
+
+/// A program of somebody else that agents reach through Riggy. It answers over its stdin and stdout, line by line.
+pub trait ToolProgram: Send + Sync {
+    /// As the user knows it.
+    fn name(&self) -> &str;
+    fn is_installed(&self) -> bool;
+    /// Starts it. It ends when its input is closed, at the latest together with Riggy.
+    fn start(&self) -> Result<Pipes, String>;
+}
+
+/// The two ends of a running [`ToolProgram`].
+pub struct Pipes {
+    pub input: Box<dyn Write + Send>,
+    pub output: Box<dyn BufRead + Send>,
 }
 
 /// Samples per second of everything the speech server makes.

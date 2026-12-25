@@ -5,11 +5,12 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{AgentId, AgentSession, AgentState, Message};
+use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Offer};
 use riggy_domain::ports::{
-    AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    AgentBrowser, AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    VoiceDownload,
 };
 use riggy_domain::settings::{Settings, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
@@ -30,6 +31,7 @@ pub struct Ports {
     pub view: Box<dyn ViewProgram>,
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
+    pub browser: Box<dyn AgentBrowser>,
     /// The program that agents have to start as their MCP server, with its arguments.
     pub mcp_command: Vec<String>,
 }
@@ -40,6 +42,7 @@ pub struct Riggy {
     view: Box<dyn ViewProgram>,
     autostart: Box<dyn Autostart>,
     download: Box<dyn VoiceDownload>,
+    browser: Box<dyn AgentBrowser>,
     settings: Arc<Mutex<Settings>>,
     /// The settings as they were read or kept last, to notice when the user edits the file.
     stored: Mutex<Settings>,
@@ -96,6 +99,7 @@ impl Riggy {
             view: ports.view,
             autostart: ports.autostart,
             download: ports.download,
+            browser: ports.browser,
             settings,
             stored,
             offer,
@@ -385,9 +389,16 @@ fn shown_or_mascot(view: View) -> View {
 }
 
 impl AgentEvents for Riggy {
-    fn spoke(&self, agent: AgentId, name: &str, message: Message) -> Answer {
-        self.change_sessions(|sessions| sessions.spoke(agent, name, &message));
-        self.speak(Some(agent), &message.text, message.language, None)
+    fn spoke(&self, agent: &Caller, message: Message) -> Answer {
+        self.change_sessions(|sessions| sessions.spoke(agent, &message));
+        self.speak(Some(agent.id), &message.text, message.language, None)
+    }
+
+    fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String> {
+        self.browser.open(&self.settings().browser, &page.url)?;
+        let mut id = agent.id;
+        self.change_sessions(|sessions| id = sessions.showed(agent, &page));
+        Ok(self.speak(Some(id), &page.text, page.language, None))
     }
 
     fn left(&self, agent: AgentId) {
@@ -399,10 +410,11 @@ impl AgentEvents for Riggy {
 mod tests {
     use std::time::Duration;
 
+    use riggy_domain::agent::PageReason;
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
-    use crate::fakes::{FakeDownload, FakeServer, FakeSound, FakeStore, FakeSwitch};
+    use crate::fakes::{FakeBrowser, FakeDownload, FakeServer, FakeSound, FakeStore, FakeSwitch};
 
     struct Scene {
         riggy: Arc<Riggy>,
@@ -410,6 +422,7 @@ mod tests {
         server: Arc<FakeServer>,
         view: FakeSwitch,
         autostart: FakeSwitch,
+        browser: FakeBrowser,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -431,6 +444,7 @@ mod tests {
     fn started(store: Arc<FakeStore>, endless: bool) -> Scene {
         let server = Arc::new(FakeServer::default());
         let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
+        let browser = FakeBrowser::default();
         let riggy = Riggy::started(Ports {
             store: store.clone(),
             server: server.clone(),
@@ -438,6 +452,7 @@ mod tests {
             view: Box::new(view.clone()),
             autostart: Box::new(autostart.clone()),
             download: Box::new(FakeDownload::default()),
+            browser: Box::new(browser.clone()),
             mcp_command: vec!["riggy-mcp".into()],
         });
         Scene {
@@ -446,6 +461,15 @@ mod tests {
             server,
             view,
             autostart,
+            browser,
+        }
+    }
+
+    fn codex() -> Caller {
+        Caller {
+            id: AgentId(1),
+            name: "Codex".into(),
+            ancestors: vec![100],
         }
     }
 
@@ -455,6 +479,24 @@ mod tests {
             language: Language::English,
             state: AgentState::Working,
         }
+    }
+
+    #[test]
+    fn a_page_is_opened_before_the_user_is_told() {
+        let scene = scene(false);
+        let page = |url: &str| Page {
+            url: url.into(),
+            reason: PageReason::SignIn,
+            text: "Please sign in".into(),
+            language: Language::English,
+        };
+        let broken = scene.riggy.shows(&codex(), page("https://broken.org"));
+        assert_eq!(broken, Err("the browser is broken".into()));
+        assert_eq!(scene.riggy.shown(), None);
+        let answer = scene.riggy.shows(&codex(), page("https://example.org"));
+        assert_eq!(answer, Ok(Answer::Speaking));
+        assert_eq!(*scene.browser.0.lock().unwrap(), ["https://example.org"]);
+        assert_eq!(scene.riggy.shown().unwrap().state, AgentState::Question);
     }
 
     /// The next event about speech.
@@ -471,7 +513,7 @@ mod tests {
         let Scene { riggy, server, .. } = scene(false);
         let events = riggy.view_joined();
         assert_eq!(
-            riggy.spoke(AgentId(1), "Codex", message("`GIF` v1.0")),
+            riggy.spoke(&codex(), message("`GIF` v1.0")),
             Answer::Speaking
         );
         let (answer, played) = riggy.say("Second", Language::German);
@@ -504,8 +546,8 @@ mod tests {
             ..
         } = scene(true);
         let events = riggy.view_joined();
-        riggy.spoke(AgentId(1), "Codex", message("First"));
-        riggy.spoke(AgentId(1), "Codex", message("Second"));
+        riggy.spoke(&codex(), message("First"));
+        riggy.spoke(&codex(), message("Second"));
         assert!(speaking(&events).is_some());
         riggy.change_settings(|settings| settings.speech.on = false);
         assert_eq!(speaking(&events), None);
@@ -515,7 +557,7 @@ mod tests {
         let mut third = message("Third");
         third.state = AgentState::Done;
         assert_eq!(
-            riggy.spoke(AgentId(1), "Codex", third),
+            riggy.spoke(&codex(), third),
             Answer::Silent("Speech is switched off.".into())
         );
         assert_eq!(

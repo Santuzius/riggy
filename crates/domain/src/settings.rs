@@ -15,6 +15,7 @@ pub struct Settings {
     pub set_up: bool,
     pub speech: SpeechSettings,
     pub agents: AgentSettings,
+    pub browser: BrowserSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
 }
@@ -202,6 +203,40 @@ impl Default for AgentSettings {
             suggest_thinking: true,
             compacting: Compacting::Suggest,
         }
+    }
+}
+
+/// The programs behind the browser tools, each with its arguments. Empty for the usual one, so that an update of Riggy can change it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrowserSettings {
+    /// Reads pages and starts the agent browser: agent-web-renderer.
+    pub renderer: Vec<String>,
+    /// The server of Browser MCP, which clicks and types.
+    pub browser_mcp: Vec<String>,
+}
+
+impl BrowserSettings {
+    /// agent-web-renderer with these arguments.
+    pub fn renderer_with(&self, argument: &str) -> Vec<String> {
+        let mut command = or_usual(&self.renderer, &["agent-web-renderer"]);
+        command.push(argument.into());
+        command
+    }
+
+    pub fn browser_mcp(&self) -> Vec<String> {
+        or_usual(
+            &self.browser_mcp,
+            &["npx", "--yes", "@browsermcp/mcp@2.4.0"],
+        )
+    }
+}
+
+fn or_usual(command: &[String], usual: &[&str]) -> Vec<String> {
+    if command.is_empty() {
+        usual.iter().map(|&word| word.into()).collect()
+    } else {
+        command.into()
     }
 }
 
