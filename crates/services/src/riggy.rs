@@ -5,7 +5,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
+use riggy_domain::agent::{
+    AgentId, AgentSession, AgentState, Caller, Message, Page, ReadPage, ReadingPlace, Said,
+};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Offer};
 use riggy_domain::ports::{
@@ -16,6 +18,7 @@ use riggy_domain::settings::{Settings, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
+use crate::pages::{Entry, PagesRead};
 use crate::pronunciation::spoken_text;
 use crate::sessions::Sessions;
 use crate::speech::{Speech, SpeechQueue};
@@ -55,6 +58,7 @@ pub struct Riggy {
     /// When the settings were asked for in a room that may still be starting.
     settings_asked: Mutex<Option<Instant>>,
     sessions: Mutex<Sessions>,
+    pages_read: Mutex<PagesRead>,
     audience: Arc<Audience>,
     speech: SpeechQueue,
 }
@@ -107,6 +111,7 @@ impl Riggy {
             last_view,
             settings_asked: Mutex::default(),
             sessions: Mutex::default(),
+            pages_read: Mutex::default(),
             audience,
             speech,
         });
@@ -194,11 +199,16 @@ impl Riggy {
         self.browser.is_installed(&self.settings().browser)
     }
 
-    /// Brings the agents' browser to the front, which takes seconds if it does not run.
-    pub fn show_browser(&self) {
-        if let Err(reason) = self.browser.show(&self.settings().browser, None) {
+    /// Brings the agents' browser to the front, with the page in a new tab if there is one. Takes seconds if it does not run.
+    pub fn show_browser(&self, url: Option<&str>) {
+        if let Err(reason) = self.browser.show(&self.settings().browser, url) {
             self.complain(format!("The agent browser does not open: {reason}"));
         }
+    }
+
+    /// What agents have read last in this place, the newest first.
+    pub fn pages_read(&self, place: ReadingPlace) -> Vec<Entry> {
+        self.pages_read.lock().unwrap().last(place).to_vec()
     }
 
     /// Whether the user can choose a room.
@@ -416,6 +426,10 @@ impl AgentEvents for Riggy {
 
     fn last_said(&self, agent: &Caller) -> Option<Said> {
         self.sessions.lock().unwrap().last_said(agent)
+    }
+
+    fn has_read(&self, agent: &Caller, pages: Vec<ReadPage>) {
+        self.pages_read.lock().unwrap().add(&agent.name, pages);
     }
 
     fn left(&self, agent: AgentId) {
