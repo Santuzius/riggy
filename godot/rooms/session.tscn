@@ -18,7 +18,20 @@ corner_radius_top_right = 40
 corner_radius_bottom_right = 40
 corner_radius_bottom_left = 40
 
-[node name="Session" type="SessionPicture" node_paths=PackedStringArray("name_label", "state_label", "text_label", "accents")]
+[sub_resource type="StyleBoxFlat" id="ring"]
+draw_center = false
+border_width_left = 13
+border_width_top = 13
+border_width_right = 13
+border_width_bottom = 13
+border_color = Color(1, 1, 1, 1)
+corner_radius_top_left = 36
+corner_radius_top_right = 36
+corner_radius_bottom_right = 36
+corner_radius_bottom_left = 36
+corner_detail = 16
+
+[node name="Session" type="SessionPicture" node_paths=PackedStringArray("name_label", "state_label", "text_label", "chip", "ring", "line")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -26,7 +39,9 @@ theme_override_styles/panel = SubResource("ground")
 name_label = NodePath("Rows/Head/Name")
 state_label = NodePath("Rows/Head/Chip/State")
 text_label = NodePath("Rows/Text")
-accents = [NodePath("Rows/Head/Chip"), NodePath("Rows/Line")]
+chip = NodePath("Rows/Head/Chip")
+ring = NodePath("Rows/Head/Ring")
+line = NodePath("Rows/Line")
 working = Color(0.25, 0.75, 1, 1)
 question = Color(1, 0.76, 0.2, 1)
 plan = Color(0.75, 0.6, 1, 1)
@@ -37,6 +52,11 @@ theme_override_constants/separation = 44
 
 [node name="Head" type="HBoxContainer" parent="Rows"]
 theme_override_constants/separation = 40
+
+[node name="Ring" type="Panel" parent="Rows/Head"]
+custom_minimum_size = Vector2(72, 72)
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("ring")
 
 [node name="Name" type="Label" parent="Rows/Head"]
 size_flags_horizontal = 3
@@ -55,7 +75,8 @@ theme_override_font_sizes/font_size = 52
 text = "Working"
 
 [node name="Line" type="ColorRect" parent="Rows"]
-custom_minimum_size = Vector2(0, 6)
+self_modulate = Color(0.35, 0.5, 0.6, 1)
+custom_minimum_size = Vector2(0, 8)
 
 [node name="Text" type="Label" parent="Rows"]
 size_flags_vertical = 3

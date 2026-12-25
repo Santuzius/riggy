@@ -41,8 +41,11 @@ const GEAR_LIGHT: Color = Color::from_rgb(0.02, 0.09, 0.12);
 /// What a monitor can show.
 #[derive(Clone, PartialEq)]
 pub enum Shown {
-    /// Something of an agent.
-    Agent(Content),
+    /// Something of an agent, in the colour of its Riggy if it has one.
+    Agent {
+        content: Content,
+        colour: Option<Color>,
+    },
     /// The gear wheel of the settings.
     Settings,
 }
@@ -55,8 +58,6 @@ pub struct Style {
     pub picture: Gd<ShaderMaterial>,
     pub waiting: Gd<ShaderMaterial>,
     pub gear: Gd<ShaderMaterial>,
-    /// The colour of Riggy's hologram.
-    pub glow: Color,
 }
 
 pub struct Screen {
@@ -130,20 +131,23 @@ impl Screen {
         match &shows {
             // The last picture fades away.
             None => {}
-            Some(Shown::Agent(Content::Waiting)) => {
-                self.cover(self.fitted(&style.waiting), Color::BLACK);
-                self.wait_in(style.glow);
-            }
-            Some(Shown::Agent(Content::Session(session))) => self.draw(session, style, painter),
+            Some(Shown::Agent { content, colour }) => match content {
+                Content::Waiting => {
+                    self.cover(self.fitted(&style.waiting), Color::BLACK);
+                    self.wait_in(colour.unwrap_or(Color::BLACK));
+                }
+                Content::Session(session) => self.draw(session, *colour, style, painter),
+            },
             Some(Shown::Settings) => self.cover(self.fitted(&style.gear), GEAR_LIGHT),
         }
         self.shows = shows;
     }
 
     /// Riggy's hologram has another colour now.
-    pub fn take_over(&mut self, glow: Color) {
-        if self.shows == Some(Shown::Agent(Content::Waiting)) {
-            self.wait_in(glow);
+    pub fn take_over(&mut self, glow: Color, style: &Style, painter: &mut Gd<Node>) {
+        if let Some(Shown::Agent { content, .. }) = self.shows.clone() {
+            let colour = Some(glow);
+            self.show(Some(Shown::Agent { content, colour }), style, painter);
         }
     }
 
@@ -183,13 +187,19 @@ impl Screen {
         self.shine();
     }
 
-    fn draw(&mut self, session: &AgentSession, style: &Style, painter: &mut Gd<Node>) {
+    fn draw(
+        &mut self,
+        session: &AgentSession,
+        colour: Option<Color>,
+        style: &Style,
+        painter: &mut Gd<Node>,
+    ) {
         let mut canvas = SubViewport::new_alloc();
         canvas.set_size(Vector2i::new((LINES * self.format()) as i32, LINES as i32));
         canvas.set_disable_3d(true);
         canvas.set_update_mode(UpdateMode::ALWAYS);
         let mut picture = style.session.instantiate_as::<SessionPicture>();
-        picture.bind_mut().describe(session);
+        picture.bind_mut().describe(session, colour);
         canvas.add_child(&picture);
         painter.add_child(&canvas);
         self.drawn = Some((canvas, DRAWING));

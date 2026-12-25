@@ -15,6 +15,8 @@ pub struct Monitors {
     agents: Vec<Screen>,
     settings: Option<Screen>,
     style: Style,
+    /// The colour of Riggy's hologram.
+    glow: Color,
 }
 
 impl Monitors {
@@ -35,16 +37,13 @@ impl Monitors {
             agents,
             settings,
             style,
+            glow: Color::BLACK,
         }
     }
 
     /// All of them; their numbers begin with those for the agents.
     fn screens(&self) -> impl Iterator<Item = &Screen> {
         self.agents.iter().chain(&self.settings)
-    }
-
-    fn screens_mut(&mut self) -> impl Iterator<Item = &mut Screen> {
-        self.agents.iter_mut().chain(&mut self.settings)
     }
 
     pub fn surfaces(&self) -> Vec<Surface> {
@@ -61,19 +60,26 @@ impl Monitors {
         first_hit(&self.surfaces(), from, along).filter(|&number| self.is_on(number))
     }
 
-    /// Gives every monitor for agents its content and switches the others off. The pictures appear a moment later; `painter` holds them until then.
+    /// Gives every monitor for agents its content and switches the others off. The first one is Riggy's and has its colour. The pictures appear a moment later; `painter` holds them until then.
     pub fn fill(&mut self, contents: &[Content], painter: &mut Gd<Node>) {
-        let contents = contents.iter().map(Some).chain(std::iter::repeat(None));
-        for (screen, content) in self.agents.iter_mut().zip(contents) {
-            screen.show(content.cloned().map(Shown::Agent), &self.style, painter);
+        let colours = std::iter::once(Some(self.glow)).chain(std::iter::repeat(None));
+        let shown = contents.iter().zip(colours).map(|(content, colour)| {
+            Some(Shown::Agent {
+                content: content.clone(),
+                colour,
+            })
+        });
+        let shown = shown.chain(std::iter::repeat_with(|| None));
+        for (screen, shown) in self.agents.iter_mut().zip(shown) {
+            screen.show(shown, &self.style, painter);
         }
     }
 
     /// Riggy's hologram has another colour now.
-    pub fn take_over(&mut self, glow: Color) {
-        self.style.glow = glow;
-        for screen in self.screens_mut() {
-            screen.take_over(glow);
+    pub fn take_over(&mut self, glow: Color, painter: &mut Gd<Node>) {
+        self.glow = glow;
+        if let Some(screen) = self.agents.first_mut() {
+            screen.take_over(glow, &self.style, painter);
         }
     }
 

@@ -16,7 +16,13 @@ pub struct SessionPicture {
     text_label: OnEditor<Gd<Label>>,
     /// What has the colour of the state.
     #[export]
-    accents: Array<Gd<CanvasItem>>,
+    chip: OnEditor<Gd<CanvasItem>>,
+    /// Riggy's ring: the agent's Riggy has this colour.
+    #[export]
+    ring: OnEditor<Gd<CanvasItem>>,
+    /// Has the colour of Riggy as well, or its own if the agent has no Riggy.
+    #[export]
+    line: OnEditor<Gd<CanvasItem>>,
     #[export]
     working: Color,
     #[export]
@@ -31,7 +37,7 @@ pub struct SessionPicture {
 impl IPanelContainer for SessionPicture {}
 
 impl SessionPicture {
-    pub fn describe(&mut self, session: &AgentSession) {
+    pub fn describe(&mut self, session: &AgentSession, riggy: Option<Color>) {
         let (state, colour) = match session.state {
             AgentState::Working => ("Working", self.working),
             AgentState::Question => ("Has a question", self.question),
@@ -41,8 +47,11 @@ impl SessionPicture {
         self.name_label.set_text(&session.name);
         self.state_label.set_text(state);
         self.text_label.set_text(&session.text);
-        for mut accent in self.accents.iter_shared() {
-            accent.set_self_modulate(colour);
+        self.chip.set_self_modulate(colour);
+        self.ring.set_visible(riggy.is_some());
+        if let Some(riggy) = riggy {
+            self.ring.set_self_modulate(riggy);
+            self.line.set_self_modulate(riggy);
         }
     }
 }
