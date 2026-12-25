@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core) => core(),
         Ok(Invocation::Settings) => settings(),
-        Ok(Invocation::Browser(url)) => RenderersBrowser
+        Ok(Invocation::Browse(url)) => RenderersBrowser
             .show(&present_settings().browser, url.as_deref())
             .map_err(Into::into),
         Ok(Invocation::Mcp(server)) => mcp_server(server),
