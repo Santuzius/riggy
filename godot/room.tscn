@@ -5,9 +5,13 @@
 [ext_resource type="PackedScene" path="res://rooms/session.tscn" id="session"]
 [ext_resource type="Shader" path="res://rooms/waiting.gdshader" id="waiting"]
 [ext_resource type="Shader" path="res://rooms/picture.gdshader" id="picture"]
+[ext_resource type="Shader" path="res://rooms/gear.gdshader" id="gear"]
 
 [sub_resource type="ShaderMaterial" id="waiting"]
 shader = ExtResource("waiting")
+
+[sub_resource type="ShaderMaterial" id="gear"]
+shader = ExtResource("gear")
 
 [sub_resource type="ShaderMaterial" id="picture"]
 shader = ExtResource("picture")
@@ -62,6 +66,7 @@ hologram_light = NodePath("../HologramLight")
 shadow = NodePath("../Shadow")
 session_picture = ExtResource("session")
 waiting = SubResource("waiting")
+gear = SubResource("gear")
 picture = SubResource("picture")
 
 ; Godot leaves the sky transparent, and the desktop would shine through. Adds nothing but opacity.
