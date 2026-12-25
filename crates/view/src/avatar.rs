@@ -4,6 +4,29 @@ use godot::prelude::Vector2;
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::Look;
 
+/// How an avatar crosses the screen. Speeds point to the right and up, as the user sees it, in the avatar's own sizes per second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Travel {
+    /// Keeps looking at the user and moves sideways; with the speed zero it stays where it is.
+    Hovering(Vector2),
+    /// Turns to where it flies and moves forward.
+    Flying { speed: Vector2, to_the_right: bool },
+}
+
+impl Default for Travel {
+    fn default() -> Self {
+        Self::Hovering(Vector2::ZERO)
+    }
+}
+
+impl Travel {
+    pub fn speed(self) -> Vector2 {
+        match self {
+            Self::Hovering(speed) | Self::Flying { speed, .. } => speed,
+        }
+    }
+}
+
 pub trait AvatarRig {
     /// Behaves as fits what the agent does; `None` without an agent.
     fn show_mood(&mut self, mood: Option<AgentState>);
@@ -13,7 +36,9 @@ pub trait AvatarRig {
     fn hear_voice(&mut self, level: f32);
     /// Makes no movements of its own and looks straight ahead, so that the user can turn it.
     fn hold_still(&mut self, still: bool);
-    /// Is carried over the screen at this speed to the right and up, as the user sees it, in its own sizes per second. Zero when it stays where it is.
-    fn fly(&mut self, speed: Vector2);
+    /// Is carried over the screen like this.
+    fn travel(&mut self, travel: Travel);
+    /// Whether it has turned far enough to where it flies to set off.
+    fn is_on_course(&self) -> bool;
     fn dress(&mut self, look: &Look);
 }

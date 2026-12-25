@@ -23,6 +23,15 @@ impl Glide {
         self.speed
     }
 
+    /// The movement `delta` seconds later if it only has to reach a speed, not a place.
+    pub fn at_speed(self, goal: f32, rate: f32, delta: f32) -> Self {
+        let speed = eased(self.speed, goal, rate, delta);
+        Self {
+            place: self.place + goal * delta + (self.speed - speed) / rate,
+            speed,
+        }
+    }
+
     /// The movement `delta` seconds later. Most of the way takes `4 / rate` seconds.
     pub fn towards(self, goal: f32, rate: f32, delta: f32) -> Self {
         // A spring with critical damping, solved exactly.
@@ -54,6 +63,18 @@ mod tests {
         let (slow, fast) = (after_a_second(10), after_a_second(60));
         assert!((slow.0 - fast.0).abs() < 1e-3);
         assert!((slow.1.place - fast.1.place).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_glide_reaches_its_speed_whatever_the_frame_rate() {
+        let after_a_second = |frames: u8| {
+            let delta = 1.0 / f32::from(frames);
+            (0..frames).fold(Glide::at(5.0), |glide, _| glide.at_speed(9.0, 3.0, delta))
+        };
+        let (slow, fast) = (after_a_second(10), after_a_second(60));
+        assert!((slow.place - fast.place).abs() < 1e-3);
+        assert!(fast.speed() > 8.0 && fast.speed() < 9.0);
+        assert!(fast.place > 5.0 && fast.place < 14.0);
     }
 
     #[test]

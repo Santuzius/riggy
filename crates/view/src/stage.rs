@@ -54,15 +54,19 @@ impl INode3D for Stage {
         }
         self.pass_on_voice();
         let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
-        let (change, turning, flight) = {
+        let (change, turning, travel) = {
             let mut mascot = self.mascot.bind_mut();
             mascot.set_lively(lively);
-            (mascot.change(), mascot.is_turning(), mascot.flight_speed())
+            (mascot.change(), mascot.is_turning(), mascot.travel())
         };
-        {
+        let on_course = {
             let mut avatar = self.avatar.dyn_bind_mut();
             avatar.hold_still(turning);
-            avatar.fly(flight);
+            avatar.travel(travel);
+            avatar.is_on_course()
+        };
+        if on_course {
+            self.mascot.bind_mut().set_off();
         }
         if let (Some(change), Some(link)) = (change, &mut self.link)
             && let Err(err) = link.send(&Request::Mascot(change))

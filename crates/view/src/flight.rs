@@ -1,4 +1,4 @@
-//! How Riggy flies after the hand that holds it.
+//! Riggy's way over the screens: after the hand that holds it, to a place, or away.
 
 use godot::prelude::*;
 
@@ -7,6 +7,8 @@ use crate::motion::Glide;
 /// A flight has ended this many pixels from its goal, once it is slower than this many pixels per second.
 const ARRIVED: f32 = 0.5;
 const SLOW: f32 = 8.0;
+/// How fast it reaches the speed with which it flies away.
+const ACCELERATION: f32 = 3.0;
 
 /// The way of Riggy's middle over the screens, in pixels.
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +18,8 @@ pub struct Flight {
     goal: Vector2,
     /// Where Riggy's middle lies, seen from the mouse that holds it. None once the user has let go.
     grip: Option<Vector2>,
+    /// It flies away at this speed to the right, in pixels per second, and has no goal any more.
+    away: Option<f32>,
 }
 
 impl Flight {
@@ -26,13 +30,21 @@ impl Flight {
             down: Glide::at(middle.y),
             goal: middle,
             grip: None,
+            away: None,
         }
     }
 
     /// Flies there by itself, also in the middle of a flight.
     pub fn head_for(&mut self, goal: Vector2) {
         self.grip = None;
+        self.away = None;
         self.goal = goal;
+    }
+
+    /// Flies away to the side, ever faster until it has this speed to the right, in pixels per second.
+    pub fn leave(&mut self, speed: f32) {
+        self.grip = None;
+        self.away = Some(speed);
     }
 
     pub fn goal(&self) -> Vector2 {
@@ -46,11 +58,17 @@ impl Flight {
 
     /// The user takes hold of Riggy at this point, seen from its middle; also in the middle of a flight.
     pub fn hold(&mut self, point: Vector2) {
+        self.away = None;
         self.grip = Some(-point);
     }
 
     /// Follows the mouse for `delta` seconds. After the user has let go, Riggy flies on to where the mouse was then.
     pub fn follow(&mut self, mouse: Vector2, pressed: bool, rate: f32, delta: f32) {
+        if let Some(speed) = self.away {
+            self.across = self.across.at_speed(speed, ACCELERATION, delta);
+            self.down = self.down.at_speed(0.0, ACCELERATION, delta);
+            return;
+        }
         if let Some(grip) = self.grip {
             self.goal = mouse + grip;
         }
@@ -76,7 +94,10 @@ impl Flight {
     /// Nobody holds Riggy any more, and it is where it should be.
     pub fn has_arrived(&self) -> bool {
         let way = self.goal - self.middle();
-        self.grip.is_none() && way.length() < ARRIVED && self.speed().length() < SLOW
+        self.grip.is_none()
+            && self.away.is_none()
+            && way.length() < ARRIVED
+            && self.speed().length() < SLOW
     }
 }
 
@@ -101,6 +122,24 @@ mod tests {
         }
         assert_eq!(flight.middle(), Vector2::new(900.0, 200.0));
         assert!((60..180).contains(&pictures));
+    }
+
+    #[test]
+    fn riggy_flies_away_ever_faster_and_comes_back_when_wanted() {
+        let mut flight = Flight::from(Vector2::new(500.0, 400.0));
+        flight.leave(-2000.0);
+        for _ in 0..30 {
+            let before = flight.speed().x;
+            flight.follow(Vector2::ZERO, false, 5.0, PICTURE);
+            assert!(flight.speed().x < before && !flight.has_arrived());
+        }
+        assert!(flight.middle().x < 200.0);
+        assert_eq!(flight.middle().y, 400.0);
+        flight.head_for(Vector2::new(500.0, 400.0));
+        for _ in 0..180 {
+            flight.follow(Vector2::ZERO, false, 5.0, PICTURE);
+        }
+        assert!(flight.has_arrived());
     }
 
     #[test]
