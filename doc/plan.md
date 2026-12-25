@@ -172,6 +172,24 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	6. [x] A build without the room still works: the tray does not offer the room, everything else stays the same. Tests use a room of their own, so they need neither the kit nor the network.
 	7. [x] Monitors: content assigned by the core, redrawn only when it changes; the large one shows the current agent session. They look real: dark glass that reflects the room, a short switch-on, light that falls into the room. Monitors without content are off instead of showing decoration.
 	8. [ ] View through the windows: a planet (perhaps the Earth) in the corner of the window bay. Later.
+
+**Before step 8: corrections after the first use of the room**
+
+- [ ] Layout; the light is baked anew once for all of it
+	- [ ] The crates stand clear of the window and its frame.
+	- [ ] The chair moves along the console towards the viewer, so that it hides no monitor.
+	- [ ] The landing pad goes.
+	- [ ] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
+	- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own. The third agent gets the console monitor next to the back wall.
+- [ ] Monitors
+	- [ ] Riggy's body is mirrored in the glass, not only the light of its hologram. The picture of the room in the glass is taken once, without Riggy, so its mirror image has to be drawn live.
+	- [ ] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
+- [ ] Window
+	- [ ] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
+- [ ] Camera and mouse
+	- [ ] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
+	- [ ] The right mouse button turns Riggy as in mascot mode.
+
 8. [ ] **States and animations** as in the [table](#states)
 	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
 	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see the corrections before step 7.
@@ -180,7 +198,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [ ] First interactions in the room: work at the monitors, switch the lamps of the consoles.
 	6. [ ] Check for flicker while speaking.
 9. [ ] **Settings GUI and setup routine**
-	1. [ ] One settings scene: on a monitor in the room (the camera moves there, then click and type), in mascot mode as a window.
+	1. [ ] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode as a window.
 	2. [ ] Pages
 		- [ ] Speech: voice, tempo, languages, server, word list with a "Listen" button
 		- [ ] Riggy: all colours and strengths from the Blender panel, reset
@@ -214,7 +232,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 In descending priority:
 
 1. [ ] Several agents at the same time
-	1. [ ] One Riggy per session with its own colours and linked monitor
+	1. [ ] One Riggy per session with its own colours and linked monitor; places for the first three, see the corrections before step 8
 	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
 	3. [ ] Agents send each other messages like a user, through `riggy-mcp`, which marks them as coming from an agent and not from the user; visible to the user and with a limit against endless loops
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
