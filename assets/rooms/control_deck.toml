@@ -25,15 +25,15 @@ turn = 90
 piece = "Wall_Simple_01_InvertCoin"
 at = [6, 2, 0]
 
-# Left wall. The part with the console stands a metre further out than the rest.
+# Left wall. The part with the console stands one and a half metres further out than the rest.
 [[pieces]]
 piece = "Wall_Simple_01_Long"
-at = [-1, -6, 0]
+at = [-1.5, -6, 0]
 turn = 180
 
 [[pieces]]
 piece = "Wall_Console_01_Large"
-at = [-1, -6, 0]
+at = [-1.5, -6, 0]
 turn = 180
 screens = ["console_left", "console_middle", "console_right"]
 
@@ -181,15 +181,15 @@ watts = 85
 
 # Above the console
 [[lamps]]
-at = [-1.72, -1.6, 3.22]
-to = [0.2, -1.8, 0]
+at = [-2.22, -1.6, 3.22]
+to = [-0.3, -1.8, 0]
 size = [1.6, 0.3]
 color = [0.5, 0.92, 1]
 watts = 38
 
 [[lamps]]
-at = [-1.72, -4.4, 3.22]
-to = [0.2, -4.2, 0]
+at = [-2.22, -4.4, 3.22]
+to = [-0.3, -4.2, 0]
 size = [1.7, 0.3]
 color = [0.5, 0.92, 1]
 watts = 45
@@ -227,7 +227,7 @@ to = [3.1, -9.2, 1.9]
 # To the left of the second monitor, for the Riggy of the second agent
 [[spots]]
 name = "second"
-at = [0, -1.35, 1.7]
+at = [-0.25, -1.35, 1.5]
 to = [4, -9.4, 2]
 
 [[spots]]
