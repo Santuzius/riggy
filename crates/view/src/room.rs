@@ -1,8 +1,8 @@
-//! The window that shows Riggy in a room: its format, its camera and what the mouse does in it.
+//! The window that shows Riggy in a room: its size, its camera and what the mouse does in it.
 
 use std::time::{Duration, Instant};
 
-use godot::classes::display_server::{CursorShape, HandleType};
+use godot::classes::display_server::CursorShape;
 use godot::classes::window::{Flags, Mode};
 use godot::classes::{
     Camera3D, Decal, DisplayServer, Engine, INode, InputEvent, InputEventKey,
@@ -32,8 +32,6 @@ const LOCKED_RATE: i32 = 2;
 
 /// How long the user has to leave the size of the window alone until the core learns about it.
 const SETTLED: Duration = Duration::from_millis(600);
-/// How long Godot has to give the window its own hints after a change, before the format is added to them.
-const HINTS_WRITTEN: Duration = Duration::from_millis(300);
 /// How long after the last movement of the mouse the pictures stay smooth.
 const LOOKED_AROUND: Duration = Duration::from_millis(1500);
 
@@ -50,13 +48,10 @@ const NOTCH: f32 = 0.2;
 const REACH: f32 = 0.75;
 /// The most agents that have places of their own in the room, and where the Riggies of the first ones float. The third one appears on its monitor.
 const PLACES: usize = 3;
-const FLOATING: [(&str, &str); 2] = [("home", "home_tall"), ("second", "second")];
+const FLOATING: [&str; 2] = ["home", "second"];
 
 /// Riggy is on a layer of its own: the lamps of a room that are meant for it leave the baked walls alone, and its own light does not shine on itself.
 const RIGGY_LAYER: u32 = 2;
-
-/// The largest part of the screen a window takes by itself.
-const SCREEN_PART: f32 = 0.9;
 
 /// What the user looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,17 +89,12 @@ pub struct RoomWindow {
     monitors: Option<Monitors>,
     surfaces: Vec<Surface>,
     manager: Option<Box<dyn WindowManager>>,
-    /// The window's X11 number.
-    number: Option<u32>,
     /// None until the core has told them.
     shown: Option<View>,
     sizes: RoomSettings,
-    /// The size the program has given the window, the size it has now, and since when the user has left it alone.
-    given: Vector2i,
+    /// The size the window has, and since when the user has left it alone.
     size: Vector2i,
     resized: Option<Instant>,
-    /// Since when the window has a new size from the program but not yet its fixed format.
-    fitted: Option<Instant>,
     #[init(val = Sight::Room)]
     sight: Sight,
     ride: Option<Ride>,
@@ -170,15 +160,12 @@ impl INode for RoomWindow {
                 self.gone = true;
             }
         }
-        let window = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
-        self.number = u32::try_from(window).ok().filter(|&number| number > 0);
         self.manager = Some(start::window_manager());
     }
 
     fn process(&mut self, delta: f64) {
         self.watch_screen_lock();
         self.watch_size();
-        self.keep_format();
         let delta = delta as f32;
         if let Some(monitors) = &mut self.monitors {
             monitors.go_on(delta);
@@ -309,20 +296,17 @@ impl Habitat for RoomWindow {
             return None;
         }
         self.resized = None;
-        let mut window = self.window();
-        if window.get_mode() != Mode::WINDOWED {
-            return None;
-        }
-        self.given = in_format(self.size, self.given, self.format());
-        if self.given != self.size {
-            window.set_size(self.given);
-            self.size = self.given;
-            self.head_for_sight();
-        }
-        let height = self.given.y.cast_unsigned();
-        match self.shown? {
-            View::RoomTall => self.sizes.tall_height = height,
-            _ => self.sizes.wide_height = height,
+        match self.window().get_mode() {
+            Mode::WINDOWED => {
+                self.sizes = RoomSettings {
+                    width: self.size.x.cast_unsigned(),
+                    height: self.size.y.cast_unsigned(),
+                    maximised: false,
+                };
+            }
+            // It keeps the size it goes back to.
+            Mode::MAXIMIZED => self.sizes.maximised = true,
+            _ => return None,
         }
         Some(Request::Room(self.sizes))
     }
@@ -370,23 +354,8 @@ impl RoomWindow {
         window.expect("a node in the tree has a window")
     }
 
-    /// Width to height of the window the user has chosen.
-    fn format(&self) -> (u32, u32) {
-        if self.shown == Some(View::RoomTall) {
-            (9, 16)
-        } else {
-            (16, 9)
-        }
-    }
-
-    /// Makes the window an ordinary one, as large as the user wants and the screen allows.
+    /// Makes the window an ordinary one, as large as the user has left it and the screen allows.
     fn fit_window(&mut self) {
-        let (across, down) = self.format();
-        let height = if self.shown == Some(View::RoomTall) {
-            self.sizes.tall_height
-        } else {
-            self.sizes.wide_height
-        };
         let mut window = self.window();
         // Before the first picture it was the invisible window of the mascot.
         window.set_title("Riggy");
@@ -394,33 +363,22 @@ impl RoomWindow {
         window.set_flag(Flags::TRANSPARENT, false);
         window.set_flag(Flags::BORDERLESS, false);
         let free = DisplayServer::singleton().screen_get_usable_rect();
-        let mut size = Vector2::new(height as f32 * across as f32 / down as f32, height as f32);
+        let RoomSettings { width, height, .. } = self.sizes;
+        let mut size = Vector2i::new(width.cast_signed(), height.cast_signed());
         if free.size.x > 0 && free.size.y > 0 {
-            let most = Vector2::new(free.size.x as f32, free.size.y as f32) * SCREEN_PART;
-            size *= (most.x / size.x).min(most.y / size.y).min(1.0);
+            size = size.coord_min(free.size);
         }
-        let size = Vector2i::new(size.x.round() as i32, size.y.round() as i32);
+        let smallest = RoomSettings::SIDES.0.cast_signed();
+        window.set_min_size(Vector2i::new(smallest, smallest));
         if window.get_size() != size {
             window.set_size(size);
             window.move_to_center();
         }
-        self.given = size;
+        if self.sizes.maximised {
+            window.set_mode(Mode::MAXIMIZED);
+        }
         self.size = size;
         self.resized = None;
-        self.fitted = Some(Instant::now());
-    }
-
-    /// Tells the window manager that the window keeps its format when the user resizes it. KWin ignores that since version 6, so the window also snaps to its format by itself.
-    fn keep_format(&mut self) {
-        if self
-            .fitted
-            .is_some_and(|time| time.elapsed() > HINTS_WRITTEN)
-        {
-            self.fitted = None;
-            if let (Some(number), Some(manager)) = (self.number, &self.manager) {
-                manager.keep_format(number, self.format());
-            }
-        }
     }
 
     /// Notices that the user resizes the window.
@@ -429,7 +387,7 @@ impl RoomWindow {
         if self.shown.is_some() && size != self.size {
             self.size = size;
             self.resized = Some(Instant::now());
-            // In front of a monitor the distance depends on the format of the window.
+            // What the camera has to hold depends on the format of the window.
             self.head_for_sight();
         }
     }
@@ -445,33 +403,46 @@ impl RoomWindow {
         }
     }
 
-    /// The node of the room with this name in one of its groups, or in the other format if there is only one.
-    fn marked(&self, group: &str, wide: &str, tall: &str) -> Option<Gd<Node3D>> {
-        let room = self.room.as_ref()?;
-        let node = |name: &str| room.try_get_node_as::<Node3D>(&format!("{group}/{name}"));
-        if self.shown == Some(View::RoomTall) {
-            node(tall).or_else(|| node(wide))
-        } else {
-            node(wide)
-        }
+    /// Width divided by height.
+    fn format(&self) -> f32 {
+        self.size.x.max(1) as f32 / self.size.y.max(1) as f32
     }
 
-    fn overview(&self) -> Option<Gd<Camera3D>> {
-        self.marked("Cameras", "wide", "tall")?.try_cast().ok()
+    /// The node of the room with this name in one of its groups.
+    fn marked<T: Inherits<Node>>(&self, group: &str, name: &str) -> Option<Gd<T>> {
+        let room = self.room.as_ref()?;
+        room.try_get_node_as::<T>(&format!("{group}/{name}"))
+    }
+
+    /// The camera for the whole room. A room has one for wide and one for tall windows; the others get something between them.
+    fn overview(&self) -> Option<Pose> {
+        let pose = |name| {
+            let camera = self.marked::<Camera3D>("Cameras", name)?;
+            Some(Pose::of(camera.get_global_transform(), camera.get_fov()))
+        };
+        let wide = pose("wide")?;
+        let tall = pose("tall").unwrap_or(wide);
+        Some(wide.towards(tall, tallness(self.format())))
+    }
+
+    /// Where a Riggy floats, also between the places for wide and for tall windows.
+    fn spot(&self, name: &str) -> Option<Vector3> {
+        let place = |name: &str| Some(self.marked::<Node3D>("Spots", name)?.get_global_position());
+        let wide = place(name)?;
+        let tall = place(&format!("{name}_tall")).unwrap_or(wide);
+        Some(wide.lerp(tall, tallness(self.format())))
     }
 
     /// Where the camera belongs now.
     fn goal(&self) -> Option<Pose> {
         let overview = self.overview()?;
-        let size = self.window().get_size();
-        let format = size.x as f32 / size.y.max(1) as f32;
+        let format = self.format();
         Some(match self.sight {
             Sight::Room => {
-                let whole = Pose::of(overview.get_global_transform(), overview.get_fov());
-                let closest = whole.close_to(&self.places(), format);
-                whole.towards(closest, self.closeness)
+                let closest = overview.close_to(&self.places(), format);
+                overview.towards(closest, self.closeness)
             }
-            Sight::Monitor(number) => self.surfaces.get(number)?.view(overview.get_fov(), format),
+            Sight::Monitor(number) => self.surfaces.get(number)?.view(overview.opening, format),
         })
     }
 
@@ -480,9 +451,7 @@ impl RoomWindow {
         let agents = self.agents.max(1);
         let monitors = self.surfaces.iter().take(agents).flat_map(Surface::corners);
         let spots = FLOATING.iter().take(agents);
-        let spots = spots.filter_map(|(wide, tall)| self.marked("Spots", wide, tall));
-        let riggies = spots.flat_map(|spot| {
-            let middle = spot.get_global_position();
+        let riggies = spots.filter_map(|name| self.spot(name)).flat_map(|middle| {
             [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
                 .map(|side| middle + side * REACH)
         });
@@ -548,10 +517,10 @@ impl RoomWindow {
 
     /// Lets Riggy float to its spot and look at the user.
     fn move_figure(&mut self, delta: f32) {
-        let Some(home) = self.marked("Spots", "home", "home_tall") else {
+        let Some(home) = self.spot("home") else {
             return;
         };
-        let goal = home.get_global_position().to_array();
+        let goal = home.to_array();
         let spot = self.spot.get_or_insert_with(|| goal.map(Glide::at));
         for (glide, goal) in spot.iter_mut().zip(goal) {
             *glide = glide.towards(goal, FLOAT_RATE, delta);
@@ -617,17 +586,10 @@ impl RoomWindow {
     }
 }
 
-/// The size in this format that is meant when the user makes a window of the size `before` as large as `size`: the side that has changed more counts.
-fn in_format(size: Vector2i, before: Vector2i, (across, down): (u32, u32)) -> Vector2i {
-    let format = across as f32 / down as f32;
-    let change = |now: i32, before: i32| (now as f32 / before.max(1) as f32).ln().abs();
-    let height = if change(size.x, before.x) > change(size.y, before.y) {
-        size.x as f32 / format
-    } else {
-        size.y as f32
-    };
-    let height = height.round().max(1.0);
-    Vector2i::new((height * format).round() as i32, height as i32)
+/// How much a window of this format, width divided by height, is a tall one: 0 from 16:9 on, 1 up to 9:16.
+fn tallness(format: f32) -> f32 {
+    const WIDE: f32 = 16.0 / 9.0;
+    ((WIDE / format).ln() / (WIDE * WIDE).ln()).clamp(0.0, 1.0)
 }
 
 /// The scene of the room, from its pack if it has one.
@@ -664,13 +626,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_snaps_to_its_format() {
-        let before = Vector2i::new(1280, 720);
-        let snapped = |x, y| in_format(Vector2i::new(x, y), before, (16, 9)).to_tuple();
-        assert_eq!(snapped(1280, 720), (1280, 720));
-        assert_eq!(snapped(1600, 720), (1600, 900));
-        assert_eq!(snapped(1280, 540), (960, 540));
-        // Both sides have changed, the lower one more.
-        assert_eq!(snapped(1080, 600), (1067, 600));
+    fn a_window_between_the_two_formats_gets_something_of_both_views() {
+        assert_eq!(tallness(16.0 / 9.0), 0.0);
+        assert_eq!(tallness(3.0), 0.0);
+        assert!((tallness(1.0) - 0.5).abs() < 1e-6);
+        assert!((tallness(9.0 / 16.0) - 1.0).abs() < 1e-6);
+        assert_eq!(tallness(0.3), 1.0);
     }
 }

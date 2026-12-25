@@ -36,8 +36,8 @@ The light is kept in `assets/private/build/control_deck/light.npz` and baked aga
 | `[[screens]]` | a monitor of our own with a frame |
 | `[[lamps]]` | lit rectangles where the kit has lamps. The room is baked with them; Riggy, whom baked light does not reach, gets live lamps in the same places with the same brightness |
 | `ambient` | the light that the walls throw back onto Riggy; too dark, and Godot also hides the reflections on Riggy |
-| `[[cameras]]` | the views `wide` (16:9) and `tall` (9:16) |
-| `[[spots]]` | where Riggy floats: `home`, and `home_tall` in the narrow window; `second` is kept for the Riggy of a second agent |
+| `[[cameras]]` | the views `wide` for windows from 16:9 on and `tall` up to 9:16; the formats between them get something between both |
+| `[[spots]]` | where Riggy floats: `home`, and `home_tall` in a tall window; `second` and `second_tall` are kept for the Riggy of a second agent |
 
 What the kit lacks is made in `scripts/room/furniture.py`, painted with the kit's own textures.
 
@@ -46,10 +46,10 @@ The view knows a room only by the names of its nodes, so any Godot scene with th
 
 | Node | Content |
 |---|---|
-| `Cameras/wide`, `Cameras/tall` | `Camera3D`; without `tall` the narrow window uses `wide` |
+| `Cameras/wide`, `Cameras/tall` | `Camera3D`; without `tall` every window uses `wide` |
 | `Monitors/*` | a `MeshInstance3D` with a `QuadMesh` each, in the order in which they are used. Riggy gives them their glass, picture and light. |
 | `Settings/*` | one more of these for the settings; a room may do without |
-| `Spots/home`, `Spots/home_tall` | `Marker3D` where Riggy floats |
+| `Spots/home`, `Spots/home_tall` | `Marker3D` where Riggy floats; `home_tall` is optional |
 | `Light` | `LightmapGI`, if the light is baked |
 
 A pack `<name>.pck` holds its scene as `res://rooms/<name>/room.tscn`.

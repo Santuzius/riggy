@@ -185,8 +185,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 - [x] Monitors
 	- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
 	- [x] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
-- [ ] Window
-	- [ ] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
+- [x] Window
+	- [x] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
 - [x] Camera and mouse
 	- [x] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
 	- [x] The right mouse button turns Riggy as in mascot mode.

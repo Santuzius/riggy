@@ -15,12 +15,11 @@ use riggy_services::Riggy;
 
 use icon::{Icons, TrayState};
 
-/// The rooms come last.
-const VIEWS: [(&str, View); 4] = [
+/// The room comes last.
+const VIEWS: [(&str, View); 3] = [
     ("Off", View::Off),
     ("Mascot on the desktop", View::Mascot),
-    ("Room 16:9", View::RoomWide),
-    ("Room 9:16", View::RoomTall),
+    ("Window", View::Window),
 ];
 /// How often the tray looks for changes that did not come from its menu.
 const WATCH: Duration = Duration::from_secs(2);

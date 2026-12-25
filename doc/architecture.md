@@ -13,7 +13,7 @@ riggy (core) ──┬── tray icon
    │           └── virtual screen with Vivaldi (child processes)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
-riggy-view (Godot): desktop mascot | room 16:9 | room 9:16
+riggy-view (Godot): desktop mascot | window with the room
 ```
 
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time.

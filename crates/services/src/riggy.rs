@@ -442,10 +442,10 @@ mod tests {
             riggy, store, view, ..
         } = scene(false);
         assert_eq!(view.last(), Some(true));
-        riggy.show(View::RoomTall);
+        riggy.show(View::Window);
         let events = riggy.view_joined();
         assert!(
-            matches!(events.recv().unwrap(), Event::View(settings) if settings.shown == View::RoomTall)
+            matches!(events.recv().unwrap(), Event::View(settings) if settings.shown == View::Window)
         );
         riggy.toggle_view();
         assert_eq!(view.last(), Some(false));
@@ -458,7 +458,7 @@ mod tests {
         riggy.view_left();
         riggy.toggle_view();
         assert_eq!(view.last(), Some(true));
-        assert_eq!(riggy.settings().view.shown, View::RoomTall);
+        assert_eq!(riggy.settings().view.shown, View::Window);
     }
 
     #[test]
@@ -467,9 +467,9 @@ mod tests {
             riggy, store, view, ..
         } = scene(false);
         view.take_room_away();
-        riggy.show(View::RoomWide);
+        riggy.show(View::Window);
         assert_eq!(riggy.settings().view.shown, View::Mascot);
-        store.settings.lock().unwrap().view.shown = View::RoomTall;
+        store.settings.lock().unwrap().view.shown = View::Window;
         riggy.read_settings();
         assert_eq!(riggy.settings().view.shown, View::Mascot);
     }

@@ -54,10 +54,10 @@ impl Settings {
         } else {
             MascotSettings::default().flight_time
         };
-        let (lowest, highest) = RoomSettings::HEIGHTS;
+        let (smallest, largest) = RoomSettings::SIDES;
         let room = &mut self.view.room;
-        room.wide_height = room.wide_height.clamp(lowest, highest);
-        room.tall_height = room.tall_height.clamp(lowest, highest);
+        room.width = room.width.clamp(smallest, largest);
+        room.height = room.height.clamp(smallest, largest);
         let look = &mut self.view.look;
         for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
             *strength = if strength.is_finite() {
@@ -161,7 +161,7 @@ impl ViewSettings {
                 in_room: false,
                 card: self.mascot.card,
             }),
-            View::RoomWide | View::RoomTall => Some(Stage {
+            View::Window => Some(Stage {
                 in_room: true,
                 card: GraphicsCard::Strongest,
             }),
@@ -215,26 +215,27 @@ impl Default for MascotSettings {
     }
 }
 
-/// The window of the room. Its format is fixed, so one number says how large it is.
+/// The window of the room as the user has left it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoomSettings {
-    /// The height of the 16:9 window in pixels.
-    pub wide_height: u32,
-    /// The height of the 9:16 window in pixels.
-    pub tall_height: u32,
+    /// Its size in pixels while it is not maximised.
+    pub width: u32,
+    pub height: u32,
+    pub maximised: bool,
 }
 
 impl RoomSettings {
-    /// The smallest and the largest height.
-    pub const HEIGHTS: (u32, u32) = (240, 4320);
+    /// The shortest and the longest side.
+    pub const SIDES: (u32, u32) = (240, 7680);
 }
 
 impl Default for RoomSettings {
     fn default() -> Self {
         Self {
-            wide_height: 720,
-            tall_height: 960,
+            width: 1280,
+            height: 720,
+            maximised: false,
         }
     }
 }
@@ -263,15 +264,14 @@ pub enum View {
     Off,
     /// On the desktop.
     Mascot,
-    /// In the room, 16:9.
-    RoomWide,
-    /// In the room, 9:16.
-    RoomTall,
+    /// In the room, in a window of any size. Version 0.5 had two of them with fixed formats.
+    #[serde(alias = "room-wide", alias = "room-tall")]
+    Window,
 }
 
 impl View {
     pub fn is_room(self) -> bool {
-        matches!(self, Self::RoomWide | Self::RoomTall)
+        self == Self::Window
     }
 }
 
