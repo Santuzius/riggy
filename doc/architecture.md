@@ -54,7 +54,7 @@ Each gap is a trait or a manifest without unused code behind it:
 
 | Gap | Now | Later |
 |---|---|---|
-| `AvatarRig` (mood, gaze, voice, colours; no drone terms) | drone | humanoids |
+| `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
 | Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights) | neon room, placeholder room | more rooms |
@@ -69,7 +69,8 @@ Each gap is a trait or a manifest without unused code behind it:
 | A new setting | type and default in `domain` (the file follows by itself), control in the settings scene; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
-| How something looks or moves | Godot scene, shader or animation, not Rust |
+| How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks, its wings, the light of its voice (`view/src/drone.rs`) |
+| Another hologram | a function in `view/src/pictures.rs` that returns glowing strokes; when it is shown is decided in `hologram.rs` |
 
 ## Findings
 
@@ -79,11 +80,13 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the power-saving chip by default, on which the core starts it with `VK_DRIVER_FILES`: the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
 - **Nothing is cut off:** the window is square, and the camera stands as far away as a sphere around the whole space Riggy moves in needs. The size of the window only changes the scale. In 20,000 random poses Riggy filled at most 92 % of the way to the edge.
 - **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.
+- **No flicker while moving:** Godot renews its swapchain for every new place and size of the window, and the X server empties a window that gets a new size. With the attribute `bit_gravity` set to the centre it keeps the old picture until the new one is there.
+- **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.
 - **Hints:** `_NET_WM_STATE` messages for above, skip taskbar, skip pager and `_KDE_NET_WM_STATE_SKIP_SWITCHER` work once the window has appeared. Active full-screen windows stay above Riggy.
 - **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Other window managers get the standard hint.
 - **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside. The place is kept per screen as the distance from the bottom right corner of its free area, so Riggy follows a panel that appears or goes. Plasma tells this area per screen (`availableScreenRect` of its `StrutManager`); `_NET_WORKAREA` covers all screens at once and is used elsewhere.
 - **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) twice a second and goes to `window_set_mouse_passthrough`. The left button hands the window to the window manager, which moves it.
-- **Load:** at 20 pictures per second while Riggy floats, the mascot takes 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
+- **Load:** at 20 pictures per second while Riggy floats, the mascot takes about 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
 
 ### Materials and hologram
 - Paint masks carry data in their transparent areas: import them with `process/fix_alpha_border` off, or their colours are overwritten.

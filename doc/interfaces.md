@@ -20,6 +20,8 @@ The server also tells the agent what to do, each part with a switch in the setti
 |---|---|
 | `riggy` | starts the core; a second one ends at once |
 | `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
+| `riggy show STATE` | shows Riggy as it is at `working`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
+| `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp`, `riggy-mcp` | the MCP server; it starts the core if `with_agent` is set |
 
 ## Mouse on the mascot
@@ -28,7 +30,7 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 | Action | Effect |
 |---|---|
 | drag with the left button | moves Riggy; the place is kept per screen |
-| drag with the right button | turns Riggy |
+| drag with the right button | turns Riggy in every direction; this is where it sees the user from now on, so it looks there while it speaks, asks or shows a plan |
 | wheel | changes the size |
 
 The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on. `[view.look]` holds its colours and strengths.
