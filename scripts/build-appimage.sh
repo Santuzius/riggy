@@ -13,6 +13,18 @@ docker build -q -t riggy-appimage appimage >/dev/null
 git ls-files -z | tar --null -T - -cf - | tar -C "$src/riggy" -xf -
 [ ! -d godot/.godot ] || cp -r godot/.godot "$src/riggy/godot/"
 
+echo "== Room"
+room=assets/private/rooms/control_deck.pck
+if [ -f "$room" ]; then
+  newer="$(find assets/rooms/control_deck.toml scripts/room -name '*.pyc' -prune -o -type f -newer "$room" -print)"
+  [ -z "$newer" ] || { echo "The room is older than $newer; build it anew with scripts/build-room.sh." >&2; exit 1; }
+  install -Dm644 "$room" "$src/rooms/control_deck.pck"
+  install -m644 assets/rooms/CREDITS.md "$src/licenses/ROOM-CREDITS.md"
+  install -m644 "assets/private/build/Scifi_Starter_Kit - Godot/Creepy_Cat/Sci-Fi_Starter_Kit/LICENSE.txt" "$src/licenses/ROOM-LICENSE.txt"
+else
+  echo "There is no room (scripts/build-room.sh); this AppImage shows only the mascot."
+fi
+
 echo "== Licenses"
 nix run --inputs-from . nixpkgs#cargo-about -- generate --locked -c appimage/about.toml appimage/about.hbs -o "$src/licenses/RUST-CRATES.txt"
 godot_tag="$(godot --version | grep -oE '^[0-9.]+[0-9]\.stable' | sed 's/\.stable/-stable/')"

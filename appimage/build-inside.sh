@@ -30,6 +30,7 @@ echo "== View"
 # Godot finds the pack by the name of the program and the extension next to it.
 install -m755 /src/view/riggy-view "$bin/"
 install -m644 /src/view/riggy-view.pck "$bin/"
+[ ! -d /src/rooms ] || cp -r /src/rooms "$bin/"
 
 echo "== AppImage"
 install -m755 appimage/AppRun "$app/AppRun"

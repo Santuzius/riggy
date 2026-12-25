@@ -33,6 +33,7 @@ git fetch --quiet --tags origin main
 # Only the files this script writes may be changed, so a run that failed halfway can start again.
 dirty="$(git status --porcelain | awk '{print $2}' | grep -vxF -f <(printf '%s\n' "${RELEASE_FILES[@]}") || true)"
 [ -z "$dirty" ] || die "uncommitted changes outside the release files: $dirty"
+[ -f assets/private/rooms/control_deck.pck ] || die "the room is missing; scripts/build-room.sh makes it"
 command -v docker >/dev/null || die "docker is missing"
 command -v gh >/dev/null || die "gh is missing"
 
