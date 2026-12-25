@@ -15,6 +15,8 @@ use super::{Outcome, atom};
 
 /// How long a window manager may take to show a new window.
 const WINDOW_START: Duration = Duration::from_secs(20);
+/// How long KWin gets to read and run a script.
+const SCRIPT_START: Duration = Duration::from_millis(500);
 
 /// The mask of messages to the window manager.
 fn to_manager() -> EventMask {
@@ -103,21 +105,17 @@ pub(super) fn show_on_all_desktops(file: &Path) -> Outcome<()> {
     std::fs::write(file, script)?;
     let name = format!("riggy-view-{}", std::process::id());
     let path = file.to_string_lossy();
-    let loaded = bus.call_method(
+    bus.call_method(
         SERVICE,
         "/Scripting",
         SCRIPTING,
         "loadScript",
         &(path.as_ref(), name.as_str()),
     )?;
-    let number: i32 = loaded.body().deserialize()?;
-    let ran = bus.call_method(
-        SERVICE,
-        format!("/Scripting/Script{number}"),
-        Some("org.kde.kwin.Script"),
-        "run",
-        &(),
-    );
+    // Runs every loaded script that does not run yet. Not the script's own `run`: KWin numbers scripts by how many are loaded, so after one has been unloaded two can have the same number, and the wrong one would be asked.
+    let ran = bus.call_method(SERVICE, "/Scripting", SCRIPTING, "start", &());
+    // KWin reads the file after its answer.
+    std::thread::sleep(SCRIPT_START);
     bus.call_method(SERVICE, "/Scripting", SCRIPTING, "unloadScript", &name)?;
     std::fs::remove_file(file)?;
     ran?;

@@ -56,7 +56,7 @@ And those of the adapters:
 
 | Part | Does |
 |---|---|
-| `agent_browser.rs` | starts the agent browser through agent-web-renderer and opens pages in it |
+| `agent_browser.rs` | starts the agent browser through agent-web-renderer, brings it to the front and opens pages in it |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |
@@ -104,7 +104,7 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - **Mouse:** while Riggy is dragged or turned, the view asks the X server for the place of the mouse and its buttons in every picture. The distances in Godot's mouse events depend on the window under the mouse and on where Godot saw it last, and the window manager can swallow the release of a button.
 - **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/mascot/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.
 - **Hints:** `_NET_WM_STATE` messages for above, skip taskbar, skip pager and `_KDE_NET_WM_STATE_SKIP_SWITCHER` work once the window has appeared. Active full-screen windows stay above Riggy.
-- **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Other window managers get the standard hint.
+- **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Scripts are run with `start` of `/Scripting`, not by their number: KWin numbers them by how many are loaded, so two can get the same one after another has been unloaded. Other window managers get the standard hint.
 - **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside. The place is kept per screen as the distance from the bottom right corner of its free area, so Riggy follows a panel that appears or goes. Plasma tells this area per screen (`availableScreenRect` of its `StrutManager`); `_NET_WORKAREA` covers all screens at once and is used elsewhere.
 - **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) twice a second and goes to `window_set_mouse_passthrough`. The left button hands the window to the window manager, which moves it.
 - **Load:** at 20 pictures per second while Riggy floats, the mascot takes about 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
