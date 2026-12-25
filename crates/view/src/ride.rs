@@ -1,4 +1,4 @@
-//! How the camera of a room rides to a monitor and back, how it zooms in, and which monitor the mouse points at. Without Godot's nodes, so that tests can look at it.
+//! How the camera of a room rides to a monitor and back, how it zooms in, and what the mouse points at. Without Godot's nodes, so that tests can look at it.
 
 use godot::prelude::*;
 
@@ -183,6 +183,13 @@ pub fn first_hit(surfaces: &[Surface], from: Vector3, along: Vector3) -> Option<
         .map(|(number, _)| number)
 }
 
+/// Whether a ray meets a ball in front of it. `along` has the length 1.
+pub fn hits_ball(from: Vector3, along: Vector3, middle: Vector3, radius: f32) -> bool {
+    let way = middle - from;
+    let ahead = way.dot(along);
+    ahead > 0.0 && (way - along * ahead).length() <= radius
+}
+
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_2;
@@ -211,6 +218,17 @@ mod tests {
         assert_eq!(near.distance(eye + Vector3::UP * 0.46, right), None);
         assert_eq!(near.distance(eye + Vector3::BACK * 0.81, right), None);
         assert_eq!(near.distance(eye + right * 6.0, -right), None);
+    }
+
+    #[test]
+    fn the_mouse_hits_a_ball_only_inside_its_outline() {
+        let eye = Vector3::new(0.0, 1.0, 0.0);
+        let middle = Vector3::new(4.0, 1.0, 0.0);
+        let towards = |y: f32| Vector3::new(4.0, y, 0.0).normalized();
+        assert!(hits_ball(eye, towards(0.0), middle, 0.5));
+        assert!(hits_ball(eye, towards(0.49), middle, 0.5));
+        assert!(!hits_ball(eye, towards(0.52), middle, 0.5));
+        assert!(!hits_ball(eye, -towards(0.0), middle, 0.5));
     }
 
     #[test]

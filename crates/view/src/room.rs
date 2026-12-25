@@ -20,7 +20,7 @@ use crate::avatar::{Glow, Travel};
 use crate::habitat::Habitat;
 use crate::monitors::Monitors;
 use crate::motion::{Glide, Turn, eased};
-use crate::ride::{Pose, Ride, Surface, first_hit};
+use crate::ride::{Pose, Ride, Surface, first_hit, hits_ball};
 use crate::start;
 
 /// Pictures per second while the camera rides or the user looks around, while something happens and otherwise.
@@ -46,6 +46,8 @@ const FLOAT_RATE: f32 = 2.5;
 const NOTCH: f32 = 0.2;
 /// How far Riggy reaches from its spot to all sides, with some air around it, in metres.
 const REACH: f32 = 0.75;
+/// The radius of its round body without the antennas, in its own size.
+const BODY: f32 = 0.9;
 /// The most agents that have places of their own in the room, and where the Riggies of the first ones float. The third one appears on its monitor.
 const PLACES: usize = 3;
 const FLOATING: [&str; 2] = ["home", "second"];
@@ -475,7 +477,9 @@ impl RoomWindow {
                 // A click into the monitor the user looks at is meant for what it shows.
                 self.look_at(sight.map_or(Sight::Room, Sight::Monitor));
             }
-            MouseButton::RIGHT => self.is_turned = pressed,
+            MouseButton::RIGHT => {
+                self.is_turned = pressed && self.is_figure_at(button.get_position());
+            }
             MouseButton::WHEEL_UP if pressed => self.zoom(NOTCH),
             MouseButton::WHEEL_DOWN if pressed => self.zoom(-NOTCH),
             _ => {}
@@ -554,6 +558,14 @@ impl RoomWindow {
     fn is_on(&self, monitor: usize) -> bool {
         let monitors = self.monitors.as_ref();
         monitors.is_some_and(|monitors| monitors.is_on(monitor))
+    }
+
+    /// Whether Riggy itself is there, not just the room around it.
+    fn is_figure_at(&self, point: Vector2) -> bool {
+        let from = self.camera.project_ray_origin(point);
+        let along = self.camera.project_ray_normal(point);
+        let radius = BODY * self.figure.get_scale().x;
+        hits_ball(from, along, self.figure.get_global_position(), radius)
     }
 
     /// The monitor there, if it has something to show.
