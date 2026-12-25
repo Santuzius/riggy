@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, Event};
+use riggy_domain::messages::{Client, Event, Servers};
 use riggy_domain::ports::{Autostart, CoreLink, Playback, SettingsStore, SoundOutput, ViewProgram};
 use riggy_domain::settings::{Settings, Stage};
 use riggy_domain::speech::Loudness;
@@ -86,7 +86,7 @@ fn an_agent_works_asks_and_finishes() {
         autostart: Box::new(Silence),
         download: Box::new(QwenDownload::new(folder.join("models"))),
         browser: Box::new(RenderersBrowser),
-        mcp_command: vec!["riggy-mcp".into()],
+        servers: Servers::default(),
     });
     std::thread::spawn(move || socket::serve(&listener, &riggy));
 

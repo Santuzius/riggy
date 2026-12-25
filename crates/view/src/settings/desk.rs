@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use riggy_domain::messages::{Event, Offer, Request};
+use riggy_domain::messages::{Event, Offer, Request, Servers};
 use riggy_domain::settings::{Settings, WordChange, Words};
 use riggy_domain::speech::{ServerState, VoiceFiles};
 
@@ -42,7 +42,8 @@ impl Default for Desk {
                 voices: Vec::new(),
                 voice_files: VoiceFiles::Missing(0),
                 has_room: false,
-                mcp_command: Vec::new(),
+                servers: Servers::default(),
+                browser: None,
             },
             trouble: None,
             touched: None,

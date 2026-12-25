@@ -174,6 +174,9 @@ fn serve_view(
             Request::Word(change) => riggy.change_word(&change),
             Request::DownloadVoice => riggy.download_voice(),
             Request::StopDownload => riggy.stop_download(),
+            Request::ChangeBrowser(change) => riggy.change_browser(&change),
+            Request::LookForBrowsers => riggy.look_for_browsers(),
+            Request::ShowBrowser => riggy.show_browser(),
             Request::Say { text, language } => {
                 if let (Answer::Silent(reason), _) = riggy.say(&text, language) {
                     riggy.complain(reason);

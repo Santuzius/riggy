@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
+use riggy_domain::agent_browser::{self, BrowserChange};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Event, Offer};
+use riggy_domain::messages::{Answer, Event, Offer, Servers};
 use riggy_domain::ports::{
     AgentBrowser, AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
     VoiceDownload,
@@ -32,8 +33,7 @@ pub struct Ports {
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
     pub browser: Box<dyn AgentBrowser>,
-    /// The program that agents have to start as their MCP server, with its arguments.
-    pub mcp_command: Vec<String>,
+    pub servers: Servers,
 }
 
 pub struct Riggy {
@@ -81,7 +81,8 @@ impl Riggy {
             voices: ports.server.voices(),
             voice_files: ports.download.files(&settings.speech),
             has_room: ports.view.has_room(),
-            mcp_command: ports.mcp_command,
+            servers: ports.servers,
+            browser: None,
         });
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
@@ -191,7 +192,26 @@ impl Riggy {
 
     /// Whether there is a browser for the agents that the user can look at.
     pub fn has_browser(&self) -> bool {
-        self.browser.is_installed(&self.settings().browser)
+        let offer = self.offer.lock().unwrap();
+        let in_use = offer.browser.as_ref().and_then(|choices| choices.in_use());
+        in_use.is_some_and(|key| key != agent_browser::NONE)
+    }
+
+    /// Finds out what there is to choose about the agents' browser, which takes a moment.
+    pub fn look_for_browsers(&self) {
+        let choices = self.browser.choices(&self.settings().browser).ok();
+        self.change_offer(|offer| offer.browser = choices);
+    }
+
+    /// Changes something about the agents' browser.
+    pub fn change_browser(&self, change: &BrowserChange) {
+        if let Err(reason) = self.browser.change(&self.settings().browser, change) {
+            self.complain(reason);
+            // Whoever wanted it shows it already.
+            let offer = self.offer.lock().unwrap().clone();
+            self.audience.tell(&Event::Offer(offer));
+        }
+        self.look_for_browsers();
     }
 
     /// Brings the agents' browser to the front, which takes seconds if it does not run.
@@ -253,17 +273,20 @@ impl Riggy {
     /// Tells the audience what has changed since it was told last without the user doing anything in Riggy.
     pub fn look_around(&self) {
         let speech = self.settings().speech;
-        let mut told = self.offer.lock().unwrap();
-        let present = Offer {
-            server: self.server.state(),
-            voices: self.server.voices(),
-            voice_files: self.download.files(&speech),
-            has_room: self.view.has_room(),
-            mcp_command: told.mcp_command.clone(),
-        };
-        if *told != present {
-            self.audience.tell(&Event::Offer(present.clone()));
-            *told = present;
+        self.change_offer(|offer| {
+            offer.server = self.server.state();
+            offer.voices = self.server.voices();
+            offer.voice_files = self.download.files(&speech);
+            offer.has_room = self.view.has_room();
+        });
+    }
+
+    fn change_offer(&self, change: impl FnOnce(&mut Offer)) {
+        let mut offer = self.offer.lock().unwrap();
+        let told = offer.clone();
+        change(&mut offer);
+        if *offer != told {
+            self.audience.tell(&Event::Offer(offer.clone()));
         }
     }
 
@@ -428,6 +451,7 @@ mod tests {
     use std::time::Duration;
 
     use riggy_domain::agent::PageReason;
+    use riggy_domain::agent_browser::InstalledBrowser;
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
@@ -470,7 +494,7 @@ mod tests {
             autostart: Box::new(autostart.clone()),
             download: Box::new(FakeDownload::default()),
             browser: Box::new(browser.clone()),
-            mcp_command: vec!["riggy-mcp".into()],
+            servers: Servers::default(),
         });
         Scene {
             riggy,
@@ -514,6 +538,38 @@ mod tests {
         assert_eq!(answer, Ok(Answer::Speaking));
         assert_eq!(*scene.browser.0.lock().unwrap(), ["https://example.org"]);
         assert_eq!(scene.riggy.shown().unwrap().state, AgentState::Question);
+    }
+
+    #[test]
+    fn the_browser_for_agents_can_be_changed() {
+        let scene = scene(false);
+        let edge = InstalledBrowser {
+            key: "edge".into(),
+            name: "Microsoft Edge".into(),
+        };
+        scene.browser.1.lock().unwrap().browsers = vec![edge];
+        assert!(!scene.riggy.has_browser());
+        scene.riggy.look_for_browsers();
+        assert!(scene.riggy.has_browser());
+
+        let events = scene.riggy.settings_joined();
+        let offered = || {
+            let offers = events.try_iter().filter_map(|event| match event {
+                Event::Offer(offer) => Some(offer.browser.unwrap()),
+                _ => None,
+            });
+            offers.collect::<Vec<_>>()
+        };
+        assert_eq!(offered().len(), 1);
+        let none = BrowserChange::Use(agent_browser::NONE.into());
+        scene.riggy.change_browser(&none);
+        assert!(!scene.riggy.has_browser());
+        assert_eq!(offered()[0].in_use(), Some(agent_browser::NONE));
+        // A switch that did not work has to turn back.
+        scene
+            .riggy
+            .change_browser(&BrowserChange::HideFromTaskbar(true));
+        assert_eq!(offered().len(), 1);
     }
 
     /// The next event about speech.

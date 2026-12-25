@@ -1,12 +1,13 @@
 //! The program `riggy`: chooses the adapters and starts the core or the MCP server of an agent.
 
+use std::ffi::OsStr;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
-use riggy_domain::messages::Client;
+use riggy_domain::messages::{Client, Servers};
 use riggy_domain::ports::{AgentBrowser, CoreLink, SettingsStore};
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, Server, USAGE};
@@ -106,15 +107,13 @@ fn core() -> Outcome {
         )),
         download: Box::new(QwenDownload::new(models)),
         browser: Box::new(RenderersBrowser),
-        mcp_command: match app_image {
-            Some(file) => vec![file.to_string_lossy().into(), "mcp".into()],
-            None => vec!["riggy-mcp".into()],
-        },
+        servers: servers(app_image.as_deref()),
     });
     let in_tray = riggy.clone();
     std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new()));
     let watching = riggy.clone();
     std::thread::spawn(move || {
+        watching.look_for_browsers();
         loop {
             for _ in 0..4 {
                 std::thread::sleep(SETTINGS_WATCH / 4);
@@ -125,6 +124,21 @@ fn core() -> Outcome {
     });
     socket::serve(&listener, &riggy);
     Ok(())
+}
+
+/// How agents start the MCP servers, from the AppImage if Riggy runs from one.
+fn servers(app_image: Option<&OsStr>) -> Servers {
+    let command = |words: &[&str]| words.iter().map(|&word| word.into()).collect();
+    match app_image.map(OsStr::to_string_lossy) {
+        Some(file) => Servers {
+            speaking: command(&[&file, "mcp"]),
+            browsing: command(&[&file, "mcp", "browser"]),
+        },
+        None => Servers {
+            speaking: command(&["riggy-mcp"]),
+            browsing: command(&["riggy-browser"]),
+        },
+    }
 }
 
 /// The settings for a client, which leaves complaints about the file to the core.

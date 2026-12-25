@@ -24,7 +24,7 @@ The server also tells the agent what to do, each part with a switch in the setti
 | `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
 | `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser, and a running core |
 
-Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. If `browser` finds no browser, `riggy-browser` starts the agent browser. A program that ends is started again with the next call.
+Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. `riggy-browser` starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
 
 | `show_page` | |
 |---|---|

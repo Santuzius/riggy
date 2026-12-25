@@ -5,10 +5,12 @@ use godot::classes::control::SizeFlags;
 use godot::classes::text_server::AutowrapMode;
 use godot::obj::Singleton;
 
+use super::browser::choice;
 use super::speech::{source, speaking, voice};
 use super::start::starting;
 use super::view::place;
-use crate::settings::entries::{Entry, entries};
+use crate::settings::desk::Desk;
+use crate::settings::entries::{Entry, Server, entries};
 use crate::settings::rows::{Page, SharedDesk, button, label};
 
 /// How long a button says that it has done its work, in seconds.
@@ -26,9 +28,17 @@ pub fn page(desk: SharedDesk) -> Page {
         "Each agent has to know Riggy once. Start it anew afterwards.",
         "Hint",
     ));
-    for number in 0..Entry::COUNT {
-        agent(&mut page, number);
-    }
+    agents(&mut page, |desk| {
+        let speaking = ("riggy", desk.offer().servers.speaking.clone());
+        // Without agent-web-renderer the other one has no tools.
+        let has_pages = desk.offer().browser.is_some();
+        std::iter::once(speaking)
+            .chain(has_pages.then(|| browsing(desk)))
+            .collect()
+    });
+
+    page.group("Browser for agents");
+    choice(&mut page);
 
     place(&mut page);
     starting(&mut page);
@@ -44,8 +54,20 @@ pub fn page(desk: SharedDesk) -> Page {
     page
 }
 
+/// Riggy's server for web pages.
+pub(super) fn browsing(desk: &Desk) -> Server {
+    ("riggy-browser", desk.offer().servers.browsing.clone())
+}
+
+/// What each agent has to be told, so that it knows these servers.
+pub(super) fn agents(page: &mut Page, servers: fn(&Desk) -> Vec<Server>) {
+    for number in 0..Entry::COUNT {
+        agent(page, number, servers);
+    }
+}
+
 /// What the agent with this number has to be told, and a button that copies it.
-fn agent(page: &mut Page, number: usize) {
+fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
     let mut text = label("", "Entry");
     text.set_autowrap_mode(AutowrapMode::ARBITRARY);
     let written = text.clone();
@@ -64,6 +86,6 @@ fn agent(page: &mut Page, number: usize) {
     page.row(agent, place, &copy);
     page.add_below(&text);
     page.keep_fresh(move |desk| {
-        text.set_text(&entries(&desk.offer().mcp_command)[number].text);
+        text.set_text(&entries(&servers(desk))[number].text);
     });
 }

@@ -9,7 +9,7 @@ use riggy_domain::messages::{Answer, Client, Event, Request};
 use riggy_domain::ports::{AgentBrowser, LinkClosed, ToolProgram};
 use serde_json::{Value, json};
 
-use super::passing::{Absence, PassedOn};
+use super::passing::{Absence, PassedOn, Running};
 use super::tabs::{Tabs, own_tabs};
 use super::{Connect, Core, Present, Tools, codes, failed, language, text};
 
@@ -24,12 +24,20 @@ const START: Duration = Duration::from_secs(120);
 const OPENING: Duration = Duration::from_secs(40);
 /// How long the extension of a browser that was just started may take to connect.
 const CONNECTING: Duration = Duration::from_secs(20);
+/// How long to wait for that before a browser that asks for the user's permission counts as the agents' one.
+const PERMITTED: Duration = Duration::from_secs(5);
+/// How often to look whether it has connected.
+const LOOK: Duration = Duration::from_millis(300);
+/// How long a browser that has just connected gets before its first use. New tabs of Vivaldi cannot be used at first.
+const SETTLED: Duration = Duration::from_secs(1);
+/// How long Browser MCP may take to say which browsers and tabs there are.
+const LISTING: Duration = Duration::from_secs(15);
+/// How the answer of Browser MCP begins while no browser is connected.
+const NO_BROWSER: &str = "No browser is connected";
 /// How long the core may take to say what the agent has said.
 const ASKING: Duration = Duration::from_secs(5);
 /// How long Browser MCP may take to close a tab, when it still works through commands of the agent.
 const CLOSING: Duration = Duration::from_secs(30);
-/// How the answer of Browser MCP begins while there is no browser for it. Nothing has been done then.
-const NO_BROWSER: &str = "No browser is connected";
 
 /// The programs behind the tools.
 pub struct Programs {
@@ -48,6 +56,8 @@ pub struct Browsing<'a> {
     browser_mcp: Option<Arc<PassedOn>>,
     tabs: Tabs,
     browser: Box<dyn AgentBrowser>,
+    /// How Browser MCP calls the agent browser, once it is known. The user's own browser may have its extension too.
+    browser_id: Mutex<Option<String>>,
 }
 
 impl<'a> Browsing<'a> {
@@ -62,6 +72,7 @@ impl<'a> Browsing<'a> {
             browser_mcp: installed(programs.browser_mcp),
             tabs: Tabs::default(),
             browser: programs.browser,
+            browser_id: Mutex::default(),
         }
     }
 
@@ -137,7 +148,10 @@ impl<'a> Browsing<'a> {
                         .as_ref()
                         .is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program));
                     return Some(if is_browser_mcp {
-                        self.tabs.used(|| self.with_browser(call))
+                        self.tabs.used(|| match self.reach_browser(&running) {
+                            Ok(()) => call(),
+                            Err(reason) => failed(reason),
+                        })
                     } else {
                         call()
                     });
@@ -159,21 +173,31 @@ impl<'a> Browsing<'a> {
         })
     }
 
-    /// The result of `call`, for which the agent browser is started if there is none.
-    fn with_browser(&self, call: impl Fn() -> Value) -> Value {
-        let mut result = call();
-        if self.renderer.is_none() || !lacks_browser(&result) {
-            return result;
+    /// Sees to it that the agent's new tabs open in the agent browser, which is started if needed. Without this Browser MCP would take the browser the user has looked at last.
+    fn reach_browser(&self, browser_mcp: &Running) -> Result<(), String> {
+        if self.renderer.is_none() {
+            return Ok(());
         }
-        if let Err(reason) = self.browser.start(&(self.settings)().browser) {
-            return failed(format!("The agent browser does not start: {reason}"));
+        let mut known = self.browser_id.lock().unwrap();
+        let ask = |commands: &str| answer(browser_mcp, commands);
+        if let Some(id) = known.as_deref()
+            && let Ok(list) = ask("browser list")
+            && browsers(&list).any(|browser| browser.id == id && browser.state == Reach::Ready)
+        {
+            return Ok(());
         }
-        let until = Instant::now() + CONNECTING;
-        while lacks_browser(&result) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(500));
-            result = call();
+        *known = None;
+        // The page that only this browser has tells which one it is.
+        let mut found = Err(String::new());
+        let settings = (self.settings)().browser;
+        self.browser
+            .while_marked(&settings, &mut |mark| found = found_browser(&ask, mark))
+            .map_err(|reason| format!("The agent browser does not start: {reason}"))?;
+        if let Some(id) = found? {
+            ask(&format!("browser use {id}"))?;
+            *known = Some(id);
         }
-        result
+        Ok(())
     }
 
     fn show_page(&self, arguments: &Value) -> Value {
@@ -266,11 +290,98 @@ impl Tools for Browsing<'_> {
     }
 }
 
-fn lacks_browser(result: &Value) -> bool {
-    result["isError"] == true
-        && result["content"][0]["text"]
-            .as_str()
-            .is_some_and(|text| text.starts_with(NO_BROWSER))
+/// What Browser MCP answers to `commands`, or why it does not do them.
+fn answer(browser_mcp: &Running, commands: &str) -> Result<String, String> {
+    let arguments = json!({ "commands": commands });
+    let result = browser_mcp.call_within(Some(LISTING), "browser", &arguments)?;
+    let text = result["content"][0]["text"].as_str().unwrap_or_default();
+    if result["isError"] == true {
+        Err(text.into())
+    } else {
+        Ok(text.into())
+    }
+}
+
+/// How Browser MCP calls the browser with a page at the address `mark`. None if it can use no browser at all: then it says itself what the user has to do.
+fn found_browser(
+    ask: &impl Fn(&str) -> Result<String, String>,
+    mark: &str,
+) -> Result<Option<String>, String> {
+    let since = Instant::now();
+    let mut was_away = false;
+    loop {
+        // The browsers after the tabs, so that the one with the tab is among them.
+        let tabs = ask("tab list").unwrap_or_default();
+        let list = ask("browser list");
+        let known: Vec<_> = list.iter().flat_map(|list| browsers(list)).collect();
+        if let Some(browser) = tabs
+            .lines()
+            .find(|line| line.contains(mark))
+            .and_then(|tab| browser_of(tab, &known))
+        {
+            if was_away {
+                std::thread::sleep(SETTLED);
+            }
+            return Ok(Some(browser.id.into()));
+        }
+        was_away = true;
+        if since.elapsed() >= PERMITTED {
+            let mut waiting = known
+                .iter()
+                .filter(|browser| browser.state == Reach::Waiting);
+            match (&list, waiting.next(), waiting.next()) {
+                (Err(reason), ..) if !reason.starts_with(NO_BROWSER) => return Ok(None),
+                (_, Some(only), None) => return Ok(Some(only.id.into())),
+                _ => {}
+            }
+        }
+        if since.elapsed() >= CONNECTING {
+            return Err("The agent browser runs, but its extension Browser MCP does not answer. Ask the user to open the agent browser, to see whether the extension is installed and switched on, and to click its icon.".into());
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+/// The browser of a tab, from its line in the answer to `tab list`, which names it only if there are several: `12 [Chrome 2] "Title" — https://example.org`.
+fn browser_of<'a, 'b>(tab: &str, known: &'a [Browser<'b>]) -> Option<&'a Browser<'b>> {
+    let (_, rest) = tab.trim_start_matches(['*', ' ']).split_once(' ')?;
+    if rest.starts_with('[') {
+        let is_named = |browser: &&Browser| rest.starts_with(&format!("[{}] ", browser.label));
+        return known.iter().find(is_named);
+    }
+    let mut ready = known.iter().filter(|browser| browser.state == Reach::Ready);
+    ready.next().filter(|_| ready.next().is_none())
+}
+
+/// A line of the answer to `browser list`, such as `* b1 "Chrome" — 4 tabs`.
+struct Browser<'a> {
+    id: &'a str,
+    label: String,
+    state: Reach,
+}
+
+#[derive(PartialEq)]
+enum Reach {
+    Ready,
+    /// The user has to allow it first.
+    Waiting,
+    Gone,
+}
+
+fn browsers(list: &str) -> impl Iterator<Item = Browser<'_>> {
+    list.lines().filter_map(|line| {
+        let (id, rest) = line.trim_start_matches(['*', ' ']).split_once(' ')?;
+        let (label, state) = rest.rsplit_once(" — ")?;
+        Some(Browser {
+            id,
+            label: serde_json::from_str(label).ok()?,
+            state: match state {
+                "disconnected" => Reach::Gone,
+                state if state.starts_with("waiting") => Reach::Waiting,
+                _ => Reach::Ready,
+            },
+        })
+    })
 }
 
 /// What the agent is told to do with the tools there are; none if there are none.
@@ -341,8 +452,9 @@ fn page(arguments: &Value, languages: &[Language]) -> Result<Page, String> {
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Write};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
     use riggy_domain::ports::{CoreLink, Pipes};
     use riggy_domain::settings::{BrowserSettings, Settings};
 
@@ -355,8 +467,8 @@ mod tests {
         tools: &'static [&'static str],
         is_installed: bool,
         starts: AtomicUsize,
-        has_browser: Arc<AtomicUsize>,
-        /// What `browser` was asked to do.
+        agent_browser: FakeBrowser,
+        /// What `browser` was asked to do, without the questions.
         commands: Arc<Mutex<Vec<String>>>,
     }
 
@@ -366,7 +478,7 @@ mod tests {
                 tools,
                 is_installed: true,
                 starts: AtomicUsize::new(0),
-                has_browser: Arc::default(),
+                agent_browser: FakeBrowser::default(),
                 commands: Arc::default(),
             }
         }
@@ -385,7 +497,7 @@ mod tests {
             self.starts.fetch_add(1, Ordering::Relaxed);
             let (requests, input) = std::io::pipe().unwrap();
             let (output, mut answers) = std::io::pipe().unwrap();
-            let (tools, has_browser) = (self.tools, self.has_browser.clone());
+            let (tools, agent_browser) = (self.tools, self.agent_browser.clone());
             let commands = self.commands.clone();
             std::thread::spawn(move || {
                 let mut held_back = None;
@@ -405,21 +517,16 @@ mod tests {
                             }
                             "slow" => text("late"),
                             "end" => return,
-                            "browser" if has_browser.load(Ordering::Relaxed) == 0 => {
-                                failed("No browser is connected. Install it.")
-                            }
                             "browser" => {
                                 let wanted = &request["params"]["arguments"]["commands"];
-                                commands
-                                    .lock()
-                                    .unwrap()
-                                    .push(wanted.as_str().unwrap().into());
-                                text(if wanted == "tab list" {
-                                    "* 5 \"\" — https://example.org (yours)\n  6 \"\" — https://example.com"
-                                        .into()
-                                } else {
-                                    request["params"]["arguments"].to_string()
-                                })
+                                match wanted.as_str().unwrap() {
+                                    "tab list" => text(agent_browser.tabs()),
+                                    "browser list" => text(agent_browser.list()),
+                                    other => {
+                                        commands.lock().unwrap().push(other.into());
+                                        text(request["params"]["arguments"].to_string())
+                                    }
+                                }
                             }
                             _ => text(request["params"]["arguments"].to_string()),
                         },
@@ -443,18 +550,52 @@ mod tests {
         }
     }
 
-    /// Is there for the program once it has been started.
-    #[derive(Default)]
-    struct FakeBrowser(Arc<AtomicUsize>);
+    /// Is there for the program once it has been started. The user's own browser always is, and was used last.
+    #[derive(Clone, Default)]
+    struct FakeBrowser {
+        /// How often it was looked for.
+        searches: Arc<AtomicUsize>,
+        is_marked: Arc<AtomicBool>,
+    }
+
+    impl FakeBrowser {
+        fn list(&self) -> String {
+            let own = "* b1 \"Chrome\" — 1 tab";
+            match self.searches.load(Ordering::Relaxed) {
+                0 => own.into(),
+                _ => format!("{own}\n  b2 \"Chrome 2\" — 3 tabs"),
+            }
+        }
+
+        fn tabs(&self) -> String {
+            let tabs = "* 5 [Chrome 2] \"\" — https://example.org (yours)\n  6 [Chrome] \"\" — https://example.com";
+            if self.is_marked.load(Ordering::Relaxed) {
+                format!("{tabs}\n  7 [Chrome 2] \"\" — http://mark")
+            } else {
+                tabs.into()
+            }
+        }
+    }
 
     impl AgentBrowser for FakeBrowser {
-        fn start(&self, _: &BrowserSettings) -> Result<(), String> {
-            self.0.fetch_add(1, Ordering::Relaxed);
+        fn while_marked(
+            &self,
+            _: &BrowserSettings,
+            work: &mut dyn FnMut(&str),
+        ) -> Result<(), String> {
+            self.searches.fetch_add(1, Ordering::Relaxed);
+            self.is_marked.store(true, Ordering::Relaxed);
+            work("http://mark");
+            self.is_marked.store(false, Ordering::Relaxed);
             Ok(())
         }
 
-        fn is_installed(&self, _: &BrowserSettings) -> bool {
-            true
+        fn choices(&self, _: &BrowserSettings) -> Result<BrowserChoices, String> {
+            unreachable!("only the settings show them")
+        }
+
+        fn change(&self, _: &BrowserSettings, _: &BrowserChange) -> Result<(), String> {
+            unreachable!("only the user does this")
         }
 
         fn show(&self, _: &BrowserSettings, _: Option<&str>) -> Result<(), String> {
@@ -496,7 +637,7 @@ mod tests {
         let programs = Programs {
             renderer: renderer.clone(),
             browser_mcp: browser_mcp.clone(),
-            browser: Box::new(FakeBrowser(browser_mcp.has_browser.clone())),
+            browser: Box::new(browser_mcp.agent_browser.clone()),
         };
         let browsing = Browsing::new(&connect, &Settings::default, programs);
         let greeting = json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "codex" } } });
@@ -598,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_starts_when_it_is_needed() {
+    fn agents_use_their_own_browser_and_not_the_users() {
         let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let commands = json!({ "commands": "goto" });
@@ -606,14 +747,34 @@ mod tests {
             let replies = conversation(
                 &renderer,
                 &browser_mcp,
-                &[call(1, "browser", commands.clone())],
+                &[
+                    call(1, "browser", commands.clone()),
+                    call(2, "browser", commands.clone()),
+                ],
             );
             assert_eq!(told(&replies, 1), commands.to_string());
         }
-        assert_eq!(browser_mcp.has_browser.load(Ordering::Relaxed), 1);
+        // Once per agent.
+        let searches = &browser_mcp.agent_browser.searches;
+        assert_eq!(searches.load(Ordering::Relaxed), 2);
         // The agent's tab closes when it leaves.
-        let turn = ["goto", "tab list", "tab close 5"];
+        let turn = ["browser use b2", "goto", "goto", "tab close 5"];
         assert_eq!(*browser_mcp.commands.lock().unwrap(), turn.repeat(2));
+    }
+
+    #[test]
+    fn a_tab_tells_its_browser() {
+        let list = "* b1 \"My \\\"own\\\"\" — waiting for Allow in its popup\n  b2 \"Work\" — 2 tabs\n  b3 \"Chrome\" — disconnected";
+        let known: Vec<_> = browsers(list).collect();
+        let id = |tab: &str, known: &[Browser]| browser_of(tab, known).map(|b| b.id.to_owned());
+        assert_eq!(known.len(), 3);
+        assert_eq!(known[0].label, "My \"own\"");
+        assert!(known[0].state == Reach::Waiting && known[2].state == Reach::Gone);
+        // With one browser that is ready its tabs do not name it.
+        assert_eq!(id("  7 \"[Chrome] \" — about:blank", &known).unwrap(), "b2");
+        assert_eq!(id("* 7 [Chrome] \"\" — about:blank", &known).unwrap(), "b3");
+        let both: Vec<_> = browsers("  b1 \"A\" — 1 tab\n  b2 \"B\" — 1 tab").collect();
+        assert_eq!(id("  7 \"\" — about:blank", &both), None);
     }
 
     #[test]
