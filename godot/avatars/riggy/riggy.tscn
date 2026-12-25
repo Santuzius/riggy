@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://avatars/riggy/riggy.glb" id="model"]
 [ext_resource type="Material" path="res://avatars/riggy/materials/holo_picture.tres" id="picture"]
+[ext_resource type="Material" path="res://avatars/riggy/materials/holo_rays.tres" id="rays"]
 
 [sub_resource type="Animation" id="float"]
 resource_name = "float"
@@ -451,7 +452,7 @@ _data = {
 &"done": SubResource("done")
 }
 
-[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "body", "left_wing", "right_wing", "ring", "haze", "ray", "picture")]
+[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "body", "left_wing", "right_wing", "ring", "haze", "ray", "picture", "rays", "projector")]
 moods = NodePath("Moods")
 body = NodePath("Pose/Body")
 left_wing = NodePath("Pose/Body/Model/riggy/wing_left")
@@ -460,6 +461,8 @@ ring = NodePath("Pose/Body/Model/riggy/face/holo_ring")
 haze = NodePath("Pose/Body/Model/riggy/face/holo_haze")
 ray = NodePath("Pose/Body/Model/riggy/face/holo_beam")
 picture = NodePath("Pose/Body/Picture")
+rays = NodePath("Pose/Body/Picture/Rays")
+projector = NodePath("Pose/Body/Projector")
 
 [node name="Pose" type="Node3D" parent="."]
 
@@ -470,6 +473,12 @@ picture = NodePath("Pose/Body/Picture")
 [node name="Picture" type="MeshInstance3D" parent="Pose/Body"]
 transform = Transform3D(0.36, 0, 0, 0, 0.36, 0, 0, 0, 0.36, 0, 0, 0.56)
 material_override = ExtResource("picture")
+
+[node name="Rays" type="MeshInstance3D" parent="Pose/Body/Picture"]
+material_override = ExtResource("rays")
+
+[node name="Projector" type="Node3D" parent="Pose/Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.172, -0.262, 0.463)
 
 [node name="Floating" type="AnimationPlayer" parent="."]
 libraries/ = SubResource("floating")

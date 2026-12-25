@@ -1,8 +1,7 @@
 //! Riggy itself: the drone.
 
 use fastrand::Rng;
-use godot::classes::mesh::{ArrayType, PrimitiveType};
-use godot::classes::{AnimationPlayer, ArrayMesh, INode3D, MeshInstance3D, Node3D};
+use godot::classes::{AnimationPlayer, INode3D, MeshInstance3D, Node3D};
 use godot::prelude::*;
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::{Look, Rgb};
@@ -10,7 +9,7 @@ use riggy_domain::look::{Look, Rgb};
 use crate::avatar::AvatarRig;
 use crate::hologram::{Hologram, Shown};
 use crate::motion::{Glide, eased};
-use crate::pictures::Picture;
+use crate::projection;
 
 /// The animations besides those that are called like the agent's states.
 const IDLE: &str = "idle";
@@ -49,9 +48,6 @@ const WINGS_SPEED: f32 = 0.9;
 const WINGS_RISE: f32 = 8.0;
 const WINGS_FALL: f32 = 3.0;
 
-/// How far the light of a stroke reaches beyond it; the shader knows the same number.
-const GLOW: f32 = 0.09;
-
 #[derive(GodotClass)]
 #[class(base = Node3D, init)]
 pub struct Drone {
@@ -75,6 +71,11 @@ pub struct Drone {
     ray: OnEditor<Gd<MeshInstance3D>>,
     #[export]
     picture: OnEditor<Gd<MeshInstance3D>>,
+    /// The light on its way from the projector to the picture. It lies in the space of the picture.
+    #[export]
+    rays: OnEditor<Gd<MeshInstance3D>>,
+    #[export]
+    projector: OnEditor<Gd<Node3D>>,
     meshes: Vec<Gd<MeshInstance3D>>,
     look: Look,
     #[init(val = Rng::new())]
@@ -258,7 +259,10 @@ impl Drone {
     fn project(&mut self, delta: f32) {
         self.hologram.show(self.mood, self.speaking);
         if let Some(picture) = self.hologram.after(delta) {
-            self.picture.set_mesh(&mesh(&picture));
+            let projector = self.projector.get_global_position();
+            let projector = self.picture.to_local(projector);
+            self.picture.set_mesh(&projection::picture(&picture));
+            self.rays.set_mesh(&projection::rays(&picture, projector));
         }
         let shown = self.hologram.shown();
         let now = self.lights;
@@ -300,8 +304,9 @@ impl Drone {
         let strengths = [
             (&mut self.ring, ray * lights.ring),
             (&mut self.haze, ray * lights.ring),
-            (&mut self.ray, ray),
+            (&mut self.ray, ray * lights.ring),
             (&mut self.picture, self.look.holo_strength * lights.picture),
+            (&mut self.rays, self.look.holo_strength * lights.picture),
         ];
         for (mesh, strength) in strengths {
             mesh.set_instance_shader_parameter("holo_strength", &strength.to_variant());
@@ -309,8 +314,9 @@ impl Drone {
         let turning = f32::from(u8::from(lights.turning));
         self.ring
             .set_instance_shader_parameter("turning", &turning.to_variant());
-        self.picture
-            .set_instance_shader_parameter("drawn", &lights.drawn.to_variant());
+        for mesh in [&mut self.picture, &mut self.rays] {
+            mesh.set_instance_shader_parameter("drawn", &lights.drawn.to_variant());
+        }
     }
 
     /// Sets a value of `look.gdshaderinc` for this drone only.
@@ -327,61 +333,6 @@ fn leaning(flight: Vector2) -> Basis {
     let turn = Vector3::new(-part.y, part.x, -part.x) * FLIGHT;
     let axis = turn.try_normalized().unwrap_or(Vector3::UP);
     Basis::from_axis_angle(axis, turn.length())
-}
-
-/// The picture as `picture.gdshader` draws it: a rectangle per stroke, with enough space for its glow.
-fn mesh(picture: &Picture) -> Gd<ArrayMesh> {
-    let mut points = PackedVector3Array::new();
-    let mut places = PackedVector2Array::new();
-    let mut sizes = PackedVector2Array::new();
-    let mut times = PackedColorArray::new();
-    let mut corners = PackedInt32Array::new();
-    for stroke in picture {
-        let way = stroke.to - stroke.from;
-        let length = way.length();
-        let along = way.try_normalized().unwrap_or(Vector2::RIGHT);
-        let across = Vector2::new(-along.y, along.x);
-        let margin = stroke.width / 2.0 + GLOW;
-        let first = points.len() as i32;
-        // Where another stroke goes on, both end at the line that halves the corner.
-        let start = |y: f32| {
-            let bend = stroke.joined.0;
-            bend.map_or(-margin, |angle| y * (angle / 2.0).tan())
-        };
-        let end = |y: f32| {
-            let bend = stroke.joined.1;
-            length + bend.map_or(margin, |angle| -y * (angle / 2.0).tan())
-        };
-        for (x, y) in [
-            (start(-margin), -margin),
-            (end(-margin), -margin),
-            (end(margin), margin),
-            (start(margin), margin),
-        ] {
-            let point = stroke.from + along * x + across * y;
-            points.push(Vector3::new(point.x, point.y, 0.0));
-            places.push(Vector2::new(x, y));
-            sizes.push(Vector2::new(length, stroke.width));
-            times.push(Color::from_rgba(
-                stroke.drawn.0,
-                stroke.drawn.1,
-                stroke.light,
-                f32::from(u8::from(stroke.flows)),
-            ));
-        }
-        corners.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
-    }
-    let mut arrays = VarArray::new();
-    arrays.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
-    let mut set = |kind: ArrayType, values: &Variant| arrays.set(kind.ord() as usize, values);
-    set(ArrayType::VERTEX, &points.to_variant());
-    set(ArrayType::TEX_UV, &places.to_variant());
-    set(ArrayType::TEX_UV2, &sizes.to_variant());
-    set(ArrayType::COLOR, &times.to_variant());
-    set(ArrayType::INDEX, &corners.to_variant());
-    let mut mesh = ArrayMesh::new_gd();
-    mesh.add_surface_from_arrays(PrimitiveType::TRIANGLES, &arrays);
-    mesh
 }
 
 /// All meshes below `node`.

@@ -9,6 +9,7 @@ mod motion;
 mod moves;
 mod pictures;
 mod placement;
+mod projection;
 mod stage;
 mod start;
 mod zoom;
