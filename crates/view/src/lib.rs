@@ -6,6 +6,7 @@ mod hologram;
 mod mascot;
 mod motion;
 mod room;
+mod settings;
 mod stage;
 mod start;
 

@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::ViewProgram;
-use riggy_domain::settings::Stage;
+use riggy_domain::settings::{GraphicsCard, Stage};
 
 use crate::files::rooms;
 use crate::processes::child::bound_child;
@@ -22,8 +22,11 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// A view that is shown again may have ended without knowing it yet. For this long after that it is started anew.
 const RETURN: Duration = Duration::from_secs(2);
 
+/// Tells the view to show nothing but the settings.
+pub const SETTINGS_VARIABLE: &str = "RIGGY_SETTINGS";
+
 pub struct GodotView {
-    wishes: Sender<Option<Stage>>,
+    wishes: Sender<Wish>,
     has_room: bool,
 }
 
@@ -43,6 +46,11 @@ impl GodotView {
     }
 }
 
+enum Wish {
+    Stage(Option<Stage>),
+    Settings,
+}
+
 struct Files {
     program: PathBuf,
     room: Option<PathBuf>,
@@ -50,11 +58,15 @@ struct Files {
 
 impl ViewProgram for GodotView {
     fn run(&self, stage: Option<Stage>) {
-        let _ = self.wishes.send(stage);
+        let _ = self.wishes.send(Wish::Stage(stage));
     }
 
     fn has_room(&self) -> bool {
         self.has_room
+    }
+
+    fn open_settings(&self) {
+        let _ = self.wishes.send(Wish::Settings);
     }
 }
 
@@ -98,10 +110,11 @@ impl Running {
     }
 }
 
-fn watch(files: &Files, patience: Duration, wishes: &Receiver<Option<Stage>>) {
+fn watch(files: &Files, patience: Duration, wishes: &Receiver<Wish>) {
     let mut running: Option<Running> = None;
     // Takes its leave while the next one is already there.
     let mut leaving: Option<Running> = None;
+    let mut settings: Option<Child> = None;
     loop {
         let wish = wishes.recv_timeout(match (&running, &leaving) {
             (None, None) => Duration::MAX,
@@ -130,7 +143,7 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Option<Stage>>) {
             Some(last)
         });
         match wish {
-            Ok(Some(stage)) => {
+            Ok(Wish::Stage(Some(stage))) => {
                 running = match running {
                     Some(mut now) if now.stage == stage => {
                         if now.off.take().is_some() {
@@ -154,15 +167,27 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Option<Stage>>) {
                     }
                 }
             }
-            Ok(None) => {
+            Ok(Wish::Stage(None)) => {
                 if let Some(now) = &mut running {
                     now.switch_off();
+                }
+            }
+            Ok(Wish::Settings) => {
+                let is_open = settings
+                    .as_mut()
+                    .is_some_and(|window| matches!(window.try_wait(), Ok(None)));
+                if !is_open {
+                    settings = settings_window(files);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 for view in [running, leaving].into_iter().flatten() {
                     view.end();
+                }
+                if let Some(mut window) = settings {
+                    let _ = window.kill();
+                    let _ = window.wait();
                 }
                 return;
             }
@@ -171,27 +196,41 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Option<Stage>>) {
 }
 
 fn started(files: &Files, stage: Stage) -> Option<Child> {
-    let program = &files.program;
-    let mut command = Command::new(program);
-    command.stdin(Stdio::null()).stdout(Stdio::null());
-    if let Some(driver) = driver(stage.card) {
-        command.env("VK_DRIVER_FILES", driver);
-    }
+    let mut command = view_command(files, stage.card);
+    command.env_remove(SETTINGS_VARIABLE);
     match &files.room {
         Some(room) if stage.in_room => command.env(rooms::VARIABLE, room),
         _ => command.env_remove(rooms::VARIABLE),
     };
-    bound_child(&mut command)
-        .inspect_err(|err| {
-            eprintln!("riggy: cannot start the view {}: {err}", program.display());
-        })
+    child_of(files, &mut command)
+}
+
+/// It draws little, so the power-saving card does.
+fn settings_window(files: &Files) -> Option<Child> {
+    let mut command = view_command(files, GraphicsCard::PowerSaving);
+    command.env_remove(rooms::VARIABLE);
+    command.env(SETTINGS_VARIABLE, "1");
+    child_of(files, &mut command)
+}
+
+fn view_command(files: &Files, card: GraphicsCard) -> Command {
+    let mut command = Command::new(&files.program);
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    if let Some(driver) = driver(card) {
+        command.env("VK_DRIVER_FILES", driver);
+    }
+    command
+}
+
+fn child_of(files: &Files, command: &mut Command) -> Option<Child> {
+    let program = files.program.display();
+    bound_child(command)
+        .inspect_err(|err| eprintln!("riggy: cannot start the view {program}: {err}"))
         .ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use riggy_domain::settings::GraphicsCard;
-
     use super::*;
 
     #[test]

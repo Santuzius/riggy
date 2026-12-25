@@ -11,6 +11,7 @@ pub const USAGE: &str = "\
 Usage:
   riggy                                start Riggy
   riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
+  riggy settings                       open the settings
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, question, plan or done) or while it is idle, until an agent speaks again
   riggy show speaking [--language CODE] [TEXT]
                                        the same as say, with a text of its own if there is none
@@ -24,6 +25,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invocation {
     Core,
+    Settings,
     Mcp,
     McpHelp,
     Say { text: String, language: Language },
@@ -42,6 +44,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         None => Ok(Invocation::Core),
         Some("help" | "--help" | "-h") if mcp => Ok(Invocation::McpHelp),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
+        Some("settings") if !mcp => Ok(Invocation::Settings),
         Some("say") if !mcp => say(args, None),
         Some("show") if !mcp => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),
@@ -96,6 +99,15 @@ pub fn speak(link: &mut dyn CoreLink, text: String, language: Language) -> Resul
             None if !speaking => return Err(LinkClosed("Riggy does not answer".into())),
             _ => {}
         }
+    }
+}
+
+/// Has the core open the settings.
+pub fn open_settings(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
+    link.send(&Request::OpenSettings)?;
+    match link.event(PATIENCE)? {
+        Some(Event::OpenSettings) => Ok(()),
+        _ => Err(LinkClosed("Riggy does not answer".into())),
     }
 }
 

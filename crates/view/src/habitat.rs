@@ -2,7 +2,7 @@
 
 use godot::classes::Engine;
 use godot::obj::Singleton;
-use riggy_domain::messages::Request;
+use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::settings::{View, ViewSettings};
 
@@ -29,7 +29,9 @@ pub trait Habitat {
     /// Riggy looks to where it flies, so it can go there now.
     fn set_off(&mut self);
     /// What the user has changed here, for the core.
-    fn request(&mut self) -> Option<Request>;
+    fn requests(&mut self) -> Vec<Request>;
+    /// Everything the core reports, for what is no concern of the avatar.
+    fn hear(&mut self, _event: &Event) {}
     /// What the monitors show, the large one first.
     fn fill_monitors(&mut self, _contents: &[Content]) {}
     /// Riggy gives off this light.

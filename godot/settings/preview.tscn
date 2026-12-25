@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
+[ext_resource type="PackedScene" path="res://avatars/studio.tscn" id="studio"]
+
+[node name="Preview" type="Preview" node_paths=PackedStringArray("avatar")]
+mouse_filter = 2
+stretch = true
+avatar = NodePath("Picture/Riggy")
+
+[node name="Picture" type="SubViewport" parent="."]
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+use_hdr_2d = true
+
+[node name="Studio" parent="Picture" instance=ExtResource("studio")]
+
+[node name="Camera" type="Camera3D" parent="Picture"]
+transform = Transform3D(0.88295, 0, 0.46947, 0, 1, 0, -0.46947, 0, 0.88295, 2.9, 0.1, 5.4)
+fov = 19.0
+current = true
+
+[node name="Riggy" parent="Picture" instance=ExtResource("riggy")]

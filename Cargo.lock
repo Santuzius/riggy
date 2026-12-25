@@ -1792,6 +1792,7 @@ dependencies = [
  "serde_json",
  "signalsmith-stretch",
  "toml",
+ "toml_edit",
  "ureq",
  "x11rb",
  "zbus",
@@ -2259,6 +2260,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

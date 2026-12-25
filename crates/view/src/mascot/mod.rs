@@ -18,7 +18,7 @@ use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::Request;
 use riggy_domain::screens::Surroundings;
-use riggy_domain::settings::{MascotSettings, View, ViewSettings};
+use riggy_domain::settings::{Change, MascotSettings, View, ViewSettings};
 
 use self::flight::Flight;
 use self::outline::Outline;
@@ -270,8 +270,10 @@ impl Habitat for MascotWindow {
     }
 
     /// What the user has changed, once they are done with it.
-    fn request(&mut self) -> Option<Request> {
-        self.change().map(Request::Mascot)
+    fn requests(&mut self) -> Vec<Request> {
+        let mascot = self.change();
+        let requests = mascot.map(|mascot| Request::Change(Change::Mascot(mascot)));
+        requests.into_iter().collect()
     }
 }
 

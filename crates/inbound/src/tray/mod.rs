@@ -25,11 +25,10 @@ const VIEWS: [(&str, View); 3] = [
 const WATCH: Duration = Duration::from_secs(2);
 
 /// Shows the icon for as long as the core runs. Without a desktop that has a tray, Riggy works without it.
-pub fn run(riggy: &Arc<Riggy>, desktop: Arc<dyn Desktop>) {
+pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop) {
     let tray = RiggyTray {
         riggy: riggy.clone(),
         dark: desktop.dark(),
-        desktop: desktop.clone(),
         icons: Icons::drawn(riggy.settings().view.look.holo_color),
     };
     // At login Riggy may start before the panel; the icon then appears together with it.
@@ -53,7 +52,6 @@ pub fn run(riggy: &Arc<Riggy>, desktop: Arc<dyn Desktop>) {
 
 struct RiggyTray {
     riggy: Arc<Riggy>,
-    desktop: Arc<dyn Desktop>,
     icons: Icons,
     /// The icon has to be light.
     dark: bool,
@@ -200,8 +198,7 @@ impl ksni::Tray for RiggyTray {
                 ],
             ),
             action("Settings", "configure", |tray| {
-                tray.riggy.write_settings();
-                tray.desktop.open_settings();
+                tray.riggy.open_settings();
             }),
             action("Quit", "application-exit", |_| std::process::exit(0)),
         ]);

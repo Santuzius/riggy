@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://settings/panel.tscn" id="panel"]
+
+[node name="Window" type="SettingsWindow" node_paths=PackedStringArray("panel")]
+panel = NodePath("Settings")
+
+[node name="Settings" parent="." instance=ExtResource("panel")]

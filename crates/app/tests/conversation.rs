@@ -42,6 +42,8 @@ impl ViewProgram for Silence {
     fn has_room(&self) -> bool {
         false
     }
+
+    fn open_settings(&self) {}
 }
 
 impl Autostart for Silence {
@@ -83,7 +85,7 @@ fn an_agent_works_asks_and_finishes() {
     let mut view = CoreSocket::connected(&path, Client::View).unwrap();
     // The view is known to the core once it has heard the present state.
     let first = view.event(Duration::from_secs(5)).unwrap();
-    assert_eq!(first, Some(Event::View(settings.view.clone())));
+    assert_eq!(first, Some(Event::Settings(Box::new(settings.clone()))));
 
     let connect = |client| {
         CoreSocket::connected(&path, client).map(|link| Box::new(link) as Box<dyn CoreLink>)

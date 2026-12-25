@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Message};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Event};
+use riggy_domain::messages::{Answer, Event, Offer};
 use riggy_domain::ports::{
     AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{Settings, View};
+use riggy_domain::settings::{Settings, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -35,6 +35,8 @@ pub struct Riggy {
     settings: Arc<Mutex<Settings>>,
     /// The settings as they were read or kept last, to notice when the user edits the file.
     stored: Mutex<Settings>,
+    /// What the audience knows about it.
+    offer: Mutex<Offer>,
     /// The number of views that are connected.
     views: AtomicUsize,
     /// What a click on the tray icon brings back.
@@ -57,6 +59,7 @@ impl Riggy {
             eprintln!("riggy: {err}");
         }
         ports.view.run(settings.view.stage());
+        let offer = Mutex::new(offer(ports.server.as_ref(), ports.view.as_ref()));
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
@@ -74,6 +77,7 @@ impl Riggy {
             autostart: ports.autostart,
             settings,
             stored,
+            offer,
             views: AtomicUsize::new(0),
             last_view,
             sessions: Mutex::default(),
@@ -88,10 +92,21 @@ impl Riggy {
         self.change_settings(|settings| {
             settings.view.shown = shown_or_mascot(settings.view.shown);
         });
+        self.joined()
+    }
+
+    /// The events for a window with the settings alone, which counts as no view.
+    pub fn settings_joined(&self) -> Receiver<Event> {
+        self.joined()
+    }
+
+    fn joined(&self) -> Receiver<Event> {
         let settings = self.settings.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
         self.audience.joined(vec![
-            Event::View(settings.view.clone()),
+            Event::Settings(Box::new(settings.clone())),
+            Event::Words(self.store.words()),
+            Event::Offer(self.offer.lock().unwrap().clone()),
             Event::Shown(sessions.shown().cloned()),
             Event::Monitors(sessions.contents()),
         ])
@@ -122,6 +137,16 @@ impl Riggy {
             *self.last_view.lock().unwrap()
         };
         self.show(view);
+    }
+
+    /// Shows the settings: on their monitor if the user sees the room, otherwise in a window.
+    pub fn open_settings(&self) {
+        // A window that is open already comes to the front.
+        self.audience.tell(&Event::OpenSettings);
+        self.audience.tell(&Event::Words(self.store.words()));
+        if !(self.seen() && self.settings().view.shown.is_room()) {
+            self.view.open_settings();
+        }
     }
 
     /// Whether the user can choose a room.
@@ -164,20 +189,36 @@ impl Riggy {
         }
     }
 
-    /// Writes the settings, so that there is a file to edit.
-    pub fn write_settings(&self) {
-        self.read_settings();
-        // A file with a mistake is the one the user has to see.
-        if self.store.settings().is_ok() {
-            self.keep(&self.settings.lock().unwrap());
+    /// Changes the word list and keeps it.
+    pub fn change_word(&self, change: &WordChange) {
+        if let Err(err) = self.store.change_word(change) {
+            self.audience.tell(&Event::Trouble(err));
+        }
+        // Also after a mistake, so that nobody shows what was not kept.
+        self.audience.tell(&Event::Words(self.store.words()));
+    }
+
+    /// Tells the audience what has changed since it was told last without the user doing anything in Riggy.
+    pub fn look_around(&self) {
+        let present = offer(self.server.as_ref(), self.view.as_ref());
+        let mut told = self.offer.lock().unwrap();
+        if *told != present {
+            self.audience.tell(&Event::Offer(present.clone()));
+            *told = present;
         }
     }
 
     fn keep(&self, settings: &Settings) {
         match self.store.keep(settings) {
             Ok(()) => *self.stored.lock().unwrap() = settings.clone(),
-            Err(err) => eprintln!("riggy: {err}"),
+            Err(err) => self.complain(err),
         }
+    }
+
+    /// Something the user wanted did not work.
+    pub fn complain(&self, reason: String) {
+        eprintln!("riggy: {reason}");
+        self.audience.tell(&Event::Trouble(reason));
     }
 
     /// Acts on the difference between the settings.
@@ -188,8 +229,9 @@ impl Riggy {
             }
             self.server.adapt(&settings.speech);
         }
-        if settings.view != before.view {
-            self.audience.tell(&Event::View(settings.view.clone()));
+        if settings != before {
+            let settings = Box::new(settings.clone());
+            self.audience.tell(&Event::Settings(settings));
         }
         if settings.view.shown != before.view.shown {
             *self.last_view.lock().unwrap() = if settings.view.shown == View::Off {
@@ -204,17 +246,12 @@ impl Riggy {
         if settings.start.at_login != before.start.at_login
             && let Err(err) = self.autostart.set(settings.start.at_login)
         {
-            eprintln!("riggy: {err}");
+            self.complain(err);
         }
     }
 
     pub fn server_state(&self) -> ServerState {
         self.server.state()
-    }
-
-    /// The voices to choose from; none while the speech server does not answer.
-    pub fn voices(&self) -> Vec<String> {
-        self.server.voices()
     }
 
     /// Shows Riggy in this state, or idle, until an agent speaks.
@@ -285,6 +322,14 @@ fn possible(mut settings: Settings, view: &dyn ViewProgram) -> Settings {
     settings
 }
 
+fn offer(server: &dyn SpeechServer, view: &dyn ViewProgram) -> Offer {
+    Offer {
+        server: server.state(),
+        voices: server.voices(),
+        has_room: view.has_room(),
+    }
+}
+
 fn shown_or_mascot(view: View) -> View {
     if view == View::Off {
         View::Mascot
@@ -321,11 +366,13 @@ mod tests {
 
     fn scene(endless: bool) -> Scene {
         let store = Arc::new(FakeStore {
-            words: [(
-                Language::English,
-                [("GIF".to_string(), "jiff".to_string())].into(),
-            )]
-            .into(),
+            words: Mutex::new(
+                [(
+                    Language::English,
+                    [("GIF".to_string(), "jiff".to_string())].into(),
+                )]
+                .into(),
+            ),
             ..Default::default()
         });
         store.settings.lock().unwrap().speech.pause = 0.0;
@@ -445,20 +492,50 @@ mod tests {
         riggy.show(View::Window);
         let events = riggy.view_joined();
         assert!(
-            matches!(events.recv().unwrap(), Event::View(settings) if settings.shown == View::Window)
+            matches!(events.recv().unwrap(), Event::Settings(settings) if settings.view.shown == View::Window)
         );
         riggy.toggle_view();
         assert_eq!(view.last(), Some(false));
         assert_eq!(store.settings.lock().unwrap().view.shown, View::Off);
-        assert!(
-            events
-                .try_iter()
-                .any(|event| matches!(event, Event::View(settings) if settings.shown == View::Off))
-        );
+        assert!(events.try_iter().any(
+            |event| matches!(event, Event::Settings(settings) if settings.view.shown == View::Off)
+        ));
         riggy.view_left();
         riggy.toggle_view();
         assert_eq!(view.last(), Some(true));
         assert_eq!(riggy.settings().view.shown, View::Window);
+    }
+
+    #[test]
+    fn the_settings_open_in_the_room_or_in_a_window() {
+        let Scene { riggy, view, .. } = scene(false);
+        let opened = || view.2.load(Ordering::Relaxed);
+        riggy.open_settings();
+        assert_eq!(opened(), 1);
+        riggy.show(View::Window);
+        let events = riggy.view_joined();
+        riggy.open_settings();
+        assert_eq!(opened(), 1);
+        assert!(events.try_iter().any(|event| event == Event::OpenSettings));
+    }
+
+    #[test]
+    fn a_changed_word_counts_and_everyone_hears_of_it() {
+        let Scene { riggy, server, .. } = scene(false);
+        let events = riggy.settings_joined();
+        riggy.change_word(&WordChange {
+            language: Language::English,
+            written: "nginx".into(),
+            spoken: Some("engine X".into()),
+        });
+        let words = events.try_iter().filter_map(|event| match event {
+            Event::Words(words) => Some(words),
+            _ => None,
+        });
+        assert_eq!(words.last().unwrap()[&Language::English].len(), 2);
+        let (_, played) = riggy.say("nginx", Language::English);
+        let _ = played.recv_timeout(Duration::from_secs(5));
+        assert_eq!(server.said.lock().unwrap()[0].text, "engine X.");
     }
 
     #[test]

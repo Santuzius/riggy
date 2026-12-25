@@ -16,7 +16,7 @@ riggy (core) ──┬── tray icon
 riggy-view (Godot): desktop mascot | window with the room
 ```
 
-- **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time.
+- **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and sends the view only what it needs to move Riggy.
 - **Child processes end with the core**, even if it crashes. Nothing Riggy started is left running after it quits.
 - **The core decides, the view shows.** A view holds no state that would be missed after a restart. What the user does in it (a setting, a click on a monitor) goes to the core as a request and comes back as an event.
@@ -48,7 +48,8 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `projection.rs` makes their meshes and light |
 | `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
-| `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors |
+| `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors, `settings.rs` the settings as a picture to click and type into |
+| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `window.rs` their window; their frame and style are in `godot/settings/` |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
 
 And those of the adapters:
@@ -81,7 +82,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Task | Place |
 |---|---|
 | A new state of Riggy | rule in `domain`, movement and monitor content in Godot files, instruction for the agents in the MCP server |
-| A new setting | type and default in `domain` (the file follows by itself), control in the settings scene; the tray only gets it if it is needed daily |
+| A new setting | type and default in `domain` (the file follows by itself), a row on a page in `view/src/settings/pages/`; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
 | How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks, its wings, the light of its voice (`view/src/avatar/drone.rs`) |
