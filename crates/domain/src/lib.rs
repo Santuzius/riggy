@@ -1,6 +1,7 @@
 //! Riggy's types and rules, the ports its services use, and the messages between its processes. Nothing in here reads, writes, waits or draws.
 
 pub mod agent;
+pub mod agent_browser;
 pub mod language;
 pub mod look;
 pub mod messages;

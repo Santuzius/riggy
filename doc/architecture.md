@@ -56,7 +56,7 @@ And those of the adapters:
 
 | Part | Does |
 |---|---|
-| `agent_browser.rs` | starts the agent browser through agent-web-renderer, brings it to the front and opens pages in it |
+| `agent_browser.rs` | starts the agent browser through agent-web-renderer, brings it to the front, opens pages in it, and reads and changes its settings, which agent-web-renderer keeps |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |

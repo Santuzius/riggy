@@ -13,7 +13,7 @@ Tick a box when its step is committed. A decision that changes is updated here a
 | Processes | `riggy` (core: tray, agents, speech) and `riggy-view` (Godot), one view at a time | Godot has [no tray icon on Linux](https://docs.godotengine.org/en/4.7/tutorials/ui/creating_applications.html) and cannot hide its main window. A closed view frees video memory, and a crash in it does not stop the speech. |
 | Mascot window | X11 mode (Xwayland) with standard window hints, no installed KWin script | In Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)). |
 | Settings GUI | Godot's own controls | They can be shown and clicked on a monitor in the room. Iced draws into its own window; no bridge to Godot was found. |
-| Agent browser | A normal, minimised window of a Chromium-based browser with a profile of its own, brought to the front only when the user is needed. No hidden screen, no browser in the room. | Agents need it rarely and are done within seconds, so there is little to watch. A normal window keeps clipboard, file dragging and sign-ins as the user knows them. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the setup uses the installed one or downloads it from Vivaldi. |
+| Agent browser | A normal, minimised window of a Chromium-based browser with a profile of its own, brought to the front only when the user is needed. No hidden screen, no browser in the room. | Agents need it rarely and are done within seconds, so there is little to watch. A normal window keeps clipboard, file dragging and sign-ins as the user knows them. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the settings only link to its download. |
 | Tools for agents | Two MCP servers from the same AppImage: `riggy-mcp` (speech and state) and `riggy-browser` (reading pages, using the browser, showing a page) | If one fails, the other keeps working, and whoever only wants the voice leaves the second one out. |
 | Voice model | Downloaded or connected in the setup routine | 1.26 GB, rarely changes; updates of the AppImage stay small. |
 | Numbers and words | [text-processing-rs](https://github.com/FluidInference/text-processing-rs) (NVIDIA's rules for German and English) plus an own word list | Maintained, Apache-2.0, accepts custom rules. |
@@ -240,11 +240,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Tested with the real programs in Vivaldi, the browser's end in Chromium too
 		- [ ] Not covered: the tabs of an agent that is killed outright stay, and with them the browser. Windows and macOS not tested.
 	6. [ ] Page "Browser" in the settings and its part of the setup
-		- [ ] Entries for `riggy-browser` next to those for `riggy-mcp`, to copy
-		- [ ] Agents never reach the user's own browser by accident if that has the extension of Browser MCP too: it opens new tabs in the browser the user looked at last
-		- [ ] Own profile in an installed browser (recommended, as today), a separate browser (Vivaldi, or Chromium), or none. Without Riggy the agent asks once, when it first needs the agent browser.
-		- [ ] The user's present profile, not recommended: agents would reach everything they are signed in to. Only through the Browser MCP extension, since these browsers refuse direct control of their normal profile.
-		- [ ] "Hide from the taskbar", off by default
+		- [x] Choice among the installed browsers, each with a profile of its own, or none. Without a choice agents get the first one that is found, Vivaldi before the others, so nobody has to be asked; a browser that is installed later is found by itself. agent-web-renderer keeps the choices, so they count without Riggy too.
+		- [x] Another browser only for agents: a link to the download of Vivaldi instead of a download by Riggy, which would have to keep it up to date
+		- [x] The three extensions, each with a switch, and a button that opens the browser for signing in
+		- [x] Entries for `riggy-browser` to copy: in the setup together with the one for speech, on the page "Browser" alone, for agents that know Riggy already
+		- [x] Agents never reach the user's own browser by accident if that has the extension of Browser MCP too: `riggy-browser` finds out which one is the agent browser before the first use and ties the agent to it (`browser use`). Tested with two real browsers. Not covered: Browser MCP's background process is replaced while an agent runs.
+		- [x] "Hide from the taskbar", off by default. On KDE Plasma only.
+		- Left out: the user's present profile, since agents would reach everything they are signed in to
 		- [ ] Chrome, Edge and Brave tested one by one, including the installation of the extensions
 11. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.

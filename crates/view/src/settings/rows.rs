@@ -112,23 +112,9 @@ impl Page {
         }
     }
 
-    /// A row with a name on the left, an explanation below it, and a control on the right.
+    /// Adds a [`row`].
     pub fn row(&mut self, name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) {
-        let mut names = VBoxContainer::new_alloc();
-        names.set_h_size_flags(SizeFlags::EXPAND_FILL);
-        names.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-        names.set_theme_type_variation("Names");
-        names.add_child(&label(name, "Name"));
-        if !hint.is_empty() {
-            names.add_child(&label(hint, "Hint"));
-        }
-        let mut control = control.clone().upcast::<Control>();
-        control.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-        let mut row = HBoxContainer::new_alloc();
-        row.set_theme_type_variation("Row");
-        row.add_child(&names);
-        row.add_child(&control);
-        self.add(&row);
+        self.add(&row(name, hint, control));
     }
 
     pub fn switch(&mut self, name: &str, hint: &str, part: Part<bool>) {
@@ -267,6 +253,25 @@ impl Page {
         self.row(name, hint, &control);
         control
     }
+}
+
+/// A name on the left, an explanation below it, and a control on the right.
+pub fn row(name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) -> Gd<HBoxContainer> {
+    let mut names = VBoxContainer::new_alloc();
+    names.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    names.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    names.set_theme_type_variation("Names");
+    names.add_child(&label(name, "Name"));
+    if !hint.is_empty() {
+        names.add_child(&label(hint, "Hint"));
+    }
+    let mut control = control.clone().upcast::<Control>();
+    control.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    let mut row = HBoxContainer::new_alloc();
+    row.set_theme_type_variation("Row");
+    row.add_child(&names);
+    row.add_child(&control);
+    row
 }
 
 fn value<T: Clone>(desk: &Desk, part: Part<T>) -> T {

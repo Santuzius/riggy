@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentSession, AgentState, Message, Page, Said};
+use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
@@ -61,6 +62,12 @@ pub enum Request {
     /// The user wants the voice model of the settings on this computer.
     DownloadVoice,
     StopDownload,
+    /// The user wants another browser for the agents, or other things about it.
+    ChangeBrowser(BrowserChange),
+    /// The user looks at what there is to choose, which may have changed: a browser was installed, for example.
+    LookForBrowsers,
+    /// The user wants to see the agents' browser, for example to sign in there.
+    ShowBrowser,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -107,8 +114,18 @@ pub struct Offer {
     pub voice_files: VoiceFiles,
     /// Builds for developers may have none.
     pub has_room: bool,
-    /// The program that agents have to start as their MCP server, with its arguments.
-    pub mcp_command: Vec<String>,
+    pub servers: Servers,
+    /// None while agent-web-renderer, which knows them, does not answer.
+    pub browser: Option<BrowserChoices>,
+}
+
+/// The programs that agents have to start as their MCP servers, each with its arguments.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Servers {
+    /// For speech.
+    pub speaking: Vec<String>,
+    /// For web pages.
+    pub browsing: Vec<String>,
 }
 
 /// What became of a text to speak.

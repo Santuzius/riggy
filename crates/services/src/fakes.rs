@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
+use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::ports::{
     AgentBrowser, Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
     VoiceDownload,
@@ -177,16 +178,24 @@ impl VoiceDownload for FakeDownload {
     }
 }
 
-/// Keeps the addresses it was asked to show, and refuses those with "broken" in them.
+/// Keeps the addresses it was asked to show, and refuses those with "broken" in them. Of the choices only the browser can be changed.
 #[derive(Clone, Default)]
-pub struct FakeBrowser(pub Arc<Mutex<Vec<String>>>);
+pub struct FakeBrowser(pub Arc<Mutex<Vec<String>>>, pub Arc<Mutex<BrowserChoices>>);
 
 impl AgentBrowser for FakeBrowser {
-    fn is_installed(&self, _: &BrowserSettings) -> bool {
-        true
+    fn while_marked(&self, _: &BrowserSettings, _: &mut dyn FnMut(&str)) -> Result<(), String> {
+        unreachable!("only the agents' servers do this")
     }
 
-    fn start(&self, _: &BrowserSettings) -> Result<(), String> {
+    fn choices(&self, _: &BrowserSettings) -> Result<BrowserChoices, String> {
+        Ok(self.1.lock().unwrap().clone())
+    }
+
+    fn change(&self, _: &BrowserSettings, change: &BrowserChange) -> Result<(), String> {
+        let BrowserChange::Use(key) = change else {
+            return Err("it only knows one thing".into());
+        };
+        self.1.lock().unwrap().browser = Some(key.clone());
         Ok(())
     }
 

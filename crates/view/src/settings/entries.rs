@@ -1,6 +1,9 @@
-//! What each agent has to be told, so that it starts Riggy's MCP server.
+//! What each agent has to be told, so that it starts Riggy's MCP servers.
 
 use serde_json::{Value, json};
+
+/// The name of a server and the program that starts it, with its arguments.
+pub type Server = (&'static str, Vec<String>);
 
 pub struct Entry {
     pub agent: &'static str,
@@ -13,33 +16,38 @@ impl Entry {
     pub const COUNT: usize = 4;
 }
 
-/// The entries for `command`, a program with its arguments.
-pub fn entries(command: &[String]) -> [Entry; Entry::COUNT] {
-    let line = command
-        .iter()
-        .map(|word| quoted(word))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let (program, arguments) = command
-        .split_first()
-        .map_or(("", &[][..]), |(program, rest)| (program.as_str(), rest));
+/// The entries for `servers`.
+pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
+    // One command per server.
+    let lines = |add: &str| {
+        let line = |(name, command): &Server| {
+            let words: Vec<_> = command.iter().map(|word| quoted(word)).collect();
+            format!("{add} {name} -- {}", words.join(" "))
+        };
+        servers.iter().map(line).collect::<Vec<_>>().join("\n")
+    };
+    // One object with every server.
+    let members = |described: fn(&[String]) -> Value| -> Value {
+        let member = |(name, command): &Server| ((*name).to_owned(), described(command));
+        Value::Object(servers.iter().map(member).collect())
+    };
     [
         Entry {
             agent: "Claude Code",
             place: "Enter this in a terminal",
-            text: format!("claude mcp add --scope user riggy -- {line}"),
+            text: lines("claude mcp add --scope user"),
         },
         Entry {
             agent: "Codex",
             place: "Enter this in a terminal",
-            text: format!("codex mcp add riggy -- {line}"),
+            text: lines("codex mcp add"),
         },
         Entry {
             agent: "Zed",
             place: "Add this to its settings.json",
             text: member(
                 "context_servers",
-                json!({ "riggy": { "command": program, "args": arguments } }),
+                members(|command| json!({ "command": command.first(), "args": command.get(1..) })),
             ),
         },
         Entry {
@@ -47,7 +55,7 @@ pub fn entries(command: &[String]) -> [Entry; Entry::COUNT] {
             place: "Add this to ~/.config/opencode/opencode.json",
             text: member(
                 "mcp",
-                json!({ "servers": { "riggy": { "type": "local", "command": command } } }),
+                json!({ "servers": members(|command| json!({ "type": "local", "command": command })) }),
             ),
         },
     ]
@@ -75,7 +83,9 @@ mod tests {
     #[test]
     fn every_agent_gets_the_command_in_its_own_form() {
         let command = ["/my apps/Riggy.AppImage", "mcp"].map(String::from);
-        let [claude, codex, zed, opencode] = entries(&command).map(|entry| entry.text);
+        let speaking = ("riggy", command.to_vec());
+        let [claude, codex, zed, opencode] =
+            entries(std::slice::from_ref(&speaking)).map(|entry| entry.text);
         assert_eq!(
             claude,
             "claude mcp add --scope user riggy -- '/my apps/Riggy.AppImage' mcp"
@@ -92,5 +102,12 @@ mod tests {
             opencode,
             r#""mcp": {"servers":{"riggy":{"command":["/my apps/Riggy.AppImage","mcp"],"type":"local"}}}"#
         );
+        let browsing = ("riggy-browser", vec!["riggy-browser".into()]);
+        let [_, codex, zed, _] = entries(&[speaking, browsing]).map(|entry| entry.text);
+        assert_eq!(
+            codex,
+            "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp\ncodex mcp add riggy-browser -- riggy-browser"
+        );
+        assert!(zed.ends_with(r#"},"riggy-browser":{"args":[],"command":"riggy-browser"}}"#));
     }
 }

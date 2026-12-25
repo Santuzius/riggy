@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use crate::agent::{AgentId, Caller, Message, Page, Said};
+use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
@@ -94,12 +95,17 @@ pub trait VoiceDownload: Send + Sync {
 
 /// The browser the agents use, with a profile of its own.
 pub trait AgentBrowser: Send + Sync {
-    /// Whether the program that starts it is there.
-    fn is_installed(&self, settings: &BrowserSettings) -> bool;
-    /// Sees to it that it runs, minimised if it was not running. Returns once pages can be opened in it.
-    fn start(&self, settings: &BrowserSettings) -> Result<(), String>;
+    /// Does the work while a page is open in it that no other browser has, in a tab nobody sees; the work gets its address. Starts the browser minimised if it does not run.
+    fn while_marked(
+        &self,
+        settings: &BrowserSettings,
+        work: &mut dyn FnMut(&str),
+    ) -> Result<(), String>;
     /// Brings it to the front, with the page in a new tab if there is one, and starts it if needed.
     fn show(&self, settings: &BrowserSettings, url: Option<&str>) -> Result<(), String>;
+    /// What the user can choose about it.
+    fn choices(&self, settings: &BrowserSettings) -> Result<BrowserChoices, String>;
+    fn change(&self, settings: &BrowserSettings, change: &BrowserChange) -> Result<(), String>;
 }
 
 /// A program of somebody else that agents reach through Riggy. It answers over its stdin and stdout, line by line.
