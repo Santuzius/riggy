@@ -18,7 +18,7 @@ use riggy_domain::settings::{MascotSettings, View, ViewSettings};
 use crate::avatar::Travel;
 use crate::flight::Flight;
 use crate::habitat::Habitat;
-use crate::motion::eased;
+use crate::motion::{Turn, eased};
 use crate::moves::Moves;
 use crate::zoom::{Step, Zoom};
 use crate::{placement, start};
@@ -28,9 +28,6 @@ const HANDLED_RATE: i32 = 60;
 const LIVELY_RATE: i32 = 30;
 const CALM_RATE: i32 = 20;
 const LOCKED_RATE: i32 = 2;
-
-/// How far a pixel of the mouse turns Riggy, in degrees.
-const TURN: f32 = 0.5;
 
 /// How fast Riggy grows and shrinks to a new size.
 const ZOOM_RATE: f32 = 12.0;
@@ -382,7 +379,7 @@ impl MascotWindow {
         let Some(mascot) = &self.settings else {
             return;
         };
-        self.figure.set_basis(direction(mascot));
+        self.figure.set_basis(turn(mascot).basis());
         let size = mascot.size;
         self.size = size as f32;
         let Some(middle) = placement::middle(mascot, &self.surroundings.screens) else {
@@ -674,10 +671,9 @@ impl MascotWindow {
         if pixels != Vector2::ZERO
             && let Some(mascot) = &mut self.settings
         {
-            const LIMIT: f32 = MascotSettings::TILT_LIMIT;
-            mascot.turn = (mascot.turn + pixels.x * TURN + 180.0).rem_euclid(360.0) - 180.0;
-            mascot.tilt = (mascot.tilt + pixels.y * TURN).clamp(-LIMIT, LIMIT);
-            self.figure.set_basis(direction(mascot));
+            let turn = turn(mascot).by(pixels);
+            (mascot.turn, mascot.tilt) = (turn.side, turn.tilt);
+            self.figure.set_basis(turn.basis());
             self.changed = Some(Instant::now());
         }
     }
@@ -764,8 +760,9 @@ fn whole(point: Vector2) -> (i32, i32) {
     (point.x.round() as i32, point.y.round() as i32)
 }
 
-/// The direction in which Riggy looks at the user. Up and down is always meant as the user sees it, however far it is turned.
-fn direction(mascot: &MascotSettings) -> Basis {
-    let tilt = Basis::from_axis_angle(Vector3::RIGHT, mascot.tilt.to_radians());
-    tilt * Basis::from_axis_angle(Vector3::UP, mascot.turn.to_radians())
+fn turn(mascot: &MascotSettings) -> Turn {
+    Turn {
+        side: mascot.turn,
+        tilt: mascot.tilt,
+    }
 }

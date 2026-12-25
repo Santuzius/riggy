@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-; A room as every room has to be built, only of boxes: the groups Cameras, Monitors and Spots with these names. The tests use it, since the real room is not part of the source code.
+; A room as every room has to be built, only of boxes: the groups Cameras, Monitors, Settings and Spots with these names. The tests use it, since the real room is not part of the source code.
 
 [sub_resource type="BoxMesh" id="floor"]
 size = Vector3(6, 0.1, 6)
@@ -38,6 +38,12 @@ mesh = SubResource("main")
 
 [node name="side" type="MeshInstance3D" parent="Monitors"]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 3, 1.6, 0)
+mesh = SubResource("side")
+
+[node name="Settings" type="Node3D" parent="."]
+
+[node name="gear" type="MeshInstance3D" parent="Settings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.6, -2.5)
 mesh = SubResource("side")
 
 [node name="Spots" type="Node3D" parent="."]

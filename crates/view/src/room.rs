@@ -19,7 +19,7 @@ use riggy_domain::settings::{RoomSettings, View, ViewSettings};
 use crate::avatar::{Glow, Travel};
 use crate::habitat::Habitat;
 use crate::monitors::Monitors;
-use crate::motion::{Glide, eased};
+use crate::motion::{Glide, Turn, eased};
 use crate::ride::{Pose, Ride, Surface, first_hit};
 use crate::start;
 
@@ -43,6 +43,14 @@ const PARALLAX_RATE: f32 = 3.0;
 
 /// How fast Riggy floats to another spot.
 const FLOAT_RATE: f32 = 2.5;
+
+/// How much of the way to the closest picture one notch of the wheel goes.
+const NOTCH: f32 = 0.2;
+/// How far Riggy reaches from its spot to all sides, with some air around it, in metres.
+const REACH: f32 = 0.75;
+/// The most agents that have places of their own in the room, and where the Riggies of the first ones float. The third one appears on its monitor.
+const PLACES: usize = 3;
+const FLOATING: [(&str, &str); 2] = [("home", "home_tall"), ("second", "second")];
 
 /// Riggy is on a layer of its own: the lamps of a room that are meant for it leave the baked walls alone, and its own light does not shine on itself.
 const RIGGY_LAYER: u32 = 2;
@@ -79,6 +87,9 @@ pub struct RoomWindow {
     picture: OnEditor<Gd<ShaderMaterial>>,
     #[export]
     waiting: OnEditor<Gd<ShaderMaterial>>,
+    /// The glass of the monitor for the settings.
+    #[export]
+    gear: OnEditor<Gd<ShaderMaterial>>,
     room: Option<Gd<Node3D>>,
     monitors: Option<Monitors>,
     surfaces: Vec<Surface>,
@@ -97,12 +108,20 @@ pub struct RoomWindow {
     #[init(val = Sight::Room)]
     sight: Sight,
     ride: Option<Ride>,
+    /// How far the user has zoomed in, from 0 for the whole room to 1 for the closest picture.
+    closeness: f32,
+    /// How many agents have a place in the room.
+    agents: usize,
     /// Where the mouse is, from -1 to 1 to the right and up, and how far the camera has followed it.
     mouse: Vector2,
     aside: Vector2,
     looked_around: Option<Instant>,
     /// Where Riggy floats.
     spot: Option<[Glide; 3]>,
+    /// Where Riggy looks by itself, how the user has turned it away from there, and whether the user turns it just now.
+    facing: Option<Quaternion>,
+    turn: Turn,
+    is_turned: bool,
     hologram_energy: f32,
     glow: Glow,
     lively: bool,
@@ -132,12 +151,16 @@ impl INode for RoomWindow {
                         .instance_set_ignore_culling(light.get_instance(), true);
                 }
                 let screens = room.get_node_as::<Node>("Monitors");
-                let monitors = Monitors::below(
+                let mut monitors = Monitors::below(
                     &screens,
                     self.session_picture.clone(),
                     self.picture.clone(),
                     self.waiting.clone(),
                 );
+                let settings = room.try_get_node_as::<Node>("Settings");
+                if let Some(mesh) = settings.and_then(|node| node.get_child(0)) {
+                    monitors.add_settings(mesh.cast(), &self.gear);
+                }
                 self.surfaces = monitors.surfaces();
                 self.monitors = Some(monitors);
                 self.room = Some(room);
@@ -166,23 +189,28 @@ impl INode for RoomWindow {
 
     fn input(&mut self, event: Gd<InputEvent>) {
         let event = match event.try_cast::<InputEventMouseMotion>() {
-            Ok(motion) => return self.point_at(motion.get_position()),
+            Ok(motion) => {
+                if self.is_turned {
+                    self.turn = self.turn.by(motion.get_relative());
+                    self.looked_around = Some(Instant::now());
+                    return;
+                }
+                return self.point_at(motion.get_position());
+            }
             Err(event) => event,
         };
         let event = match event.try_cast::<InputEventMouseButton>() {
-            Ok(button) if button.is_pressed() && button.get_button_index() == MouseButton::LEFT => {
-                let sight = self.monitor_at(button.get_position());
-                // A click into the monitor the user looks at is meant for what it shows.
-                self.look_at(sight.map_or(Sight::Room, Sight::Monitor));
-                return;
-            }
-            Ok(_) => return,
+            Ok(button) => return self.press(&button),
             Err(event) => event,
         };
         if let Ok(key) = event.try_cast::<InputEventKey>()
             && key.is_pressed()
             && key.get_keycode() == Key::ESCAPE
         {
+            // First back from a monitor, then back to the whole room.
+            if self.sight == Sight::Room {
+                self.zoom(-1.0);
+            }
             self.look_at(Sight::Room);
         }
     }
@@ -215,6 +243,7 @@ impl Habitat for RoomWindow {
         self.fit_window();
         if is_new {
             self.sight = Sight::Room;
+            self.closeness = 0.0;
             self.ride = self.goal().map(Ride::at);
         }
     }
@@ -251,7 +280,7 @@ impl Habitat for RoomWindow {
     }
 
     fn is_turned(&self) -> bool {
-        false
+        self.is_turned
     }
 
     fn travel(&self) -> Travel {
@@ -310,6 +339,12 @@ impl Habitat for RoomWindow {
             && !self.is_on(number)
         {
             self.look_at(Sight::Room);
+        }
+        let is_session = |content: &&Content| matches!(content, Content::Session(_));
+        let agents = contents.iter().filter(is_session).count().min(PLACES);
+        if agents != self.agents {
+            self.agents = agents;
+            self.head_for_sight();
         }
     }
 
@@ -428,14 +463,54 @@ impl RoomWindow {
     /// Where the camera belongs now.
     fn goal(&self) -> Option<Pose> {
         let overview = self.overview()?;
+        let size = self.window().get_size();
+        let format = size.x as f32 / size.y.max(1) as f32;
         Some(match self.sight {
-            Sight::Room => Pose::of(overview.get_global_transform()),
-            Sight::Monitor(number) => {
-                let size = self.window().get_size();
-                let format = size.x as f32 / size.y.max(1) as f32;
-                self.surfaces.get(number)?.view(overview.get_fov(), format)
+            Sight::Room => {
+                let whole = Pose::of(overview.get_global_transform(), overview.get_fov());
+                let closest = whole.close_to(&self.places(), format);
+                whole.towards(closest, self.closeness)
             }
+            Sight::Monitor(number) => self.surfaces.get(number)?.view(overview.get_fov(), format),
         })
+    }
+
+    /// The outlines of what the closest picture holds: the monitors of the agents and the Riggies next to them. Without an agent it is the same as with one.
+    fn places(&self) -> Vec<Vector3> {
+        let agents = self.agents.max(1);
+        let monitors = self.surfaces.iter().take(agents).flat_map(Surface::corners);
+        let spots = FLOATING.iter().take(agents);
+        let spots = spots.filter_map(|(wide, tall)| self.marked("Spots", wide, tall));
+        let riggies = spots.flat_map(|spot| {
+            let middle = spot.get_global_position();
+            [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
+                .map(|side| middle + side * REACH)
+        });
+        monitors.chain(riggies).collect()
+    }
+
+    /// Changes how close the picture is by this part of the whole way.
+    fn zoom(&mut self, part: f32) {
+        let closeness = (self.closeness + part).clamp(0.0, 1.0);
+        if self.sight == Sight::Room && closeness != self.closeness {
+            self.closeness = closeness;
+            self.head_for_sight();
+        }
+    }
+
+    fn press(&mut self, button: &Gd<InputEventMouseButton>) {
+        let pressed = button.is_pressed();
+        match button.get_button_index() {
+            MouseButton::LEFT if pressed => {
+                let sight = self.monitor_at(button.get_position());
+                // A click into the monitor the user looks at is meant for what it shows.
+                self.look_at(sight.map_or(Sight::Room, Sight::Monitor));
+            }
+            MouseButton::RIGHT => self.is_turned = pressed,
+            MouseButton::WHEEL_UP if pressed => self.zoom(NOTCH),
+            MouseButton::WHEEL_DOWN if pressed => self.zoom(-NOTCH),
+            _ => {}
+        }
     }
 
     fn head_for_sight(&mut self) {
@@ -452,9 +527,6 @@ impl RoomWindow {
     }
 
     fn move_camera(&mut self, delta: f32) {
-        let Some(overview) = self.overview() else {
-            return;
-        };
         let Some(ride) = &mut self.ride else {
             return;
         };
@@ -471,7 +543,7 @@ impl RoomWindow {
         let mut place = pose.transform();
         place.origin += place.basis * Vector3::new(self.aside.x, self.aside.y, 0.0);
         self.camera.set_global_transform(place);
-        self.camera.set_fov(overview.get_fov());
+        self.camera.set_fov(pose.opening);
     }
 
     /// Lets Riggy float to its spot and look at the user.
@@ -498,12 +570,14 @@ impl RoomWindow {
             .use_model_front(true)
             .done()
             .get_quaternion();
-        let now = self.figure.get_basis().orthonormalized().get_quaternion();
-        let turned = now.slerp(looks, 1.0 - (-FLOAT_RATE * delta).exp());
-        let basis = Basis::from_quaternion(turned).scaled(size);
+        let before = self.facing.unwrap_or(looks);
+        let facing = before.slerp(looks, 1.0 - (-FLOAT_RATE * delta).exp());
+        self.facing = Some(facing);
+        let turned = Basis::from_quaternion(facing) * self.turn.basis();
+        let basis = turned * Basis::from_scale(size);
         self.figure
             .set_global_transform(Transform3D::new(basis, position));
-        let front = Basis::from_quaternion(turned).col_c() * size.x;
+        let front = turned.col_c() * size.x;
         self.hologram_light.set_global_position(position + front);
         self.shadow.set_global_position(position);
     }

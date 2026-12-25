@@ -1,4 +1,4 @@
-//! The monitors of a room. One for which nobody has anything is switched off. The others keep their picture until the core gives them another one, so a picture is drawn only once.
+//! The monitors of a room. One of them is for the settings and always on. Of the others, one for which nobody has anything is switched off. The others keep their picture until the core gives them another one, so a picture is drawn only once.
 
 use std::f32::consts::PI;
 
@@ -35,6 +35,8 @@ const LIGHT_REACH: f32 = 7.0;
 /// The part of the waiting picture that shines in Riggy's colour, and the light of the rest.
 const RING_SHARE: f32 = 0.05;
 const WAITING_GROUND: Color = Color::from_rgb(0.003, 0.02, 0.04);
+/// The average light of the gear wheel and its ground.
+const GEAR_LIGHT: Color = Color::from_rgb(0.02, 0.09, 0.12);
 
 pub struct Monitors {
     screens: Vec<Screen>,
@@ -47,6 +49,12 @@ pub struct Monitors {
     glow: Color,
 }
 
+#[derive(Clone, PartialEq)]
+enum Shown {
+    Agent(Content),
+    Settings,
+}
+
 struct Screen {
     surface: Surface,
     mesh: Gd<MeshInstance3D>,
@@ -55,7 +63,7 @@ struct Screen {
     light: Gd<SpotLight3D>,
     /// How bright the picture is on average.
     average: Color,
-    shows: Option<Content>,
+    shows: Option<Shown>,
     /// The next picture, and how long it still takes.
     drawn: Option<(Gd<SubViewport>, u8)>,
     /// 0 is off and 1 is on.
@@ -88,20 +96,34 @@ impl Monitors {
         self.screens.iter().map(|screen| screen.surface).collect()
     }
 
+    /// Adds the monitor for the settings, which shows a gear wheel from now on.
+    pub fn add_settings(&mut self, mesh: Gd<MeshInstance3D>, gear: &Gd<ShaderMaterial>) {
+        if let Some(mut screen) = Screen::on(mesh, gear) {
+            let mut glass = screen.glass.clone();
+            glass.set_shader_parameter("format", &screen.format().to_variant());
+            screen.shows = Some(Shown::Settings);
+            screen.cover(glass, GEAR_LIGHT);
+            self.screens.push(screen);
+        }
+    }
+
     /// Whether this monitor has something to show.
     pub fn is_on(&self, number: usize) -> bool {
         let screen = self.screens.get(number);
         screen.is_some_and(|screen| screen.shows.is_some())
     }
 
-    /// Gives every monitor its content and switches the others off. The pictures appear a moment later; `painter` holds them until then.
+    /// Gives every monitor for agents its content and switches the others off. The pictures appear a moment later; `painter` holds them until then.
     pub fn fill(&mut self, contents: &[Content], painter: &mut Gd<Node>) {
         let contents = contents.iter().map(Some).chain(std::iter::repeat(None));
-        for (screen, content) in self.screens.iter_mut().zip(contents) {
-            if screen.shows.as_ref() == content {
+        let screens = self.screens.iter_mut();
+        let screens = screens.filter(|screen| screen.shows != Some(Shown::Settings));
+        for (screen, content) in screens.zip(contents) {
+            let shows = content.cloned().map(Shown::Agent);
+            if screen.shows == shows {
                 continue;
             }
-            screen.shows = content.cloned();
+            screen.shows = shows;
             if let Some((mut old, _)) = screen.drawn.take() {
                 old.queue_free();
             }
@@ -118,7 +140,7 @@ impl Monitors {
     pub fn take_over(&mut self, glow: Color) {
         self.glow = glow;
         for screen in &mut self.screens {
-            if screen.shows == Some(Content::Waiting) {
+            if screen.shows == Some(Shown::Agent(Content::Waiting)) {
                 screen.wait_in(glow);
             }
         }

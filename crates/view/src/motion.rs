@@ -1,5 +1,35 @@
 //! Movements that are calculated because they depend on what happens; everything else is an animation in the Godot files.
 
+use godot::prelude::*;
+use riggy_domain::settings::MascotSettings;
+
+/// How far a pixel of the mouse turns Riggy, in degrees.
+const TURN: f32 = 0.5;
+
+/// How the user has turned Riggy away from its usual direction, in degrees: to the side, and up or down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub side: f32,
+    pub tilt: f32,
+}
+
+impl Turn {
+    /// The mouse has gone this far.
+    pub fn by(self, pixels: Vector2) -> Self {
+        const LIMIT: f32 = MascotSettings::TILT_LIMIT;
+        Self {
+            side: (self.side + pixels.x * TURN + 180.0).rem_euclid(360.0) - 180.0,
+            tilt: (self.tilt + pixels.y * TURN).clamp(-LIMIT, LIMIT),
+        }
+    }
+
+    /// Up and down is always meant as the user sees it, however far Riggy is turned.
+    pub fn basis(self) -> Basis {
+        let tilt = Basis::from_axis_angle(Vector3::RIGHT, self.tilt.to_radians());
+        tilt * Basis::from_axis_angle(Vector3::UP, self.side.to_radians())
+    }
+}
+
 /// The way from `value` to `goal` after `delta` seconds, fast at first and then ever slower. About two thirds of it take `1 / rate` seconds, however many pictures are drawn meanwhile.
 pub fn eased(value: f32, goal: f32, rate: f32, delta: f32) -> f32 {
     goal + (value - goal) * (-rate * delta).exp()

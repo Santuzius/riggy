@@ -43,6 +43,8 @@ The room is an ordinary window in 16:9 or 9:16. After resizing it snaps back to 
 | move the mouse | the camera follows a little |
 | click on a monitor that is on | the camera rides to it |
 | click beside it, or Esc | the camera rides back |
+| wheel | zooms in as far as the monitors of all agents and the Riggies next to them stay in the picture; Esc leads back to the whole room |
+| right button | turns Riggy |
 | close the window | switches the view off, as in the tray |
 
 The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.

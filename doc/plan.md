@@ -176,20 +176,20 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 **Before step 8: corrections after the first use of the room**
 
 - [ ] Layout; the light is baked anew once for all of it
-	- [ ] The crates stand clear of the window and its frame.
-	- [ ] The chair moves along the console towards the viewer, so that it hides no monitor.
-	- [ ] The landing pad goes.
-	- [ ] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
+	- [x] The crates stand clear of the window and its frame.
+	- [x] The chair moves along the console towards the viewer, so that it hides no monitor.
+	- [x] The landing pad goes.
+	- [x] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
 	- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
 	- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
-- [ ] Monitors
+- [x] Monitors
 	- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
-	- [ ] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
+	- [x] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
 - [ ] Window
 	- [ ] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
-- [ ] Camera and mouse
-	- [ ] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
-	- [ ] The right mouse button turns Riggy as in mascot mode.
+- [x] Camera and mouse
+	- [x] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
+	- [x] The right mouse button turns Riggy as in mascot mode.
 
 8. [ ] **States and animations** as in the [table](#states)
 	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
