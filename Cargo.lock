@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "riggy"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "riggy-domain",
  "riggy-inbound",
@@ -1823,7 +1823,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-domain"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-inbound"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "ksni",
  "resvg",
@@ -1842,7 +1842,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-infrastructure"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "cpal",
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-services"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "pulldown-cmark",
  "regex",
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-view"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "fastrand",
  "godot",
