@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
@@ -10,6 +11,9 @@ pub const USAGE: &str = "\
 Usage:
   riggy                                start Riggy
   riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
+  riggy show STATE                     show Riggy as it is while an agent is at STATE (working, question, plan or done) or while it is idle, until an agent speaks again
+  riggy show speaking [--language CODE] [TEXT]
+                                       the same as say, with a text of its own if there is none
   riggy mcp                            MCP server (stdio) for an AI agent, also available as riggy-mcp
   riggy mcp --help                     what the MCP server tells the agent";
 
@@ -23,6 +27,7 @@ pub enum Invocation {
     Mcp,
     McpHelp,
     Say { text: String, language: Language },
+    Show(Option<AgentState>),
     Help,
 }
 
@@ -37,12 +42,30 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         None => Ok(Invocation::Core),
         Some("help" | "--help" | "-h") if mcp => Ok(Invocation::McpHelp),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
-        Some("say") if !mcp => say(args),
+        Some("say") if !mcp => say(args, None),
+        Some("show") if !mcp => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
 }
 
-fn say(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+fn show(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+    const EXAMPLE: &str = "Hello, I'm Riggy.";
+    let state = match args.next().as_deref() {
+        Some("speaking") => return say(args, Some(EXAMPLE)),
+        Some("idle") => None,
+        Some(state) => Some(state.parse()?),
+        None => return Err("show needs a state".into()),
+    };
+    match args.next() {
+        None => Ok(Invocation::Show(state)),
+        Some(more) => Err(format!("{more:?} is too much: only speaking takes a text")),
+    }
+}
+
+fn say(
+    mut args: impl Iterator<Item = String>,
+    otherwise: Option<&str>,
+) -> Result<Invocation, String> {
     let mut language = Language::English;
     let mut words = Vec::new();
     while let Some(arg) = args.next() {
@@ -53,9 +76,9 @@ fn say(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
             _ => words.push(arg),
         }
     }
-    let text = words.join(" ");
+    let mut text = words.join(" ");
     if text.trim().is_empty() {
-        return Err("say needs a text".into());
+        text = otherwise.ok_or("say needs a text")?.into();
     }
     Ok(Invocation::Say { text, language })
 }
@@ -73,6 +96,15 @@ pub fn speak(link: &mut dyn CoreLink, text: String, language: Language) -> Resul
             None if !speaking => return Err(LinkClosed("Riggy does not answer".into())),
             _ => {}
         }
+    }
+}
+
+/// Has the core show Riggy in this state, or idle.
+pub fn try_out(link: &mut dyn CoreLink, state: Option<AgentState>) -> Result<(), LinkClosed> {
+    link.send(&Request::Try(state))?;
+    match link.event(PATIENCE)? {
+        Some(Event::Trying) => Ok(()),
+        _ => Err(LinkClosed("Riggy does not answer".into())),
     }
 }
 
@@ -109,5 +141,22 @@ mod tests {
         assert_eq!(parsed("riggy say Hello"), said("Hello", Language::English));
         assert!(parsed("riggy say").is_err());
         assert!(parsed("riggy say -l tlh Hi").is_err());
+    }
+
+    #[test]
+    fn show_takes_every_state_and_speaks_with_or_without_a_text() {
+        assert_eq!(parsed("riggy show idle"), Ok(Invocation::Show(None)));
+        for state in AgentState::ALL {
+            let line = format!("riggy show {state}");
+            assert_eq!(parsed(&line), Ok(Invocation::Show(Some(state))));
+        }
+        assert_eq!(parsed("riggy show speaking Hi"), parsed("riggy say Hi"));
+        assert!(matches!(
+            parsed("riggy show speaking"),
+            Ok(Invocation::Say { .. })
+        ));
+        for wrong in ["riggy show", "riggy show dance", "riggy show done Hi"] {
+            assert!(parsed(wrong).is_err(), "{wrong}");
+        }
     }
 }

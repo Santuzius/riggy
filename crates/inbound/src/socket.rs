@@ -108,15 +108,22 @@ fn serve_terminal(
     riggy: &Riggy,
 ) -> io::Result<()> {
     while let Some(request) = next_request(&mut requests)? {
-        if let Request::Say { text, language } = request {
-            let (answer, played) = riggy.say(&text, language);
-            let speaking = answer == Answer::Speaking;
-            send(stream, &Event::Answer(answer))?;
-            if speaking {
-                // It ends without a message.
-                let _ = played.recv();
-                send(stream, &Event::Played)?;
+        match request {
+            Request::Say { text, language } => {
+                let (answer, played) = riggy.say(&text, language);
+                let speaking = answer == Answer::Speaking;
+                send(stream, &Event::Answer(answer))?;
+                if speaking {
+                    // It ends without a message.
+                    let _ = played.recv();
+                    send(stream, &Event::Played)?;
+                }
             }
+            Request::Try(state) => {
+                riggy.try_out(state);
+                send(stream, &Event::Trying)?;
+            }
+            _ => {}
         }
     }
     Ok(())

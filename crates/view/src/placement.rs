@@ -44,6 +44,12 @@ pub fn camera_distance(reach: f32, opening: f32) -> f32 {
     reach / (opening.to_radians() / 2.0).sin()
 }
 
+/// The opening angle, in degrees, with which a window of the width `window` shows everything as large as a window of the width `size` does with the angle `opening`.
+pub fn widened(opening: f32, window: f32, size: f32) -> f32 {
+    let half = (opening.to_radians() / 2.0).tan() * window / size;
+    (2.0 * half.atan()).to_degrees()
+}
+
 /// The size after turning the mouse wheel by some notches; up makes it larger.
 pub fn resized(size: u32, notches: f32, largest: u32) -> u32 {
     const NOTCH: f32 = 1.08;
@@ -106,6 +112,14 @@ mod tests {
         small.free.width = 1280;
         small.free.height = 660;
         assert_eq!(middle(&mascot, &[small]), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_larger_window_shows_more_around_the_same_picture() {
+        assert!((widened(24.0, 420.0, 420.0) - 24.0).abs() < 1e-4);
+        let twice = widened(24.0, 840.0, 420.0).to_radians() / 2.0;
+        let once = 24f32.to_radians() / 2.0;
+        assert!((twice.tan() - 2.0 * once.tan()).abs() < 1e-5);
     }
 
     #[test]

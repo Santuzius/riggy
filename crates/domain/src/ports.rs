@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::agent::{AgentId, Message};
 use crate::messages::{Answer, Event, Request};
-use crate::screens::Surroundings;
+use crate::screens::{Area, Surroundings};
 use crate::settings::{GraphicsCard, Settings, SpeechSettings, Words};
 use crate::speech::{Loudness, ServerState, Utterance};
 
@@ -38,6 +38,8 @@ pub trait ViewProgram: Send + Sync {
 pub trait WindowManager {
     /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
     fn keep_as_mascot(&self, window: u32);
+    /// Gives the window its place and its size in one go, also beyond the edges of the screen.
+    fn place(&self, window: u32, area: Area);
     /// As they were at most some seconds ago.
     fn surroundings(&self) -> Surroundings;
 }

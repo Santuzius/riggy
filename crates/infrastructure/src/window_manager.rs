@@ -13,7 +13,7 @@ use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
-    PropMode,
+    Gravity, PropMode,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -89,6 +89,8 @@ pub struct X11Desktop {
     surroundings: Arc<Mutex<Surroundings>>,
     /// Where KWin reads the script from that is run once.
     script: PathBuf,
+    /// The connection for moving windows, with the number of its screen.
+    mover: Option<(RustConnection, usize)>,
 }
 
 impl X11Desktop {
@@ -116,6 +118,7 @@ impl X11Desktop {
         Self {
             surroundings,
             script: runtime.join("all-desktops.js"),
+            mover: x11rb::connect(None).ok(),
         }
     }
 }
@@ -132,9 +135,38 @@ impl WindowManager for X11Desktop {
         });
     }
 
+    fn place(&self, window: u32, area: Area) {
+        if let Some((x11, screen)) = &self.mover
+            && let Err(err) = place(x11, *screen, window, area)
+        {
+            eprintln!("riggy-view: the window stays where it is: {err}");
+        }
+    }
+
     fn surroundings(&self) -> Surroundings {
         self.surroundings.lock().unwrap().clone()
     }
+}
+
+/// The mask of messages to the window manager.
+fn to_manager() -> EventMask {
+    EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY
+}
+
+fn place(x11: &RustConnection, screen: usize, window: u32, area: Area) -> Outcome<()> {
+    const STATIC_GRAVITY: u32 = 10;
+    const ALL_VALUES: u32 = 0b1111 << 8;
+    /// Window managers correct what programs ask for, such as places beyond the edge, but not what the user wants.
+    const USER: u32 = 2 << 12;
+    let numbers = [area.x, area.y, area.width, area.height].map(i32::cast_unsigned);
+    let [x, y, width, height] = numbers;
+    let data = [STATIC_GRAVITY | ALL_VALUES | USER, x, y, width, height];
+    let kind = atom(x11, "_NET_MOVERESIZE_WINDOW")?;
+    let message = ClientMessageEvent::new(32, window, kind, data);
+    let root = x11.setup().roots[screen].root;
+    x11.send_event(false, root, to_manager(), message)?;
+    x11.flush()?;
+    Ok(())
 }
 
 fn set_hints(window: u32) -> Outcome<()> {
@@ -153,10 +185,12 @@ fn set_hints(window: u32) -> Outcome<()> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    // Without it the server empties the window with every new size, and it stays empty until Godot has renewed its swapchain.
+    let keep = ChangeWindowAttributesAux::new().bit_gravity(Gravity::CENTER);
+    x11.change_window_attributes(window, &keep)?.check()?;
     let send = |kind: u32, data: [u32; 5]| {
         let message = ClientMessageEvent::new(32, window, kind, data);
-        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        x11.send_event(false, root, mask, message).map(drop)
+        x11.send_event(false, root, to_manager(), message).map(drop)
     };
     let state = atom(&x11, "_NET_WM_STATE")?;
     for name in [

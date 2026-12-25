@@ -1811,6 +1811,7 @@ dependencies = [
 name = "riggy-view"
 version = "0.2.0"
 dependencies = [
+ "fastrand",
  "godot",
  "riggy-domain",
  "riggy-infrastructure",

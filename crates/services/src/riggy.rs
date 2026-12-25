@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
-use riggy_domain::agent::{AgentId, AgentSession, Message};
+use riggy_domain::agent::{AgentId, AgentSession, AgentState, Message};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event};
 use riggy_domain::ports::{
@@ -207,6 +207,11 @@ impl Riggy {
         self.server.voices()
     }
 
+    /// Shows Riggy in this state, or idle, until an agent speaks.
+    pub fn try_out(&self, state: Option<AgentState>) {
+        self.change_sessions(|sessions| sessions.try_out(state));
+    }
+
     /// Speaks a text that comes from no agent. The receiver ends when the text has been played.
     pub fn say(&self, text: &str, language: Language) -> (Answer, Receiver<()>) {
         let (waiting, played) = mpsc::channel();
@@ -286,8 +291,6 @@ impl AgentEvents for Riggy {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
-
-    use riggy_domain::agent::AgentState;
 
     use super::*;
     use crate::fakes::{FakeServer, FakeSound, FakeStore, FakeSwitch};

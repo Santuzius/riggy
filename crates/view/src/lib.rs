@@ -2,11 +2,14 @@
 
 mod avatar;
 mod drone;
+mod hologram;
 mod mascot;
 mod motion;
+mod pictures;
 mod placement;
 mod stage;
 mod start;
+mod zoom;
 
 /// What Godot loads. The macro generates unsafe code, so only this module allows it.
 #[allow(unsafe_code)]

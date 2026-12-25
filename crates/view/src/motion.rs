@@ -5,23 +5,23 @@ pub fn eased(value: f32, goal: f32, rate: f32, delta: f32) -> f32 {
     goal + (value - goal) * (-rate * delta).exp()
 }
 
-/// Splits a direction of looking between the face, which turns first and only so far, and the body, which follows.
+/// The movement of something heavy: it starts and stops gently and never swings past its goal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Turn {
-    pub body: f32,
-    pub face: f32,
+pub struct Glide {
+    pub place: f32,
+    speed: f32,
 }
 
-impl Turn {
-    const BODY_RATE: f32 = 2.0;
-    const FACE_RATE: f32 = 12.0;
-
-    pub fn towards(self, goal: f32, face_limit: f32, delta: f32) -> Self {
-        let body = eased(self.body, goal, Self::BODY_RATE, delta);
-        let rest = (goal - body).clamp(-face_limit, face_limit);
+impl Glide {
+    /// The movement `delta` seconds later. Most of the way takes `4 / rate` seconds.
+    pub fn towards(self, goal: f32, rate: f32, delta: f32) -> Self {
+        // A spring with critical damping, solved exactly.
+        let way = self.place - goal;
+        let push = (self.speed + rate * way) * delta;
+        let left = (-rate * delta).exp();
         Self {
-            body,
-            face: eased(self.face, rest, Self::FACE_RATE, delta),
+            place: goal + (way + push) * left,
+            speed: (self.speed - rate * push) * left,
         }
     }
 }
@@ -33,23 +33,31 @@ mod tests {
     #[test]
     fn movements_do_not_depend_on_the_frame_rate() {
         let after_a_second = |frames: u8| {
-            (0..frames).fold(0.0, |value, _| {
-                eased(value, 1.0, 3.0, 1.0 / f32::from(frames))
+            let delta = 1.0 / f32::from(frames);
+            (0..frames).fold((0.0, Glide::default()), |(value, glide), _| {
+                (
+                    eased(value, 1.0, 3.0, delta),
+                    glide.towards(1.0, 3.0, delta),
+                )
             })
         };
-        assert!((after_a_second(10) - after_a_second(60)).abs() < 1e-3);
+        let (slow, fast) = (after_a_second(10), after_a_second(60));
+        assert!((slow.0 - fast.0).abs() < 1e-3);
+        assert!((slow.1.place - fast.1.place).abs() < 1e-3);
     }
 
     #[test]
-    fn the_face_turns_first_and_the_body_takes_over() {
-        let mut turn = Turn::default();
-        for _ in 0..6 {
-            turn = turn.towards(0.4, 0.15, 1.0 / 30.0);
+    fn a_glide_starts_gently_and_does_not_swing_past_its_goal() {
+        let mut glide = Glide::default();
+        let first = glide.towards(1.0, 3.0, 0.02).place;
+        let mut fastest = 0.0_f32;
+        for _ in 0..200 {
+            let next = glide.towards(1.0, 3.0, 0.02);
+            fastest = fastest.max(next.place - glide.place);
+            assert!(next.place >= glide.place && next.place <= 1.0);
+            glide = next;
         }
-        assert!(turn.face > 0.1 && turn.face <= 0.15);
-        for _ in 0..150 {
-            turn = turn.towards(0.4, 0.15, 1.0 / 30.0);
-        }
-        assert!((turn.body - 0.4).abs() < 0.01 && turn.face.abs() < 0.01);
+        assert!(first < fastest / 5.0);
+        assert!((glide.place - 1.0).abs() < 0.01);
     }
 }

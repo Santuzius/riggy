@@ -10,6 +10,20 @@ pub struct Area {
 }
 
 impl Area {
+    /// The square with this side around this point.
+    pub fn around((x, y): (i32, i32), side: i32) -> Self {
+        Self {
+            x: x - side / 2,
+            y: y - side / 2,
+            width: side,
+            height: side,
+        }
+    }
+
+    pub fn middle(self) -> (i32, i32) {
+        (self.x + self.width / 2, self.y + self.height / 2)
+    }
+
     pub fn right(self) -> i32 {
         self.x + self.width
     }

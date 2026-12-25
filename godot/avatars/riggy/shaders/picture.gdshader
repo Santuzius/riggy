@@ -1,0 +1,28 @@
+// A picture of glowing strokes, one rectangle per stroke. UV is the place along and across the stroke, UV2 its length and width, COLOR when it begins and ends to appear, its light, and whether pulses run along it.
+shader_type spatial;
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
+#include "look.gdshaderinc"
+
+// How much of the picture is drawn.
+instance uniform float drawn = 1.0;
+uniform float brightness = 1.2;
+uniform float whiteness = 0.35;
+uniform float cover = 2.0;
+// How far the light reaches beyond a stroke; `drone.rs` knows the same number.
+const float GLOW = 0.09;
+
+void fragment() {
+	float progress = clamp((drawn - COLOR.r) / max(COLOR.g - COLOR.r, 0.004), 0.0, 1.0);
+	float end = UV2.x * progress;
+	float distance_to_stroke = length(vec2(UV.x - clamp(UV.x, 0.0, end), UV.y)) - 0.5 * UV2.y;
+	float soft = max(length(vec2(dFdx(UV.y), dFdy(UV.y))), 0.001);
+	float core = 1.0 - smoothstep(-soft, soft, distance_to_stroke);
+	float glow = 1.0 - clamp(distance_to_stroke / GLOW, 0.0, 1.0);
+	// The pen is brighter than what it has drawn.
+	float pen = step(progress, 0.999) * exp(-pow((UV.x - end) / 0.06, 2.0));
+	float pulse = COLOR.a * step(0.999, progress) * pow(fract(0.6 * UV.x - 0.8 * TIME + 7.0 * COLOR.b), 6.0);
+	float amount = (core + 0.3 * glow * glow) * (COLOR.b + pen + 1.5 * pulse) * step(0.001, progress);
+	vec3 light = mix(holo_color, vec3(1.0), core * whiteness * min(amount, 1.0)) * amount * brightness * holo_strength;
+	ALBEDO = light;
+	ALPHA = 1.0 - exp(-cover * max(light.r, max(light.g, light.b)));
+}
