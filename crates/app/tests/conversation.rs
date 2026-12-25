@@ -126,7 +126,8 @@ fn an_agent_works_asks_and_finishes() {
 
     let (mut shown, mut said) = (Vec::new(), Vec::new());
     let deadline = Instant::now() + Duration::from_secs(5);
-    while said.len() < 4 && Instant::now() < deadline {
+    // The core notices on a thread of its own that the agent has left, possibly after the last text.
+    while (said.len() < 4 || shown.len() < 5) && Instant::now() < deadline {
         match view.event(Duration::from_millis(100)).unwrap() {
             Some(Event::Shown(session)) => {
                 shown.push(session.map(|s| format!("{}: {}", s.name, s.state)));
