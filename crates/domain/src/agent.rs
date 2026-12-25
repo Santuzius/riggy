@@ -55,6 +55,11 @@ impl FromStr for AgentState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AgentId(pub u64);
 
+impl AgentId {
+    /// Belongs to no agent; theirs start at 1.
+    pub const NOBODY: Self = Self(0);
+}
+
 /// An agent from its first message until its connection ends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSession {

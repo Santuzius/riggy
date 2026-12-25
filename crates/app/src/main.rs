@@ -4,6 +4,7 @@ use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Client;
 use riggy_domain::ports::{CoreLink, SettingsStore};
@@ -32,6 +33,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Core) => core(),
         Ok(Invocation::Mcp) => mcp_server(),
         Ok(Invocation::Say { text, language }) => say(text, language),
+        Ok(Invocation::Show(state)) => show(state),
         Ok(Invocation::McpHelp) => {
             print!("{}", mcp::help(&present_settings().agents));
             Ok(())
@@ -131,6 +133,12 @@ fn start_core() -> bool {
         .and_then(|program| child::start_detached(&mut Command::new(program)))
         .inspect_err(|err| eprintln!("riggy: cannot start Riggy: {err}"))
         .is_ok()
+}
+
+fn show(state: Option<AgentState>) -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    command_line::try_out(&mut link, state)?;
+    Ok(())
 }
 
 fn say(text: String, language: Language) -> Outcome {

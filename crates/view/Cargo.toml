@@ -18,3 +18,4 @@ workspace = true
 riggy-domain.workspace = true
 riggy-infrastructure.workspace = true
 godot = { version = "0.5.6", features = ["api-4-7"] }
+fastrand = "2"

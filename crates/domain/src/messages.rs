@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentSession, Message};
+use crate::agent::{AgentSession, AgentState, Message};
 use crate::language::Language;
 use crate::settings::{MascotSettings, View, ViewSettings};
 use crate::speech::{Loudness, Spoken};
@@ -38,6 +38,8 @@ pub enum Request {
     },
     /// The user wants to see Riggy elsewhere, or closes the view.
     Show(View),
+    /// The user wants to see how Riggy looks in this state, or while it is idle, until an agent speaks again. The core answers with [`Event::Trying`].
+    Try(Option<AgentState>),
     /// The user has moved, turned or resized the mascot.
     Mascot(MascotSettings),
 }
@@ -51,6 +53,8 @@ pub enum Event {
     Answer(Answer),
     /// The text of [`Request::Say`] has been played.
     Played,
+    /// The state of [`Request::Try`] is shown.
+    Trying,
     /// The agent Riggy works for now; none while it is idle.
     Shown(Option<AgentSession>),
     /// Where and how Riggy is shown now. With [`View::Off`] the view quits.
@@ -73,7 +77,6 @@ pub enum Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentState;
 
     #[test]
     fn requests_keep_their_written_form() {

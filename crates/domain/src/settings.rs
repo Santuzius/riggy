@@ -41,6 +41,13 @@ impl Settings {
         if !mascot.turn.is_finite() {
             mascot.turn = MascotSettings::default().turn;
         }
+        mascot.tilt = if mascot.tilt.is_finite() {
+            mascot
+                .tilt
+                .clamp(-MascotSettings::TILT_LIMIT, MascotSettings::TILT_LIMIT)
+        } else {
+            MascotSettings::default().tilt
+        };
         let look = &mut self.view.look;
         for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
             *strength = if strength.is_finite() {
@@ -149,8 +156,10 @@ impl ViewSettings {
 pub struct MascotSettings {
     /// Width and height of its window in pixels.
     pub size: u32,
-    /// How far it is turned to its left, in degrees.
+    /// How far it is turned to its left, in degrees. Together with `tilt` the direction in which it looks at the user.
     pub turn: f32,
+    /// How far it is turned down, in degrees.
+    pub tilt: f32,
     pub card: GraphicsCard,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
     pub places: Vec<Place>,
@@ -159,6 +168,8 @@ pub struct MascotSettings {
 impl MascotSettings {
     /// The smallest and the largest size.
     pub const SIZES: (u32, u32) = (120, 2000);
+    /// How far it can be turned up and down, in degrees.
+    pub const TILT_LIMIT: f32 = 90.0;
 }
 
 impl Default for MascotSettings {
@@ -166,6 +177,7 @@ impl Default for MascotSettings {
         Self {
             size: 420,
             turn: -18.0,
+            tilt: 0.0,
             card: GraphicsCard::PowerSaving,
             places: Vec::new(),
         }

@@ -12,7 +12,7 @@ use riggy_domain::ports::CoreLink;
 use riggy_domain::settings::View;
 use riggy_domain::speech::Loudness;
 
-use crate::avatar::{AvatarRig, Gaze};
+use crate::avatar::AvatarRig;
 use crate::mascot::MascotWindow;
 use crate::start;
 
@@ -50,11 +50,12 @@ impl INode3D for Stage {
         }
         self.pass_on_voice();
         let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
-        let change = {
+        let (change, turning) = {
             let mut mascot = self.mascot.bind_mut();
             mascot.set_lively(lively);
-            mascot.change()
+            (mascot.change(), mascot.is_turning())
         };
+        self.avatar.dyn_bind_mut().hold_still(turning);
         if let (Some(change), Some(link)) = (change, &mut self.link)
             && let Err(err) = link.send(&Request::Mascot(change))
         {
@@ -68,13 +69,7 @@ impl Stage {
         match event {
             Event::Shown(session) => {
                 self.mood = session.map(|session| session.state);
-                let gaze = match self.mood {
-                    Some(AgentState::Question | AgentState::Plan) => Gaze::User,
-                    _ => Gaze::Around,
-                };
-                let mut avatar = self.avatar.dyn_bind_mut();
-                avatar.show_mood(self.mood);
-                avatar.look(gaze);
+                self.avatar.dyn_bind_mut().show_mood(self.mood);
             }
             Event::View(settings) if settings.shown == View::Off => {
                 self.leave("Riggy is not shown any more");
@@ -87,13 +82,15 @@ impl Stage {
             }
             Event::Speaking(spoken) => {
                 self.speaking = spoken.is_some();
+                let mut avatar = self.avatar.dyn_bind_mut();
+                avatar.speak(self.speaking);
                 if !self.speaking {
                     self.voice.clear();
-                    self.avatar.dyn_bind_mut().hear_voice(0.0);
+                    avatar.hear_voice(0.0);
                 }
             }
             Event::Loudness(loudness) => self.voice.push_back(loudness),
-            Event::Refused(_) | Event::Answer(_) | Event::Played => {}
+            Event::Refused(_) | Event::Answer(_) | Event::Played | Event::Trying => {}
         }
     }
 
