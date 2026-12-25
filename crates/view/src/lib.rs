@@ -2,9 +2,11 @@
 
 mod avatar;
 mod drone;
+mod flight;
 mod hologram;
 mod mascot;
 mod motion;
+mod moves;
 mod pictures;
 mod placement;
 mod stage;

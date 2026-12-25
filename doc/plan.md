@@ -125,7 +125,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [x] The mouse wheel changes the window size around Riggy's centre. Zoom and the old "Size" setting become one.
 	3. [x] Place: bottom right on the panel, later where the user drags it, remembered per screen. Plasma reports the free area of each screen (`org.kde.PlasmaShell.StrutManager`); elsewhere the X11 work area counts.
 	4. [x] Above other windows but below full-screen ones, on all desktops, not in the taskbar, pager or Alt+Tab, through standard X11 hints (`x11rb`).
-	5. [x] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
+	5. [x] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag lets it fly after the mouse, right drag turns.
 	6. [x] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
 	7. [x] Remove the old KWin script and its `kwinrc` entry at the first start.
 **Before step 7: corrections after the first use, together with the mascot's part of step 8**
@@ -138,6 +138,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] "Looks at the user" means the default view. Riggy also turns there while speaking, and never stays tilted after speaking or in idle.
 	- [x] No blinking. The eyelids show emotions.
 	- [x] The wings follow movements, not the voice.
+	- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
 - [x] Hologram
 	- [x] The small holograms stay at their projectors.
 	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
