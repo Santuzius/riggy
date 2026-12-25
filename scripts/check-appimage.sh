@@ -14,6 +14,11 @@ for folder in "$PWD"/squashfs-root/usr/lib/fallback/*; do LD_LIBRARY_PATH="$fold
 export LD_LIBRARY_PATH RIGGY_SOCKET=/nonexistent
 view="$(squashfs-root/usr/bin/riggy-view --headless --quit-after 100 2>&1)" || { echo "$view"; exit 1; }
 case "$view" in *ERROR*) echo "$view"; exit 1 ;; esac
+for room in "$PWD"/squashfs-root/usr/bin/rooms/*.pck; do
+  [ -e "$room" ] || continue
+  view="$(RIGGY_ROOM="$room" squashfs-root/usr/bin/riggy-view --headless --quit-after 100 2>&1)" || { echo "$view"; exit 1; }
+  case "$view" in *ERROR*) echo "$view"; exit 1 ;; esac
+done
 server="$(squashfs-root/usr/bin/tts-server --help 2>&1 || true)"
 case "$server" in *--model*) ;; *) echo "$server"; exit 1 ;; esac
 '
