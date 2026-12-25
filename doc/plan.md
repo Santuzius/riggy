@@ -128,32 +128,30 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [x] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag lets it fly after the mouse, right drag turns.
 	6. [x] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
 	7. [x] Remove the old KWin script and its `kwinrc` entry at the first start.
-**Before step 7: corrections after the first use, together with the mascot's part of step 8**
-
-- [x] Window
-	- [x] Riggy never disappears for a moment while it is moved or resized.
-- [x] Movements
-	- [x] The drone moves as one piece: the face stays fixed in the body.
-	- [x] The right mouse button turns Riggy in all directions, also up and down. The direction set this way is the new default view. While the button is held, Riggy eases out of its own movements.
-	- [x] "Looks at the user" means the default view. Riggy also turns there while speaking, and never stays tilted after speaking or in idle.
-	- [x] No blinking. The eyelids show emotions.
-	- [x] The wings follow movements, not the voice.
-	- [x] The valve does not move; it belongs to the body.
-	- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
-	- [x] When the view is switched off, Riggy flies out through the closest side of the desktop, and when it is switched on it flies back to its place and angle.
-	- [x] Two ways to move: hovering (looks at the user, moves sideways) while dragged, flying (turns to where it goes, moves forward) when it comes or leaves; arriving, it turns to the user while it brakes.
-- [x] Hologram
-	- [x] The small holograms stay at their projectors, in the middle of their lenses.
-	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
-	- [x] The ray fits the picture: light spreads from the projector towards every line and ends shortly after the projector, and a brighter ray follows the pen. The ring and the loading sign work the same way.
-- [x] Commands
-	- [x] `riggy say` behaves like the speech of an agent.
-	- [x] `riggy show idle|working|question|plan|done` and `riggy show speaking TEXT` for trying out the states.
-- [x] The full animations of all states in mascot mode (8.1 to 8.4). The room only adds its own actions and monitor content later.
-	- [x] Working: a slideshow of generic holograms with random content and durations: lines of code, trees, flow diagrams, neural networks, dialog windows, charts. Text is never legible.
-	- [x] A short loading animation of random length (at least 50 to 100 ms) between two pictures: the default ring, rotating.
-	- [x] Question mark, plan and tick are drawn the same way.
-
+	8. [x] Corrections after the first use, together with the mascot's part of step 8
+		- [x] Window
+			- [x] Riggy never disappears for a moment while it is moved or resized.
+		- [x] Movements
+			- [x] The drone moves as one piece: the face stays fixed in the body.
+			- [x] The right mouse button turns Riggy in all directions, also up and down. The direction set this way is the new default view. While the button is held, Riggy eases out of its own movements.
+			- [x] "Looks at the user" means the default view. Riggy also turns there while speaking, and never stays tilted after speaking or in idle.
+			- [x] No blinking. The eyelids show emotions.
+			- [x] The wings follow movements, not the voice.
+			- [x] The valve does not move; it belongs to the body.
+			- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
+			- [x] When the view is switched off, Riggy flies out through the closest side of the desktop, and when it is switched on it flies back to its place and angle.
+			- [x] Two ways to move: hovering (looks at the user, moves sideways) while dragged, flying (turns to where it goes, moves forward) when it comes or leaves; arriving, it turns to the user while it brakes.
+		- [x] Hologram
+			- [x] The small holograms stay at their projectors, in the middle of their lenses.
+			- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
+			- [x] The ray fits the picture: light spreads from the projector towards every line and ends shortly after the projector, and a brighter ray follows the pen. The ring and the loading sign work the same way.
+		- [x] Commands
+			- [x] `riggy say` behaves like the speech of an agent.
+			- [x] `riggy show idle|working|question|plan|done` and `riggy show speaking TEXT` for trying out the states.
+		- [x] The full animations of all states in mascot mode (8.1 to 8.4). The room only adds the content of the monitors.
+			- [x] Working: a slideshow of generic holograms with random content and durations: lines of code, trees, flow diagrams, neural networks, dialog windows, charts. Text is never legible.
+			- [x] A short loading animation of random length (at least 50 to 100 ms) between two pictures: the default ring, rotating.
+			- [x] Question mark, plan and tick are drawn the same way.
 7. [ ] **Room, 16:9 and 9:16**
 	1. [x] Derive the room by script, so every developer gets the same one
 		- [x] Source: ["Sci-fi Starter Kit" by Creepy Cat in the Godot Asset Store](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/), v1.0.0, downloaded by the script (no login needed), SHA-256 `dea7d2e4625bfdc1a9649f6aa2ec5cb2a4c88432e3d86b3bd0b21f59bc61afc9`, which the script checks. A copy already downloaded is used again.
@@ -172,32 +170,29 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	6. [x] A build without the room still works: the tray does not offer the room, everything else stays the same. Tests use a room of their own, so they need neither the kit nor the network.
 	7. [x] Monitors: content assigned by the core, redrawn only when it changes; the large one shows the current agent session. They look real: dark glass that reflects the room, a short switch-on, light that falls into the room. Monitors without content are off instead of showing decoration.
 	8. [ ] View through the windows: a planet (perhaps the Earth) in the corner of the window bay. Later.
-
-**Before step 8: corrections after the first use of the room**
-
-- [ ] Layout; the light is baked anew once for all of it
-	- [x] The crates stand clear of the window and its frame.
-	- [x] The chair moves along the console towards the viewer, so that it hides no monitor.
-	- [x] The landing pad goes.
-	- [x] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
-	- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
-	- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
-- [x] Monitors
-	- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
-	- [x] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
-- [x] Window
-	- [x] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
-- [x] Camera and mouse
-	- [x] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
-	- [x] The right mouse button turns Riggy as in mascot mode.
-
+	9. [ ] Corrections after the first use of the room: layout; the light is baked anew once for all of it
+		- [x] The crates stand clear of the window and its frame.
+		- [x] The chair moves along the console towards the viewer, so that it hides no monitor.
+		- [x] The landing pad goes.
+		- [x] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
+		- [ ] Before step 9: the light of Riggy's hologram is mirrored only on Riggy's own body, nowhere else in the room. At present it leaves an orange dot on the window pane.
+		- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
+			- [ ] Before step 9: test pictures with a second Riggy, since the corner between the console wall and the left monitor looks too narrow. To compare: the present layout, and both monitors moved to the right, so that the first Riggy hovers in front of the window bay. The user decides by the pictures.
+		- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
+		- [x] Monitors
+			- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
+			- [x] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
+		- [x] Window
+			- [x] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
+		- [x] Camera and mouse
+			- [x] The mouse wheel zooms in smoothly. The closest picture depends on the number of agents and always holds their monitors and Riggies: with one agent the right half of the back wall, with two the whole back wall, with three also the console.
+			- [x] The right mouse button turns Riggy as in mascot mode.
 8. [ ] **States and animations** as in the [table](#states)
 	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
-	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see the corrections before step 7.
+	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see 6.8.
 	3. [x] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
-	4. [ ] Monitor content for each state. In mascot mode Riggy already projects its signs as a hologram.
-	5. [ ] First interactions in the room: work at the monitors, switch the lamps of the consoles.
-	6. [ ] Check for flicker while speaking.
+	4. [x] Monitor content for each state: Riggy's ring when idle, otherwise the state and the last message. Information for the user comes first, so the random holograms stay with Riggy and do not appear on the monitors.
+	5. [ ] Check for flicker while speaking.
 9. [ ] **Settings GUI and setup routine**
 	1. [ ] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode as a window.
 	2. [ ] Pages
@@ -279,12 +274,12 @@ Priority still open:
 
 | State | Set by | Riggy | Linked monitor |
 |---|---|---|---|
-| Idle | Riggy, some minutes after `done` or without an agent | floats, looks around, visits a spot now and then | waiting screen |
-| Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice | moving voice display with the text |
-| `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram | the same pictures, larger |
-| `question` | agent | turns to the user and waits | the question |
-| `plan` | agent | as with `question` | "Plan ready" with its summary |
-| `done` | agent | short nod, then as idle | green tick and "Done" |
+| Idle | Riggy, some minutes after `done` or without an agent | floats, looks around | Riggy's ring |
+| Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice | the state and the last message |
+| `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram | the state and the last message |
+| `question` | agent | turns to the user and waits | the state and the last message |
+| `plan` | agent | as with `question` | the state and the last message |
+| `done` | agent | short nod, then as idle | the state and the last message |
 
 ## Verification
 
