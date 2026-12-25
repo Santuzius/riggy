@@ -155,18 +155,23 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] Question mark, plan and tick are drawn the same way.
 
 7. [ ] **Room, 16:9 and 9:16**
-	1. [ ] Derive the room by script, so every developer gets the same one
-		- [ ] Source: ["Sci-fi Starter Kit" by Creepy Cat in the Godot Asset Store](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/), v1.0.0, downloaded by the script (no login needed), SHA-256 `dea7d2e4625bfdc1a9649f6aa2ec5cb2a4c88432e3d86b3bd0b21f59bc61afc9`, which the script checks. A copy already downloaded is used again.
-		- [ ] The store names MIT as its licence, but the `LICENSE.txt` in the download forbids passing the assets on or uploading them to a repository; use in a finished program is allowed. The stricter text counts: neither the kit nor anything made from its files is committed, only the script and our layout.
-		- [ ] `scripts/` turns the download into the finished room in `assets/private/`, ignored by git. No command in Riggy itself, because the released program contains the finished room.
-		- [ ] `doc/room.md`: one command, expected result, how to change the layout
-	2. [ ] Build one small room from the parts of the kit: a console wall with its monitors, a window, and space for Riggy to fly. Only the parts, materials and textures it uses are taken over; pieces joined by material, no collision shapes, textures at most 2K and compressed for the GPU. Picture for approval.
-	3. [ ] Bake the light with a few lamps of our own; only monitors, lamps of the consoles and Riggy's hologram shine live. Find out why the glowing parts of the kit stay dark in the Mobile renderer.
-	4. [ ] Manifest: main camera, portrait camera, one camera per monitor, spots for Riggy.
-	5. [ ] Two normal windows with a fixed format; smooth camera moves, Esc leads back.
-	6. [ ] A build without the room still works: the tray does not offer the room, everything else stays the same. Tests use a manifest of their own, so they need neither the kit nor the network.
-	7. [ ] Monitors: content assigned by the core, redrawn only when it changes; one is linked to the current agent session.
-	8. [ ] View through the window: on hold until the user decides.
+	1. [x] Derive the room by script, so every developer gets the same one
+		- [x] Source: ["Sci-fi Starter Kit" by Creepy Cat in the Godot Asset Store](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/), v1.0.0, downloaded by the script (no login needed), SHA-256 `dea7d2e4625bfdc1a9649f6aa2ec5cb2a4c88432e3d86b3bd0b21f59bc61afc9`, which the script checks. A copy already downloaded is used again.
+		- [x] The store names MIT as its licence, but the `LICENSE.txt` in the download forbids passing the assets on or uploading them to a repository; use in a finished program is allowed. The stricter text counts: neither the kit nor anything made from its files is committed, only the script and our layout.
+		- [x] `scripts/build-room.sh` turns the download into the finished room in `assets/private/`, ignored by git. No command in Riggy itself, because the released program contains the finished room.
+		- [x] [`doc/room.md`](room.md): one command, expected result, how to change the layout
+	2. [x] Build one small room from the parts of the kit. Only the parts, materials and textures it uses are taken over; pieces joined by material, no collision shapes, textures at most 2K and compressed for the GPU.
+		- [x] Console wall on the left, large screen on the back wall, window bay on the right, landing pad on hard floor, crates apart, space for Riggy to fly
+		- [x] The console wall stands a metre further out, so there is more space and nothing is open behind it. Everything on it can be reached.
+		- [x] A swivel chair at the console, made by script because the kit has none
+		- [x] Riggy hovers above the landing pad
+		- [x] Pictures of both formats, looked through by the user
+	3. [x] Bake the light with lamps of our own where the kit has lamps; Riggy gets live lamps in the same places. Only monitors, lamps of the consoles and Riggy's hologram shine live on the room. The glowing parts of the kit stay dark in the Mobile renderer because their materials use physical units.
+	4. [x] Manifest: main camera, portrait camera, monitors, spots for Riggy. The view in front of a monitor follows from its size and the format of the window.
+	5. [x] Two normal windows with a fixed format; smooth camera moves, Esc leads back.
+	6. [x] A build without the room still works: the tray does not offer the room, everything else stays the same. Tests use a room of their own, so they need neither the kit nor the network.
+	7. [x] Monitors: content assigned by the core, redrawn only when it changes; the large one shows the current agent session. They look real: dark glass that reflects the room, a short switch-on, light that falls into the room. Monitors without content are off instead of showing decoration.
+	8. [ ] View through the windows: a planet (perhaps the Earth) in the corner of the window bay. Later.
 8. [ ] **States and animations** as in the [table](#states)
 	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
 	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see the corrections before step 7.

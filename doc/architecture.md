@@ -45,7 +45,10 @@ The view's parts:
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
 | `avatar.rs` | `AvatarRig`: mood, gaze, voice and colours of any avatar |
 | `drone.rs`, `motion.rs` | Riggy behind `AvatarRig`; movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
+| `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot.rs`, `placement.rs` | the mascot's window and where it stands |
+| `room.rs`, `ride.rs` | the window with the room, and how its camera rides to a monitor |
+| `monitors.rs` | glass, pictures and light of the monitors |
 | `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, free areas of the screens, screen lock |
 
 ## Gaps left open on purpose
@@ -57,7 +60,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
 | Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
-| Environment manifest (cameras, monitors, spots, lights) | sci-fi room | neon room, more rooms |
+| Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
 | `CoreLink` | socket | same process on Android |
 
@@ -111,7 +114,8 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 | Voice Q8, the model used so far | 1681 MiB, 2.2 times as fast as speech | not measured |
 | Voice Q4 | 1312 MiB, 2.6 times as fast as speech | too slow (0.2 to 0.3 times) |
 | Mascot, 500x500 | 281 MiB | same picture, no NVIDIA memory |
-| Room as bought, Full HD, textures at most 2K | 558 MiB, 60 pictures per second | 20 pictures per second |
+| Neon room as bought, Full HD, textures at most 2K | 558 MiB, 60 pictures per second | 20 pictures per second |
+| Control deck, 1280x720, nobody working | 783 MiB, 39 % load at 585 MHz, 5 % of one processor core | not measured |
 
 - Voice and room fit side by side, so the room needs slimming for its pack size and for the load, not for memory. The room runs on the NVIDIA card, the mascot on the Intel chip.
 - The speech server's `Vulkan0` is the first chip its driver list offers, here the Intel one. The core starts it with the driver of the chosen card only (`VK_DRIVER_FILES`).
