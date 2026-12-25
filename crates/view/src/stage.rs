@@ -62,28 +62,32 @@ impl INode3D for Stage {
             habitat.set_off();
         }
         habitat.light_up(avatar.glow());
-        let request = habitat.request();
+        let requests = habitat.requests();
         drop((habitat, avatar));
-        if let (Some(request), Some(link)) = (request, &mut self.link)
-            && let Err(err) = link.send(&request)
-        {
-            self.leave(&err.to_string());
+        for request in requests {
+            if let Some(link) = &mut self.link
+                && let Err(err) = link.send(&request)
+            {
+                self.leave(&err.to_string());
+            }
         }
     }
 }
 
 impl Stage {
     fn show(&mut self, event: Event) {
+        self.habitat.dyn_bind_mut().hear(&event);
         match event {
             Event::Shown(session) => {
                 self.mood = session.map(|session| session.state);
                 self.avatar.dyn_bind_mut().show_mood(self.mood);
             }
-            Event::View(settings) => {
+            Event::Settings(settings) => {
+                let settings = &settings.view;
                 let mut habitat = self.habitat.dyn_bind_mut();
                 if habitat.suits(settings.shown) {
                     self.avatar.dyn_bind_mut().dress(&settings.look);
-                    habitat.show(&settings);
+                    habitat.show(settings);
                 } else {
                     habitat.leave();
                 }
@@ -99,7 +103,7 @@ impl Stage {
                 }
             }
             Event::Loudness(loudness) => self.voice.push_back(loudness),
-            Event::Refused(_) | Event::Answer(_) | Event::Played | Event::Trying => {}
+            _ => {}
         }
     }
 
@@ -124,7 +128,7 @@ impl Stage {
     }
 }
 
-/// The first scene: opens the one with the place where Riggy is wanted.
+/// The first scene: opens the one with the place where Riggy is wanted, or the settings.
 #[derive(GodotClass)]
 #[class(base = Node, init)]
 struct Opening {
@@ -133,12 +137,16 @@ struct Opening {
     desktop: GString,
     #[export(file = "*.tscn")]
     room: GString,
+    #[export(file = "*.tscn")]
+    settings: GString,
 }
 
 #[godot_api]
 impl INode for Opening {
     fn ready(&mut self) {
-        let scene = if start::room().is_some() {
+        let scene = if start::is_for_settings() {
+            &self.settings
+        } else if start::room().is_some() {
             &self.room
         } else {
             &self.desktop

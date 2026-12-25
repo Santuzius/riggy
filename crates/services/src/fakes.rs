@@ -1,20 +1,20 @@
 //! Stand-ins for the adapters, for the tests of the services.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::ports::{
     Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
 };
-use riggy_domain::settings::{Settings, SpeechSettings, Stage, Words};
+use riggy_domain::settings::{Settings, SpeechSettings, Stage, WordChange, Words};
 use riggy_domain::speech::{Loudness, ServerState, Utterance};
 
 /// Keeps the settings in memory.
 #[derive(Default)]
 pub struct FakeStore {
     pub settings: Mutex<Settings>,
-    pub words: Words,
+    pub words: Mutex<Words>,
 }
 
 impl SettingsStore for FakeStore {
@@ -28,7 +28,17 @@ impl SettingsStore for FakeStore {
     }
 
     fn words(&self) -> Words {
-        self.words.clone()
+        self.words.lock().unwrap().clone()
+    }
+
+    fn change_word(&self, change: &WordChange) -> Result<(), String> {
+        let mut words = self.words.lock().unwrap();
+        let words = words.entry(change.language).or_default();
+        match &change.spoken {
+            Some(spoken) => words.insert(change.written.clone(), spoken.clone()),
+            None => words.remove(&change.written),
+        };
+        Ok(())
     }
 }
 
@@ -105,7 +115,12 @@ impl Playback for FakePlayback {
 
 /// Stands in for everything that is only switched on and off, and keeps the order.
 #[derive(Clone, Default)]
-pub struct FakeSwitch(pub Arc<Mutex<Vec<bool>>>, Arc<AtomicBool>);
+pub struct FakeSwitch(
+    pub Arc<Mutex<Vec<bool>>>,
+    Arc<AtomicBool>,
+    /// How often the settings were opened.
+    pub Arc<AtomicUsize>,
+);
 
 impl FakeSwitch {
     pub fn last(&self) -> Option<bool> {
@@ -125,6 +140,10 @@ impl ViewProgram for FakeSwitch {
 
     fn has_room(&self) -> bool {
         !self.1.load(Ordering::Relaxed)
+    }
+
+    fn open_settings(&self) {
+        self.2.fetch_add(1, Ordering::Relaxed);
     }
 }
 

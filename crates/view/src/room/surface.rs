@@ -14,6 +14,17 @@ pub struct Surface {
 impl Surface {
     /// How far a ray goes until it meets the front of the surface. `along` has the length 1.
     pub fn distance(&self, from: Vector3, along: Vector3) -> Option<f32> {
+        let (at, distance) = self.meeting(from, along)?;
+        let inside = at.x.clamp(0.0, 1.0) == at.x && at.y.clamp(0.0, 1.0) == at.y;
+        inside.then_some(distance)
+    }
+
+    /// The point of the picture that a ray meets, from 0 to 1 to the right and down. Beside the picture it goes on beyond that.
+    pub fn point(&self, from: Vector3, along: Vector3) -> Option<Vector2> {
+        Some(self.meeting(from, along)?.0)
+    }
+
+    fn meeting(&self, from: Vector3, along: Vector3) -> Option<(Vector2, f32)> {
         let to_surface = self.place.affine_inverse();
         let start = to_surface * from;
         let way = to_surface.basis * along;
@@ -22,8 +33,8 @@ impl Surface {
         }
         let distance = -start.z / way.z;
         let hit = start + way * distance;
-        let inside = hit.x.abs() <= self.size.x / 2.0 && hit.y.abs() <= self.size.y / 2.0;
-        inside.then_some(distance)
+        let at = Vector2::new(hit.x / self.size.x + 0.5, 0.5 - hit.y / self.size.y);
+        Some((at, distance))
     }
 
     pub fn corners(&self) -> [Vector3; 4] {
@@ -81,6 +92,11 @@ pub mod tests {
         assert_eq!(near.distance(eye + Vector3::UP * 0.46, right), None);
         assert_eq!(near.distance(eye + Vector3::BACK * 0.81, right), None);
         assert_eq!(near.distance(eye + right * 6.0, -right), None);
+        // The left edge of its picture is at the front of the room, from where it is seen.
+        let at = near.point(eye + Vector3::FORWARD * 0.4 + Vector3::UP * 0.45, right);
+        assert!(at.unwrap().distance_to(Vector2::new(0.25, 0.0)) < 1e-4);
+        let beside = near.point(eye + Vector3::BACK * 1.6, right).unwrap();
+        assert!((beside.x - 1.5).abs() < 1e-4);
     }
 
     #[test]

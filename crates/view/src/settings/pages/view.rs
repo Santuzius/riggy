@@ -1,0 +1,84 @@
+//! Where Riggy is seen.
+
+use riggy_domain::settings::{GraphicsCard, MascotSettings, View};
+
+use crate::settings::rows::{Page, Scale, SharedDesk};
+
+/// Builds for developers may have no room.
+const VIEWS: [(&str, View); 3] = [
+    ("Nowhere", View::Off),
+    ("On the desktop", View::Mascot),
+    ("In its room", View::Window),
+];
+const CARDS: [(&str, GraphicsCard); 2] = [
+    ("The power-saving one", GraphicsCard::PowerSaving),
+    ("The strongest one", GraphicsCard::Strongest),
+];
+/// The largest mascot of the slider, so that it does not cover the settings; the wheel goes further.
+const LARGEST: f32 = 800.0;
+
+pub fn page(desk: SharedDesk) -> Page {
+    let mut page = Page::new(desk);
+    page.group("Riggy is shown");
+    let mut place = page.choice("Place", "", &VIEWS, |s| &mut s.view.shown);
+    page.keep_fresh(move |desk| {
+        for (number, (_, view)) in VIEWS.iter().enumerate() {
+            place.set_item_disabled(number as i32, view.is_room() && !desk.offer().has_room);
+        }
+    });
+
+    page.group("On the desktop");
+    page.switch(
+        "Click-through",
+        "Clicks on Riggy go to the window below. Switch it off to drag, turn and resize Riggy with the mouse",
+        |s| &mut s.view.click_through,
+    );
+    let size = Scale {
+        from: MascotSettings::SIZES.0 as f32,
+        to: LARGEST,
+        step: 10.0,
+        written: |value| format!("{value:.0} px"),
+    };
+    page.slider_for(
+        "Size",
+        "",
+        size,
+        |settings| settings.view.mascot.size as f32,
+        |settings, value| settings.view.mascot.size = value as u32,
+    );
+    let time = Scale {
+        from: MascotSettings::FLIGHT_TIMES.0,
+        to: 2.0,
+        step: 0.1,
+        written: |value| format!("{value:.1} s"),
+    };
+    page.slider(
+        "Flight time",
+        "How long Riggy needs to catch up with the mouse",
+        time,
+        |s| &mut s.view.mascot.flight_time,
+    );
+    page.choice("Graphics card", "On computers with two", &CARDS, |s| {
+        &mut s.view.mascot.card
+    });
+    let desk = page.desk();
+    let mut home = page.button(
+        "Place and direction",
+        "Back to the bottom right corner, looking at you",
+        "Reset",
+        move || {
+            desk.borrow_mut().change(|settings| {
+                let usual = MascotSettings::default();
+                let mascot = &mut settings.view.mascot;
+                (mascot.places, mascot.turn, mascot.tilt) = (usual.places, usual.turn, usual.tilt);
+            });
+        },
+    );
+    page.keep_fresh(move |desk| {
+        let (mascot, usual) = (&desk.settings().view.mascot, MascotSettings::default());
+        let is_home =
+            mascot.places.is_empty() && (mascot.turn, mascot.tilt) == (usual.turn, usual.tilt);
+        home.set_disabled(is_home);
+    });
+    page
+}

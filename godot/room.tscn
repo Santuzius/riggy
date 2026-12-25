@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
 [ext_resource type="PackedScene" path="res://rooms/space.tscn" id="space"]
 [ext_resource type="PackedScene" path="res://rooms/session.tscn" id="session"]
+[ext_resource type="PackedScene" path="res://settings/panel.tscn" id="settings"]
 [ext_resource type="Shader" path="res://rooms/waiting.gdshader" id="waiting"]
 [ext_resource type="Shader" path="res://rooms/picture.gdshader" id="picture"]
 [ext_resource type="Shader" path="res://rooms/gear.gdshader" id="gear"]
@@ -66,6 +67,7 @@ figure = NodePath("../Riggy")
 hologram_light = NodePath("../HologramLight")
 shadow = NodePath("../Shadow")
 session_picture = ExtResource("session")
+settings_panel = ExtResource("settings")
 waiting = SubResource("waiting")
 gear = SubResource("gear")
 picture = SubResource("picture")

@@ -3,3 +3,4 @@
 [node name="Opening" type="Opening"]
 desktop = "res://desktop.tscn"
 room = "res://room.tscn"
+settings = "res://settings/window.tscn"

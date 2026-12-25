@@ -3,7 +3,7 @@
 mod screen;
 mod session;
 
-use godot::classes::MeshInstance3D;
+use godot::classes::{MeshInstance3D, Texture2D};
 use godot::prelude::*;
 use riggy_domain::monitors::Content;
 
@@ -72,6 +72,21 @@ impl Monitors {
         let shown = shown.chain(std::iter::repeat_with(|| None));
         for (screen, shown) in self.agents.iter_mut().zip(shown) {
             screen.show(shown, &self.style, painter);
+        }
+    }
+
+    /// The number of the monitor for the settings.
+    pub fn settings(&self) -> Option<usize> {
+        self.settings.as_ref().map(|_| self.agents.len())
+    }
+
+    /// Shows this on the monitor for the settings, or its gear wheel.
+    pub fn show_settings(&mut self, picture: Option<Gd<Texture2D>>) {
+        if let Some(screen) = &mut self.settings {
+            match picture {
+                Some(picture) => screen.show_live(&picture, &self.style),
+                None => screen.show_gear(&self.style),
+            }
         }
     }
 

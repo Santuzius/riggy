@@ -7,6 +7,7 @@ use godot::classes::light_3d::Param;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::{
     Image, ImageTexture, MeshInstance3D, QuadMesh, ShaderMaterial, SpotLight3D, SubViewport,
+    Texture2D,
 };
 use godot::prelude::*;
 use riggy_domain::agent::AgentSession;
@@ -37,6 +38,11 @@ const RING_SHARE: f32 = 0.05;
 const WAITING_GROUND: Color = Color::from_rgb(0.003, 0.02, 0.04);
 /// The average light of the gear wheel and its ground.
 const GEAR_LIGHT: Color = Color::from_rgb(0.02, 0.09, 0.12);
+
+/// The settings are to be read, not only looked at, so they are brighter than the other pictures.
+const PANEL_BRIGHTNESS: f32 = 1.9;
+/// The average light of the open settings.
+const PANEL_LIGHT: Color = Color::from_rgb(0.015, 0.04, 0.07);
 
 /// What a monitor can show.
 #[derive(Clone, PartialEq)]
@@ -138,9 +144,21 @@ impl Screen {
                 }
                 Content::Session(session) => self.draw(session, *colour, style, painter),
             },
-            Some(Shown::Settings) => self.cover(self.fitted(&style.gear), GEAR_LIGHT),
+            Some(Shown::Settings) => self.show_gear(style),
         }
         self.shows = shows;
+    }
+
+    pub fn show_gear(&mut self, style: &Style) {
+        self.cover(self.fitted(&style.gear), GEAR_LIGHT);
+    }
+
+    /// Shows a picture that changes all the time.
+    pub fn show_live(&mut self, picture: &Gd<Texture2D>, style: &Style) {
+        let mut glass = own(&style.picture);
+        glass.set_shader_parameter("picture", &picture.to_variant());
+        glass.set_shader_parameter("brightness", &PANEL_BRIGHTNESS.to_variant());
+        self.cover(glass, PANEL_LIGHT);
     }
 
     /// Riggy's hologram has another colour now.

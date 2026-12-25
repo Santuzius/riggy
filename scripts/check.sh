@@ -26,7 +26,8 @@ extension_list() {
 scenes() {
     export RIGGY_SOCKET=/nonexistent
     extension_list && godot_without_errors --import && godot_without_errors --quit-after 100 \
-        && RIGGY_ROOM=res://rooms/test_room.tscn godot_without_errors --quit-after 100
+        && RIGGY_ROOM=res://rooms/test_room.tscn godot_without_errors --quit-after 100 \
+        && RIGGY_SETTINGS=1 godot_without_errors --quit-after 100
 }
 
 cargo fmt --check

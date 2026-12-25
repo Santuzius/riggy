@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{AgentSession, AgentState, Message};
 use crate::language::Language;
 use crate::monitors::Content;
-use crate::settings::{MascotSettings, RoomSettings, View, ViewSettings};
-use crate::speech::{Loudness, Spoken};
+use crate::settings::{Change, Settings, View, WordChange, Words};
+use crate::speech::{Loudness, ServerState, Spoken};
 
-/// Grows with every change an older program would misread. The core refuses clients of another version.
+/// Grows with every change that an agent's MCP server would misread, because that one keeps running while Riggy is updated. The core refuses clients of another version.
 pub const PROTOCOL: u32 = 2;
 
 /// Who connects to the core.
@@ -19,6 +19,8 @@ pub enum Client {
     Agent(String),
     /// A window that shows Riggy. It gets everything it shows as events, first the present state.
     View,
+    /// The window with the settings alone. It gets the same events.
+    Settings,
     /// The user on the command line.
     Terminal,
 }
@@ -41,10 +43,12 @@ pub enum Request {
     Show(View),
     /// The user wants to see how Riggy looks in this state, or while it is idle, until an agent speaks again. The core answers with [`Event::Trying`].
     Try(Option<AgentState>),
-    /// The user has moved, turned or resized the mascot.
-    Mascot(MascotSettings),
-    /// The user has resized the window of the room.
-    Room(RoomSettings),
+    /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
+    OpenSettings,
+    /// The user has changed this, in the settings or by moving things.
+    Change(Change),
+    /// The user has changed an entry of the word list.
+    Word(WordChange),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,12 +66,29 @@ pub enum Event {
     Shown(Option<AgentSession>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
     Monitors(Vec<Content>),
-    /// Where and how Riggy is shown now. If that is not where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
-    View(ViewSettings),
+    /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
+    Settings(Box<Settings>),
+    Words(Words),
+    /// What the user can choose from.
+    Offer(Offer),
+    /// The user wants to see the settings.
+    OpenSettings,
+    /// Something the user wanted did not work, and why, as a sentence.
+    Trouble(String),
     /// Riggy starts to say this; none when it falls silent.
     Speaking(Option<Spoken>),
     /// Comes about fifty times a second while Riggy speaks.
     Loudness(Loudness),
+}
+
+/// What there is on this computer, for the settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    pub server: ServerState,
+    /// None while the speech server does not answer.
+    pub voices: Vec<String>,
+    /// Builds for developers may have none.
+    pub has_room: bool,
 }
 
 /// What became of a text to speak.

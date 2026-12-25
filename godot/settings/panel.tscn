@@ -1,0 +1,79 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://settings/theme.tres" id="theme"]
+[ext_resource type="PackedScene" path="res://settings/preview.tscn" id="preview"]
+
+[sub_resource type="Gradient" id="glow"]
+colors = PackedColorArray(0.42, 0.56, 0.65, 1, 0.055, 0.135, 0.195, 0)
+
+[sub_resource type="GradientTexture2D" id="backdrop"]
+gradient = SubResource("glow")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="Settings" type="SettingsPanel" node_paths=PackedStringArray("menu", "stand", "scroll", "column", "trouble")]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("theme")
+theme_type_variation = &"Ground"
+menu = NodePath("Whole/Side/Menu")
+stand = NodePath("Whole/Page/Stand")
+scroll = NodePath("Whole/Page/Scroll")
+column = NodePath("Whole/Page/Scroll/Column")
+trouble = NodePath("Whole/Page/Foot/Trouble")
+preview = ExtResource("preview")
+
+[node name="Whole" type="HBoxContainer" parent="."]
+theme_type_variation = &"Whole"
+
+[node name="Side" type="PanelContainer" parent="Whole"]
+custom_minimum_size = Vector2(190, 0)
+theme_type_variation = &"Side"
+
+[node name="Menu" type="VBoxContainer" parent="Whole/Side"]
+theme_type_variation = &"Menu"
+
+[node name="Title" type="Label" parent="Whole/Side/Menu"]
+custom_minimum_size = Vector2(0, 52)
+theme_type_variation = &"Title"
+text = "Settings"
+
+[node name="Page" type="VBoxContainer" parent="Whole"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Stand" type="MarginContainer" parent="Whole/Page"]
+visible = false
+custom_minimum_size = Vector2(0, 230)
+theme_override_constants/margin_top = 8
+
+[node name="Backdrop" type="TextureRect" parent="Whole/Page/Stand"]
+mouse_filter = 2
+texture = SubResource("backdrop")
+expand_mode = 1
+
+[node name="Scroll" type="ScrollContainer" parent="Whole/Page"]
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Column" type="MarginContainer" parent="Whole/Page/Scroll"]
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 28
+
+[node name="Foot" type="MarginContainer" parent="Whole/Page"]
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_right = 28
+
+[node name="Trouble" type="Label" parent="Whole/Page/Foot"]
+visible = false
+custom_minimum_size = Vector2(0, 44)
+theme_type_variation = &"Trouble"
+vertical_alignment = 1
+autowrap_mode = 3

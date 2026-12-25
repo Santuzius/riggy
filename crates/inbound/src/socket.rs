@@ -6,6 +6,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Receiver;
 
 use riggy_domain::agent::AgentId;
 use riggy_domain::messages::{Answer, Client, Event, PROTOCOL, Request};
@@ -71,7 +72,12 @@ fn serve_client(stream: UnixStream, riggy: &Riggy, id: AgentId) -> io::Result<()
                 riggy.left(id);
                 result
             }
-            Client::View => serve_view(&stream, requests, riggy),
+            Client::View => {
+                let result = serve_view(&stream, requests, riggy, riggy.view_joined());
+                riggy.view_left();
+                result
+            }
+            Client::Settings => serve_view(&stream, requests, riggy, riggy.settings_joined()),
             Client::Terminal => serve_terminal(&stream, requests, riggy),
         },
         Some(Request::Hello { protocol, .. }) => send(
@@ -119,6 +125,10 @@ fn serve_terminal(
                     send(stream, &Event::Played)?;
                 }
             }
+            Request::OpenSettings => {
+                riggy.open_settings();
+                send(stream, &Event::OpenSettings)?;
+            }
             Request::Try(state) => {
                 riggy.try_out(state);
                 send(stream, &Event::Trying)?;
@@ -133,30 +143,28 @@ fn serve_view(
     stream: &UnixStream,
     mut requests: Lines<BufReader<UnixStream>>,
     riggy: &Riggy,
+    events: Receiver<Event>,
 ) -> io::Result<()> {
     let sender = stream.try_clone()?;
-    let events = riggy.view_joined();
     std::thread::spawn(move || {
         events
             .into_iter()
             .try_for_each(|event| send(&sender, &event))
     });
-    let result = loop {
-        match next_request(&mut requests) {
-            Ok(Some(Request::Show(view))) => riggy.show(view),
-            Ok(Some(Request::Mascot(mascot))) => {
-                riggy.change_settings(|settings| settings.view.mascot = mascot);
+    while let Some(request) = next_request(&mut requests)? {
+        match request {
+            Request::Show(view) => riggy.show(view),
+            Request::Change(change) => riggy.change_settings(|settings| change.apply(settings)),
+            Request::Word(change) => riggy.change_word(&change),
+            Request::Say { text, language } => {
+                if let (Answer::Silent(reason), _) = riggy.say(&text, language) {
+                    riggy.complain(reason);
+                }
             }
-            Ok(Some(Request::Room(room))) => {
-                riggy.change_settings(|settings| settings.view.room = room);
-            }
-            Ok(Some(_)) => {}
-            Ok(None) => break Ok(()),
-            Err(err) => break Err(err),
+            _ => {}
         }
-    };
-    riggy.view_left();
-    result
+    }
+    Ok(())
 }
 
 /// The next request the client sends, or none once it has gone.

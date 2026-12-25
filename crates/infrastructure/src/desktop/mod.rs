@@ -3,28 +3,27 @@
 pub mod autostart;
 pub mod old_kwin_script;
 
-use std::path::PathBuf;
-use std::process::Command;
-
 use riggy_domain::ports::Desktop;
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedValue;
-
-use crate::processes::child::start_detached;
 
 /// A desktop after the freedesktop.org standards.
 pub struct FreeDesktop {
     /// None without a session bus.
     bus: Option<Connection>,
-    settings_file: PathBuf,
 }
 
 impl FreeDesktop {
-    pub fn new(settings_file: PathBuf) -> Self {
+    pub fn new() -> Self {
         Self {
             bus: Connection::session().ok(),
-            settings_file,
         }
+    }
+}
+
+impl Default for FreeDesktop {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -43,11 +42,5 @@ impl Desktop for FreeDesktop {
             u32::try_from(value).ok()
         });
         scheme == Some(1)
-    }
-
-    fn open_settings(&self) {
-        if let Err(err) = start_detached(Command::new("xdg-open").arg(&self.settings_file)) {
-            eprintln!("riggy: cannot open {}: {err}", self.settings_file.display());
-        }
     }
 }

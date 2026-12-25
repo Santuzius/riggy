@@ -1,11 +1,13 @@
 //! The user's files in `~/.config/riggy/`: `settings.toml`, written by Riggy, and `words.toml`, written by the user.
 
+use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use riggy_domain::ports::SettingsStore;
-use riggy_domain::settings::{Settings, Words};
+use riggy_domain::settings::{Settings, WordChange, Words};
 use serde::Deserialize;
+use toml_edit::DocumentMut;
 
 const NEW_WORDS: &str = include_str!("words.toml");
 
@@ -18,7 +20,7 @@ impl SettingsFiles {
         Self { folder }
     }
 
-    pub fn settings_file(&self) -> PathBuf {
+    fn settings_file(&self) -> PathBuf {
         self.folder.join("settings.toml")
     }
 
@@ -69,6 +71,27 @@ impl SettingsStore for SettingsFiles {
                 Words::new()
             }
         }
+    }
+
+    fn change_word(&self, change: &WordChange) -> Result<(), String> {
+        let file = self.words_file();
+        let fault = |err: &dyn Display| format!("Cannot change {}: {err}", file.display());
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => NEW_WORDS.into(),
+            Err(err) => return Err(fault(&err)),
+        };
+        let mut list: DocumentMut = text.parse().map_err(|err| fault(&err))?;
+        let words = list
+            .entry(change.language.code())
+            .or_insert_with(toml_edit::table)
+            .as_table_like_mut()
+            .ok_or_else(|| fault(&"it is no word list"))?;
+        match &change.spoken {
+            Some(spoken) => words.insert(&change.written, toml_edit::value(spoken)),
+            None => words.remove(&change.written),
+        };
+        replace(&file, &list.to_string()).map_err(|err| fault(&err))
     }
 }
 
@@ -175,6 +198,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(store.words()[&Language::German]["nginx"], "Engine X");
+
+        let change = |language, written: &str, spoken: Option<&str>| {
+            let (written, spoken) = (written.into(), spoken.map(Into::into));
+            store
+                .change_word(&WordChange {
+                    language,
+                    written,
+                    spoken,
+                })
+                .unwrap();
+        };
+        change(Language::French, "l'API v2", Some("l'A P I"));
+        change(Language::German, "nginx", None);
+        let words = store.words();
+        assert_eq!(words[&Language::French]["l'API v2"], "l'A P I");
+        assert!(words[&Language::German].is_empty());
+        // The user's own remarks stay.
+        let text = std::fs::read_to_string(store.words_file()).unwrap();
+        assert!(text.starts_with("# How Riggy"));
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 }

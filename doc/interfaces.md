@@ -20,6 +20,7 @@ The server also tells the agent what to do, each part with a switch in the setti
 |---|---|
 | `riggy` | starts the core; a second one ends at once |
 | `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
+| `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy show STATE` | shows Riggy as it is at `working`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp`, `riggy-mcp` | the MCP server; it starts the core if `with_agent` is set |
@@ -35,6 +36,19 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 
 The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `[view.look]` holds its colours and strengths.
 
+## Settings
+"Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.
+
+| Page | Content |
+|---|---|
+| Speech | voice, tempo, pause, languages, address of another speech server |
+| Word list | how words are spoken, per language, with a button to hear each |
+| Riggy | colours and brightness, with a Riggy that shows them |
+| View | where Riggy is seen; click-through, size, flight time, graphics card and place on the desktop |
+| Agents | what Riggy tells the agents |
+| Start | at login, with the first agent |
+| About | version, authors and licenses |
+
 ## In the room
 The room is an ordinary window of any size and shape, also maximised or tiled. The core keeps its last size in `settings.toml` under `[view.room]` (`width`, `height`, `maximised`).
 
@@ -42,7 +56,8 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 |---|---|
 | move the mouse | the camera follows a little |
 | click on a monitor that is on | the camera rides to it |
-| click beside it, or Esc | the camera rides back |
+| click on the monitor with the gear wheel | the same, and the settings open there: click, type and scroll as in a window |
+| click beside the monitor, or Esc | the camera rides back; Esc closes an open list first |
 | wheel | zooms in as far as the monitors of all agents and the Riggies next to them stay in the picture; Esc leads back to the whole room |
 | drag Riggy with the right button | turns it; beside Riggy the button does nothing |
 | close the window | switches the view off, as in the tray |
@@ -63,7 +78,7 @@ A click opens and closes the view.
 | File | Content |
 |---|---|
 | `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
-| `~/.config/riggy/words.toml` | the user's word list: how words are pronounced, per language |
+| `~/.config/riggy/words.toml` | the user's word list: how words are pronounced, per language. The settings change single entries and leave remarks as they are. |
 | `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
 | `~/.local/share/qwentts/models/` | the voice model |
 | `~/.local/state/riggy/speech-server.log` | what the speech server reports |
@@ -77,11 +92,12 @@ The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON o
 {"hello":{"protocol":2,"client":"view"}}
 ```
 
-A view first gets the present state and then every change.
+A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`).
 
 ## Environment variables
 | Variable | Effect |
 |---|---|
 | `RIGGY_SOCKET` | another path for the socket, so a test core runs next to the real one |
 | `RIGGY_VIEW` | the program that shows Riggy, instead of the `riggy-view` next to `riggy` |
+| `RIGGY_SETTINGS` | set by the core: this `riggy-view` shows nothing but the settings |
 | `RIGGY_ROOM` | another [room](room.md): a pack, or a scene inside Riggy (`res://…`), instead of `rooms/control_deck.pck` next to `riggy` |

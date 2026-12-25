@@ -32,6 +32,7 @@ const SETTINGS_WATCH: Duration = Duration::from_secs(2);
 fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core) => core(),
+        Ok(Invocation::Settings) => settings(),
         Ok(Invocation::Mcp) => mcp_server(),
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Show(state)) => show(state),
@@ -90,13 +91,15 @@ fn core() -> Outcome {
             std::env::var_os("APPIMAGE").map(Into::into),
         )),
     });
-    let desktop = Arc::new(FreeDesktop::new(settings_files().settings_file()));
     let in_tray = riggy.clone();
-    std::thread::spawn(move || tray::run(&in_tray, desktop));
+    std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new()));
     let watching = riggy.clone();
     std::thread::spawn(move || {
         loop {
-            std::thread::sleep(SETTINGS_WATCH);
+            for _ in 0..4 {
+                std::thread::sleep(SETTINGS_WATCH / 4);
+                watching.look_around();
+            }
             watching.read_settings();
         }
     });
@@ -135,6 +138,12 @@ fn start_core() -> bool {
         .and_then(|program| child::start_detached(&mut Command::new(program)))
         .inspect_err(|err| eprintln!("riggy: cannot start Riggy: {err}"))
         .is_ok()
+}
+
+fn settings() -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    command_line::open_settings(&mut link)?;
+    Ok(())
 }
 
 fn show(state: Option<AgentState>) -> Outcome {

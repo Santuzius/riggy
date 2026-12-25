@@ -70,6 +70,65 @@ impl Settings {
     }
 }
 
+/// One part of the settings as the user wants it from now on. Parts that nobody has touched are left out, so that two windows do not undo each other's changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    Speech(SpeechSettings),
+    Agents(AgentSettings),
+    Shown(View),
+    ClickThrough(bool),
+    Mascot(MascotSettings),
+    Room(RoomSettings),
+    Look(Look),
+    Start(StartSettings),
+}
+
+impl Change {
+    pub fn apply(self, settings: &mut Settings) {
+        let view = &mut settings.view;
+        match self {
+            Self::Speech(speech) => settings.speech = speech,
+            Self::Agents(agents) => settings.agents = agents,
+            Self::Shown(shown) => view.shown = shown,
+            Self::ClickThrough(on) => view.click_through = on,
+            Self::Mascot(mascot) => view.mascot = mascot,
+            Self::Room(room) => view.room = room,
+            Self::Look(look) => view.look = look,
+            Self::Start(start) => settings.start = start,
+        }
+    }
+}
+
+impl Settings {
+    /// What turns `before` into these settings.
+    pub fn changes_since(&self, before: &Self) -> Vec<Change> {
+        fn part<T: Clone + PartialEq>(
+            now: &T,
+            before: &T,
+            change: fn(T) -> Change,
+        ) -> Option<Change> {
+            (now != before).then(|| change(now.clone()))
+        }
+        let (view, view_before) = (&self.view, &before.view);
+        let changes = [
+            part(&self.speech, &before.speech, Change::Speech),
+            part(&self.agents, &before.agents, Change::Agents),
+            part(&view.shown, &view_before.shown, Change::Shown),
+            part(
+                &view.click_through,
+                &view_before.click_through,
+                Change::ClickThrough,
+            ),
+            part(&view.mascot, &view_before.mascot, Change::Mascot),
+            part(&view.room, &view_before.room, Change::Room),
+            part(&view.look, &view_before.look, Change::Look),
+            part(&self.start, &before.start, Change::Start),
+        ];
+        changes.into_iter().flatten().collect()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpeechSettings {
@@ -295,3 +354,36 @@ impl Default for StartSettings {
 
 /// How words are pronounced: per language the word as it is written and as it is spoken.
 pub type Words = BTreeMap<Language, BTreeMap<String, String>>;
+
+/// How one word is pronounced from now on; none to forget it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordChange {
+    pub language: Language,
+    pub written: String,
+    pub spoken: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_hold_only_what_was_touched() {
+        let before = Settings::default();
+        let mut now = before.clone();
+        now.speech.tempo = 2.0;
+        now.view.shown = View::Off;
+        let changes = now.changes_since(&before);
+        assert_eq!(changes.len(), 2);
+        // Somebody else has changed another part meanwhile.
+        let mut present = before.clone();
+        present.view.click_through = !before.view.click_through;
+        for change in changes {
+            change.apply(&mut present);
+        }
+        assert_eq!(present.speech.tempo, 2.0);
+        assert_eq!(present.view.shown, View::Off);
+        assert_ne!(present.view.click_through, before.view.click_through);
+        assert_eq!(now.changes_since(&now), []);
+    }
+}

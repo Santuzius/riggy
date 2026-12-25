@@ -15,6 +15,12 @@ impl Rgb {
         let [_, channels @ ..] = self.0.to_be_bytes();
         channels.map(|channel| f32::from(channel) / 255.0)
     }
+
+    /// The colour with these parts of red, green and blue from 0 to 1.
+    pub fn of(channels: [f32; 3]) -> Self {
+        let [r, g, b] = channels.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
+        Self(u32::from_be_bytes([0, r, g, b]))
+    }
 }
 
 impl fmt::Display for Rgb {
@@ -87,6 +93,13 @@ impl Default for Look {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_survives_its_channels() {
+        for colour in [0x000000, 0xF67400, 0x212121, 0xFFFFFF, 0x0180FE] {
+            assert_eq!(Rgb::of(Rgb(colour).channels()), Rgb(colour));
+        }
+    }
 
     #[test]
     fn colours_are_written_as_on_web_pages() {

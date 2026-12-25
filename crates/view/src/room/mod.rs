@@ -5,6 +5,7 @@ mod figure;
 mod monitors;
 mod ride;
 mod scene;
+mod settings;
 mod surface;
 
 use std::time::{Duration, Instant};
@@ -12,21 +13,23 @@ use std::time::{Duration, Instant};
 use godot::classes::display_server::CursorShape;
 use godot::classes::window::{Flags, Mode};
 use godot::classes::{
-    Camera3D, Decal, DisplayServer, INode, InputEvent, InputEventKey, InputEventMouseButton,
-    InputEventMouseMotion, Node3D, OmniLight3D, RenderingServer, ShaderMaterial, Window,
+    Camera3D, Decal, DisplayServer, INode, InputEvent, InputEventKey, InputEventMouse,
+    InputEventMouseButton, InputEventMouseMotion, Node3D, OmniLight3D, RenderingServer,
+    ShaderMaterial, Window,
 };
 use godot::global::{Key, MouseButton};
 use godot::prelude::*;
-use riggy_domain::messages::Request;
+use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::ports::WindowManager;
-use riggy_domain::settings::{RoomSettings, View, ViewSettings};
+use riggy_domain::settings::{Change, RoomSettings, View, ViewSettings};
 
 use self::camera::{Eye, Sight};
 use self::figure::Figure;
 use self::monitors::{Monitors, Style};
 use self::ride::Pose;
 use self::scene::Scene;
+use self::settings::SettingsPicture;
 use self::surface::Surface;
 use crate::avatar::{Glow, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
@@ -75,6 +78,8 @@ pub struct RoomWindow {
     /// The glass of the monitor for the settings.
     #[export]
     gear: OnEditor<Gd<ShaderMaterial>>,
+    #[export]
+    settings_panel: OnEditor<Gd<PackedScene>>,
     #[init(val = OnReady::manual())]
     eye: OnReady<Eye>,
     #[init(val = OnReady::manual())]
@@ -84,6 +89,8 @@ pub struct RoomWindow {
     /// None if the room cannot be opened.
     scene: Option<Scene>,
     monitors: Option<Monitors>,
+    /// None in a room without a monitor for them.
+    settings: Option<SettingsPicture>,
     /// None until the core has told them.
     shown: Option<View>,
     sizes: RoomSettings,
@@ -130,7 +137,19 @@ impl INode for RoomWindow {
                     gear: self.gear.clone(),
                 };
                 let (agents, settings) = (scene.agent_monitors(), scene.settings_monitor());
-                self.monitors = Some(Monitors::new(agents, settings, style, &mut own));
+                let monitors = {
+                    let _free = self.base_mut();
+                    Monitors::new(agents, settings, style, &mut own)
+                };
+                if let Some(number) = monitors.settings() {
+                    let size = monitors.surfaces()[number].size;
+                    let panel = self.settings_panel.clone();
+                    let _free = self.base_mut();
+                    let picture = SettingsPicture::new(&panel, size.x / size.y, &mut own);
+                    drop(_free);
+                    self.settings = Some(picture);
+                }
+                self.monitors = Some(monitors);
                 self.scene = Some(scene);
             }
             Err(err) => {
@@ -155,6 +174,9 @@ impl INode for RoomWindow {
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
+        if self.is_for_settings(&event) {
+            return;
+        }
         let event = match event.try_cast::<InputEventMouseMotion>() {
             Ok(motion) => {
                 self.looked_around = Some(Instant::now());
@@ -248,28 +270,30 @@ impl Habitat for RoomWindow {
 
     fn set_off(&mut self) {}
 
-    fn request(&mut self) -> Option<Request> {
+    fn requests(&mut self) -> Vec<Request> {
+        let mut requests = Vec::new();
+        if let Some(settings) = &mut self.settings {
+            requests = settings.panel().bind_mut().requests();
+        }
         if self.closing && !self.told {
             self.told = true;
-            return Some(Request::Show(View::Off));
+            requests.push(Request::Show(View::Off));
         }
-        if self.resized?.elapsed() < SETTLED {
-            return None;
+        let size = self.new_size().map(Change::Room);
+        requests.extend(size.map(Request::Change));
+        requests
+    }
+
+    fn hear(&mut self, event: &Event) {
+        if let Some(settings) = &mut self.settings {
+            settings.panel().bind_mut().hear(event);
         }
-        self.resized = None;
-        match self.window().get_mode() {
-            Mode::WINDOWED => {
-                self.sizes = RoomSettings {
-                    width: self.size.x.cast_unsigned(),
-                    height: self.size.y.cast_unsigned(),
-                    maximised: false,
-                };
-            }
-            // It keeps the size it goes back to.
-            Mode::MAXIMIZED => self.sizes.maximised = true,
-            _ => return None,
+        if *event == Event::OpenSettings
+            && let Some(number) = self.monitors.as_ref().and_then(Monitors::settings)
+        {
+            self.window().grab_focus();
+            self.look_at(Sight::Monitor(number));
         }
-        Some(Request::Room(self.sizes))
     }
 
     fn fill_monitors(&mut self, contents: &[Content]) {
@@ -296,6 +320,85 @@ impl Habitat for RoomWindow {
 }
 
 impl RoomWindow {
+    /// How large the user has made the window, once they are done with it.
+    fn new_size(&mut self) -> Option<RoomSettings> {
+        if self.resized?.elapsed() < SETTLED {
+            return None;
+        }
+        self.resized = None;
+        match self.window().get_mode() {
+            Mode::WINDOWED => {
+                self.sizes = RoomSettings {
+                    width: self.size.x.cast_unsigned(),
+                    height: self.size.y.cast_unsigned(),
+                    maximised: false,
+                };
+            }
+            // It keeps the size it goes back to.
+            Mode::MAXIMIZED => self.sizes.maximised = true,
+            _ => return None,
+        }
+        Some(self.sizes)
+    }
+
+    /// Hands the event to the settings if the user is at their monitor and means them.
+    fn is_for_settings(&mut self, event: &Gd<InputEvent>) -> bool {
+        let Some(number) = self.monitors.as_ref().and_then(Monitors::settings) else {
+            return false;
+        };
+        let surface = self.surfaces()[number];
+        let Some(settings) = self.settings.as_mut().filter(|settings| settings.is_open()) else {
+            return false;
+        };
+        if let Ok(key) = event.clone().try_cast::<InputEventKey>() {
+            if key.get_keycode() != Key::ESCAPE {
+                settings.type_in(event);
+                return true;
+            }
+            // First back from a list or a palette, then from the monitor.
+            return key.is_pressed() && settings.close_popups();
+        }
+        let Ok(mouse) = event.clone().try_cast::<InputEventMouse>() else {
+            return false;
+        };
+        let (from, along) = self.eye.ray(mouse.get_position());
+        let Some(at) = surface.point(from, along) else {
+            return false;
+        };
+        let is_press = event
+            .clone()
+            .try_cast::<InputEventMouseButton>()
+            .is_ok_and(|button| button.is_pressed());
+        // A slider may be drawn beyond the edge, but a click beside the monitor leads away from it.
+        if is_press && surface.distance(from, along).is_none() {
+            return false;
+        }
+        settings.point(&mouse, at);
+        self.looked_around = Some(Instant::now());
+        true
+    }
+
+    /// The settings are on their monitor while the user looks at it.
+    fn open_or_close_settings(&mut self) {
+        let height = self.size.y;
+        let (Some(settings), Some(monitors)) = (&mut self.settings, &mut self.monitors) else {
+            return;
+        };
+        let is_wanted = monitors
+            .settings()
+            .is_some_and(|number| self.eye.sight() == Sight::Monitor(number));
+        if is_wanted {
+            if settings.is_open() {
+                settings.fit(height);
+            } else {
+                monitors.show_settings(Some(settings.open(height)));
+            }
+        } else if settings.is_open() {
+            settings.close();
+            monitors.show_settings(None);
+        }
+    }
+
     /// Gives the monitors something to show.
     fn paint(&mut self, change: impl FnOnce(&mut Monitors, &mut Gd<Node>)) {
         let mut painter = self.to_gd().upcast::<Node>();
@@ -349,6 +452,7 @@ impl RoomWindow {
             self.resized = Some(Instant::now());
             // What the camera has to hold depends on the format of the window.
             self.head_for_sight();
+            self.open_or_close_settings();
         }
     }
 
@@ -416,6 +520,7 @@ impl RoomWindow {
     fn look_at(&mut self, sight: Sight) {
         if self.eye.look_at(sight) {
             self.head_for_sight();
+            self.open_or_close_settings();
         }
     }
 

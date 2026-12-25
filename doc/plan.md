@@ -194,16 +194,15 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [x] Monitor content for each state: Riggy's ring when idle, otherwise the state and the last message. Information for the user comes first, so the random holograms stay with Riggy and do not appear on the monitors.
 	5. [x] No flicker while speaking: with real sentences the hologram has at most two strong swings per second, and the room next to Riggy changes by about 1 % at most from one picture to the next.
 9. [ ] **Settings GUI and setup routine**
-	1. [ ] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode as a window.
-	2. [ ] Pages
-		- [ ] Speech: voice, tempo, languages, server, word list with a "Listen" button
-		- [ ] Riggy: all colours and strengths from the Blender panel, reset
-		- [ ] View, Browser, Start
-		- [ ] Agents: the switches "Default MCP instructions", "Suggest a thinking level" and "Compacting"
-		- [ ] About: credits and licences
+	1. [x] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode or without a view as a window.
+	2. [x] Pages
+		- [x] Speech: voice, tempo, languages, server, word list with a "Listen" button
+		- [x] Riggy: all colours and strengths from the Blender panel, reset, with a live Riggy
+		- [x] View, Start
+		- [x] Agents: the switches "Default MCP instructions", "Suggest a thinking level" and "Compacting"
+		- [x] About: credits and licences
 	3. [ ] Setup routine at the first start, repeatable from the settings
 		- [ ] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
-		- [ ] Browser: use the installed one, download Vivaldi, or none
 		- [ ] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode
 		- [ ] View and autostart
 10. [ ] **Agent browser on a monitor**
@@ -212,6 +211,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	3. [ ] Default configuration exactly as today in [agent-browser-nix](https://github.com/Santuzius/agent-browser-nix) and portable-nixos: Agent profile, DevTools port, window class, and the extensions Browser MCP, Consent-O-Matic and Fingerprint Spoofer. Each can be unticked in the setup.
 	4. [ ] Choice "in the room" or "on the desktop" (as now, minimised). Switching restarts the browser and restores its tabs. In mascot mode it opens on the desktop.
 	5. [ ] `agent-browser` starts the browser through Riggy when Riggy runs, so there is never a second one.
+	6. [ ] Page "Browser" in the settings, and its part of the setup: use the installed one, download Vivaldi, or none
 11. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, virtual screen. `riggy-mcp` stays available as a command.

@@ -1,0 +1,130 @@
+//! The user's own word list: how names, abbreviations and foreign words are spoken.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use godot::classes::control::SizeFlags;
+use godot::classes::{HBoxContainer, LineEdit, VBoxContainer};
+use godot::prelude::*;
+use riggy_domain::language::Language;
+use riggy_domain::messages::Request;
+use riggy_domain::settings::WordChange;
+
+use crate::settings::rows::{Page, SharedDesk, button, field, label, option_button, when_finished};
+
+pub fn page(desk: SharedDesk) -> Page {
+    let mut page = Page::new(desk);
+    let shown = Rc::new(Cell::new(Language::English));
+
+    page.group("New entry");
+    let mut languages = option_button();
+    for language in Language::ALL {
+        languages.add_item(language.name());
+    }
+    let (choosing, desk) = (shown.clone(), page.desk());
+    languages.signals().item_selected().connect(move |chosen| {
+        choosing.set(Language::ALL[chosen as usize]);
+        desk.borrow_mut().look_again();
+    });
+    page.row(
+        "Language",
+        "The same word can be spoken differently in each",
+        &languages,
+    );
+    let (written, spoken) = (field("As it is written"), field("As it is spoken"));
+    let entry = {
+        let (written, spoken) = (written.clone(), spoken.clone());
+        let (shown, desk) = (shown.clone(), page.desk());
+        move || {
+            let entry = [&written, &spoken].map(|field| field.get_text().to_string());
+            let [word, sound] = entry.map(|text| text.trim().to_owned());
+            if !word.is_empty() && !sound.is_empty() {
+                for mut field in [written.clone(), spoken.clone()] {
+                    field.clear();
+                }
+                keep(&desk, shown.get(), &word, Some(sound));
+            }
+        }
+    };
+    let on_enter = entry.clone();
+    spoken
+        .signals()
+        .text_submitted()
+        .connect(move |_| on_enter());
+    page.add(&line(&[&written, &spoken], button("Add", entry)));
+
+    page.group("Your words");
+    let mut list = VBoxContainer::new_alloc();
+    page.add(&list);
+    let desk = page.desk();
+    let mut present: Option<(Language, BTreeMap<String, String>)> = None;
+    page.keep_fresh(move |state| {
+        let language = shown.get();
+        let words = state.words().get(&language).cloned().unwrap_or_default();
+        let now = Some((language, words));
+        if present == now {
+            return;
+        }
+        present = now;
+        for mut old in list.get_children().iter_shared() {
+            old.queue_free();
+        }
+        let words = &present.as_ref().expect("it was just set").1;
+        for (word, sound) in words {
+            list.add_child(&known(&desk, language, word, sound));
+        }
+        if words.is_empty() {
+            let nothing = format!("There is no word for {language} yet.");
+            list.add_child(&label(&nothing, "Hint"));
+        }
+    });
+    page
+}
+
+/// An entry of the list, which can be changed, heard and removed.
+fn known(desk: &SharedDesk, language: Language, word: &str, sound: &str) -> Gd<HBoxContainer> {
+    let (mut written, mut spoken) = (field(""), field(""));
+    written.set_text(word);
+    written.set_editable(false);
+    spoken.set_text(sound);
+    let (changing, before, name) = (desk.clone(), sound.to_owned(), word.to_owned());
+    when_finished(&spoken, move |text| {
+        if !text.is_empty() && text != before {
+            keep(&changing, language, &name, Some(text));
+        }
+    });
+    let (listening, name) = (desk.clone(), word.to_owned());
+    let listen = button("Listen", move || {
+        // A change of the field counts already, since it has lost the focus.
+        listening.borrow_mut().ask(Request::Say {
+            text: name.clone(),
+            language,
+        });
+    });
+    let (removing, name) = (desk.clone(), word.to_owned());
+    let mut line = line(&[&written, &spoken], listen);
+    line.add_child(&button("Remove", move || {
+        keep(&removing, language, &name, None);
+    }));
+    line
+}
+
+fn keep(desk: &SharedDesk, language: Language, written: &str, spoken: Option<String>) {
+    desk.borrow_mut().change_word(WordChange {
+        language,
+        written: written.into(),
+        spoken,
+    });
+}
+
+fn line(fields: &[&Gd<LineEdit>], button: Gd<godot::classes::Button>) -> Gd<HBoxContainer> {
+    let mut line = HBoxContainer::new_alloc();
+    for field in fields {
+        let mut field = (*field).clone();
+        field.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        line.add_child(&field);
+    }
+    line.add_child(&button);
+    line
+}
