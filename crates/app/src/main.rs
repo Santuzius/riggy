@@ -12,14 +12,15 @@ use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::{self, McpServer};
 use riggy_inbound::{socket, tray};
-use riggy_infrastructure::autostart::AutostartEntry;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
-use riggy_infrastructure::desktop::FreeDesktop;
-use riggy_infrastructure::settings_files::SettingsFiles;
+use riggy_infrastructure::desktop::autostart::AutostartEntry;
+use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
+use riggy_infrastructure::files::settings::SettingsFiles;
+use riggy_infrastructure::files::{folders, rooms};
+use riggy_infrastructure::processes::child;
+use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::QwenServer;
-use riggy_infrastructure::view_program::GodotView;
-use riggy_infrastructure::{child, folders, old_kwin_script, rooms};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.

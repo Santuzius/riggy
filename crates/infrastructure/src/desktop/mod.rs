@@ -1,5 +1,8 @@
 //! The user's desktop: its colours and its programs.
 
+pub mod autostart;
+pub mod old_kwin_script;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -7,7 +10,7 @@ use riggy_domain::ports::Desktop;
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedValue;
 
-use crate::child::start_detached;
+use crate::processes::child::start_detached;
 
 /// A desktop after the freedesktop.org standards.
 pub struct FreeDesktop {

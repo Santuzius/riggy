@@ -1,0 +1,93 @@
+//! The mascot's window on X11 or Xwayland: what Godot has no functions for. The findings behind it are in `doc/architecture.md`.
+
+mod focus;
+mod hints;
+mod screens;
+
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use riggy_domain::ports::WindowManager;
+use riggy_domain::screens::{Area, Surroundings};
+use x11rb::protocol::xproto::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
+use zbus::blocking::Connection as Bus;
+
+pub use self::focus::open_without_focus;
+use self::hints::{place, set_hints, show_on_all_desktops};
+use self::screens::{is_locked, screens};
+
+type Outcome<T> = Result<T, Box<dyn Error>>;
+
+/// How often the surroundings are looked at.
+const WATCH: Duration = Duration::from_secs(2);
+
+fn atom(x11: &RustConnection, name: &str) -> Outcome<u32> {
+    Ok(x11.intern_atom(false, name.as_bytes())?.reply()?.atom)
+}
+
+/// A desktop after the [window manager hints](https://specifications.freedesktop.org/wm-spec/latest/), with extras for KDE Plasma.
+pub struct X11Desktop {
+    surroundings: Arc<Mutex<Surroundings>>,
+    /// Where KWin reads the script from that is run once.
+    script: PathBuf,
+    /// The connection for moving windows, with the number of its screen.
+    mover: Option<(RustConnection, usize)>,
+}
+
+impl X11Desktop {
+    /// `runtime` is Riggy's folder for files that live as long as the session.
+    pub fn new(runtime: &std::path::Path) -> Self {
+        let surroundings = Arc::new(Mutex::new(Surroundings::default()));
+        let seen = Arc::downgrade(&surroundings);
+        // In a thread of its own, since a desktop that hangs answers late.
+        std::thread::spawn(move || {
+            let x11 = x11rb::connect(None).ok();
+            let bus = Bus::session().ok();
+            while let Some(seen) = seen.upgrade() {
+                let now = Surroundings {
+                    screens: x11
+                        .as_ref()
+                        .and_then(|(x11, screen)| screens(x11, *screen, bus.as_ref()).ok())
+                        .unwrap_or_default(),
+                    locked: bus.as_ref().is_some_and(is_locked),
+                };
+                *seen.lock().unwrap() = now;
+                drop(seen);
+                std::thread::sleep(WATCH);
+            }
+        });
+        Self {
+            surroundings,
+            script: runtime.join("all-desktops.js"),
+            mover: x11rb::connect(None).ok(),
+        }
+    }
+}
+
+impl WindowManager for X11Desktop {
+    fn keep_as_mascot(&self, window: u32) {
+        let script = self.script.clone();
+        std::thread::spawn(move || {
+            if let Err(err) = set_hints(window) {
+                eprintln!("riggy-view: the window manager gets no hints: {err}");
+            }
+            // Only KWin offers this.
+            let _ = show_on_all_desktops(&script);
+        });
+    }
+
+    fn place(&self, window: u32, area: Area) {
+        if let Some((x11, screen)) = &self.mover
+            && let Err(err) = place(x11, *screen, window, area)
+        {
+            eprintln!("riggy-view: the window stays where it is: {err}");
+        }
+    }
+
+    fn surroundings(&self) -> Surroundings {
+        self.surroundings.lock().unwrap().clone()
+    }
+}

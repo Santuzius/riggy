@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use riggy_domain::ports::ViewProgram;
 use riggy_domain::settings::Stage;
 
-use crate::child::bound_child;
-use crate::graphics::driver;
-use crate::rooms;
+use crate::files::rooms;
+use crate::processes::child::bound_child;
+use crate::processes::graphics::driver;
 
 /// How often to look whether the view has ended, and how often while it takes its leave.
 const WATCH: Duration = Duration::from_secs(5);
