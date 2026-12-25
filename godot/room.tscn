@@ -47,6 +47,7 @@ transform = Transform3D(0.6, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, 0)
 [node name="HologramLight" type="OmniLight3D" parent="."]
 light_color = Color(0.964706, 0.454902, 0, 1)
 light_energy = 1.2
+light_specular = 0.0
 light_bake_mode = 0
 light_cull_mask = 1
 omni_range = 3.0
