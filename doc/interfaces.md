@@ -41,13 +41,18 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 
 | Page | Content |
 |---|---|
-| Speech | voice, tempo, pause, languages, address of another speech server |
+| Setup | what a new Riggy needs: its voice with the download of the model, the entries for AI agents to copy, where Riggy is seen and when it starts |
+| Speech | voice, tempo, pause, languages, voice model, address of another speech server |
 | Word list | how words are spoken, per language, with a button to hear each |
 | Riggy | colours and brightness, with a Riggy that shows them |
 | View | where Riggy is seen; click-through, size, flight time, graphics card and place on the desktop |
 | Agents | what Riggy tells the agents |
 | Start | at login, with the first agent |
 | About | version, authors and licenses |
+
+At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`.
+
+The voice model comes from [Hugging Face](https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF), in two sizes: `model = "large"` (1.26 GB) or `"small"` (0.86 GB) under `[speech]`. A download that was stopped goes on where it ended, and its files are checked before they are used. `model_folder` names another folder with the same files.
 
 ## In the room
 The room is an ordinary window of any size and shape, also maximised or tiled. The core keeps its last size in `settings.toml` under `[view.room]` (`width`, `height`, `maximised`).
@@ -80,7 +85,7 @@ A click opens and closes the view.
 | `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
 | `~/.config/riggy/words.toml` | the user's word list: how words are pronounced, per language. The settings change single entries and leave remarks as they are. |
 | `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
-| `~/.local/share/qwentts/models/` | the voice model |
+| `~/.local/share/qwentts/models/` | the voice model; files that end in `.part` are not complete yet |
 | `~/.local/state/riggy/speech-server.log` | what the speech server reports |
 
 The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.

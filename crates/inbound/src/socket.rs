@@ -156,6 +156,8 @@ fn serve_view(
             Request::Show(view) => riggy.show(view),
             Request::Change(change) => riggy.change_settings(|settings| change.apply(settings)),
             Request::Word(change) => riggy.change_word(&change),
+            Request::DownloadVoice => riggy.download_voice(),
+            Request::StopDownload => riggy.stop_download(),
             Request::Say { text, language } => {
                 if let (Answer::Silent(reason), _) = riggy.say(&text, language) {
                     riggy.complain(reason);

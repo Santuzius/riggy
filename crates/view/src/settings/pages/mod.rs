@@ -3,6 +3,7 @@
 mod about;
 mod agents;
 mod riggy;
+mod setup;
 mod speech;
 mod start;
 mod view;
@@ -14,7 +15,8 @@ use super::rows::{Page, SharedDesk};
 type Builder = fn(SharedDesk) -> Page;
 
 /// The pages in the order of the menu. The one with Riggy's colours also shows Riggy itself.
-pub const PAGES: [(&str, Builder); 7] = [
+pub const PAGES: [(&str, Builder); 8] = [
+    ("Setup", setup::page),
     ("Speech", speech::page),
     ("Word list", words::page),
     (LOOK, riggy::page),
@@ -24,3 +26,6 @@ pub const PAGES: [(&str, Builder); 7] = [
     ("About", about::page),
 ];
 pub const LOOK: &str = "Riggy";
+/// The number of the page for the first start, and of the one that opens later.
+pub const SETUP: usize = 0;
+pub const EVERYDAY: usize = 1;

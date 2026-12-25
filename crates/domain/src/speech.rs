@@ -45,3 +45,19 @@ pub enum ServerState {
     /// It does not run, and why.
     Failed(String),
 }
+
+/// The files of the voice model on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceFiles {
+    /// So many bytes have to be downloaded.
+    Missing(u64),
+    /// So many bytes of the whole are here. Once all are, they are checked.
+    Coming {
+        here: u64,
+        whole: u64,
+    },
+    Present,
+    /// The download has ended, and why.
+    Failed(String),
+}

@@ -60,6 +60,7 @@ impl INode for SettingsWindow {
             }
         }
         let requests = self.panel.bind_mut().requests();
+        let is_finished = self.panel.bind().is_finished();
         for request in requests {
             if let Some(link) = &mut self.link
                 && let Err(err) = link.send(&request)
@@ -67,11 +68,13 @@ impl INode for SettingsWindow {
                 self.leave(&err.to_string());
             }
         }
+        if is_finished {
+            self.leave("The setup is finished.");
+        }
     }
 }
 
 impl SettingsWindow {
-    /// Without the core there is nothing to set.
     fn leave(&mut self, reason: &str) {
         godot_print!("{reason}");
         self.link = None;

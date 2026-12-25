@@ -20,7 +20,7 @@ use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
-use riggy_infrastructure::speech_server::QwenServer;
+use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
@@ -74,10 +74,12 @@ fn core() -> Outcome {
     let listener = socket::listener(&path).map_err(fault)?;
     // Before the view opens its window.
     old_kwin_script::remove(&folders::config(), &folders::data());
+    let models = folders::data().join("qwentts/models");
+    let app_image = std::env::var_os("APPIMAGE");
     let riggy = Riggy::started(Ports {
         store: Arc::new(settings_files()),
         server: Arc::new(QwenServer::new(
-            folders::data().join("qwentts/models"),
+            models.clone(),
             folders::state().join("speech-server.log"),
         )),
         sound: Box::new(Loudspeakers),
@@ -88,8 +90,13 @@ fn core() -> Outcome {
         )),
         autostart: Box::new(AutostartEntry::new(
             folders::config().join("autostart"),
-            std::env::var_os("APPIMAGE").map(Into::into),
+            app_image.clone().map(Into::into),
         )),
+        download: Box::new(QwenDownload::new(models)),
+        mcp_command: match app_image {
+            Some(file) => vec![file.to_string_lossy().into(), "mcp".into()],
+            None => vec!["riggy-mcp".into()],
+        },
     });
     let in_tray = riggy.clone();
     std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new()));

@@ -86,6 +86,11 @@ impl Page {
         self.card = Some(rows);
     }
 
+    /// What is added from now on belongs to no group.
+    pub fn end_group(&mut self) {
+        self.card = None;
+    }
+
     /// Adds something as wide as the page, to the present group if there is one.
     pub fn add(&mut self, node: &Gd<impl Inherits<Node>>) {
         let node = node.clone().upcast::<Node>();
@@ -97,6 +102,13 @@ impl Page {
                 card.add_child(&node);
             }
             None => self.column.add_child(&node),
+        }
+    }
+
+    /// Adds something that belongs to the row above it.
+    pub fn add_below(&mut self, node: &Gd<impl Inherits<Node>>) {
+        if let Some(card) = &mut self.card {
+            card.add_child(node);
         }
     }
 

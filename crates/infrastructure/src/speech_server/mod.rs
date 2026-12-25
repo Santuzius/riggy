@@ -1,8 +1,10 @@
 //! The speech server: [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) with Qwen3-TTS. Riggy runs one of its own, or uses one that already runs at an address the user gives.
 
 mod client;
+mod download;
 #[cfg(test)]
 mod fake;
+mod model;
 mod watch;
 
 use std::path::PathBuf;
@@ -14,6 +16,7 @@ use riggy_domain::settings::SpeechSettings;
 use riggy_domain::speech::{ServerState, Utterance};
 
 use self::client::speech;
+pub use self::download::QwenDownload;
 use self::watch::Watch;
 
 pub struct QwenServer {
@@ -29,7 +32,7 @@ struct Shared {
 }
 
 impl QwenServer {
-    /// `models` is the folder with the voice model, `log` the file for what Riggy's own server reports.
+    /// `models` is Riggy's own folder for the voice model, `log` the file for what Riggy's own server reports.
     pub fn new(models: PathBuf, log: PathBuf) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(ServerState::Off),

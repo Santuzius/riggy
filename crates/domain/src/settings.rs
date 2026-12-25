@@ -10,10 +10,17 @@ use crate::look::Look;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The user has been through the setup. A file from before there was one counts as that.
+    #[serde(default = "yes")]
+    pub set_up: bool,
     pub speech: SpeechSettings,
     pub agents: AgentSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Settings {
@@ -74,6 +81,7 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
+    SetUp(bool),
     Speech(SpeechSettings),
     Agents(AgentSettings),
     Shown(View),
@@ -88,6 +96,7 @@ impl Change {
     pub fn apply(self, settings: &mut Settings) {
         let view = &mut settings.view;
         match self {
+            Self::SetUp(done) => settings.set_up = done,
             Self::Speech(speech) => settings.speech = speech,
             Self::Agents(agents) => settings.agents = agents,
             Self::Shown(shown) => view.shown = shown,
@@ -112,6 +121,7 @@ impl Settings {
         }
         let (view, view_before) = (&self.view, &before.view);
         let changes = [
+            part(&self.set_up, &before.set_up, Change::SetUp),
             part(&self.speech, &before.speech, Change::Speech),
             part(&self.agents, &before.agents, Change::Agents),
             part(&view.shown, &view_before.shown, Change::Shown),
@@ -143,6 +153,10 @@ pub struct SpeechSettings {
     pub languages: Vec<Language>,
     /// The address of a running speech server; empty for Riggy's own.
     pub server: String,
+    /// What Riggy's own server speaks with.
+    pub model: VoiceModel,
+    /// The folder with the files of the model; empty for Riggy's own.
+    pub model_folder: String,
 }
 
 impl Default for SpeechSettings {
@@ -154,8 +168,20 @@ impl Default for SpeechSettings {
             pause: 3.0,
             languages: vec![Language::English, Language::German],
             server: String::new(),
+            model: VoiceModel::Large,
+            model_folder: String::new(),
         }
     }
+}
+
+/// How finely the voice model is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VoiceModel {
+    /// With 8 bits per number.
+    Large,
+    /// With 4 bits: less to download and less graphics memory, a little less clear.
+    Small,
 }
 
 /// What Riggy tells the agents.

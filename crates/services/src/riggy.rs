@@ -9,7 +9,7 @@ use riggy_domain::agent::{AgentId, AgentSession, AgentState, Message};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Offer};
 use riggy_domain::ports::{
-    AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{Settings, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
@@ -29,6 +29,9 @@ pub struct Ports {
     pub sound: Box<dyn SoundOutput>,
     pub view: Box<dyn ViewProgram>,
     pub autostart: Box<dyn Autostart>,
+    pub download: Box<dyn VoiceDownload>,
+    /// The program that agents have to start as their MCP server, with its arguments.
+    pub mcp_command: Vec<String>,
 }
 
 pub struct Riggy {
@@ -36,6 +39,7 @@ pub struct Riggy {
     server: Arc<dyn SpeechServer>,
     view: Box<dyn ViewProgram>,
     autostart: Box<dyn Autostart>,
+    download: Box<dyn VoiceDownload>,
     settings: Arc<Mutex<Settings>>,
     /// The settings as they were read or kept last, to notice when the user edits the file.
     stored: Mutex<Settings>,
@@ -53,11 +57,14 @@ pub struct Riggy {
 }
 
 impl Riggy {
-    /// Riggy with the kept settings.
+    /// Riggy with the kept settings. Where nothing is kept yet, it opens the setup.
     pub fn started(ports: Ports) -> Arc<Self> {
         let settings = ports.store.settings().unwrap_or_else(|err| {
             eprintln!("riggy: {err}; starting with the defaults");
-            Settings::default()
+            Settings {
+                set_up: true,
+                ..Settings::default()
+            }
         });
         let settings = possible(settings, ports.view.as_ref());
         ports.server.adapt(&settings.speech);
@@ -65,7 +72,14 @@ impl Riggy {
             eprintln!("riggy: {err}");
         }
         ports.view.run(settings.view.stage());
-        let offer = Mutex::new(offer(ports.server.as_ref(), ports.view.as_ref()));
+        let set_up = settings.set_up;
+        let offer = Mutex::new(Offer {
+            server: ports.server.state(),
+            voices: ports.server.voices(),
+            voice_files: ports.download.files(&settings.speech),
+            has_room: ports.view.has_room(),
+            mcp_command: ports.mcp_command,
+        });
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
@@ -76,11 +90,12 @@ impl Riggy {
             audience.clone(),
             settings.clone(),
         );
-        Arc::new(Self {
+        let riggy = Arc::new(Self {
             store: ports.store,
             server: ports.server,
             view: ports.view,
             autostart: ports.autostart,
+            download: ports.download,
             settings,
             stored,
             offer,
@@ -90,7 +105,11 @@ impl Riggy {
             sessions: Mutex::default(),
             audience,
             speech,
-        })
+        });
+        if !set_up {
+            riggy.open_settings();
+        }
+        riggy
     }
 
     /// The events for a new view, first those that describe the present state. A view that the user starts by hand is shown, even if none was wanted.
@@ -217,12 +236,30 @@ impl Riggy {
 
     /// Tells the audience what has changed since it was told last without the user doing anything in Riggy.
     pub fn look_around(&self) {
-        let present = offer(self.server.as_ref(), self.view.as_ref());
+        let speech = self.settings().speech;
         let mut told = self.offer.lock().unwrap();
+        let present = Offer {
+            server: self.server.state(),
+            voices: self.server.voices(),
+            voice_files: self.download.files(&speech),
+            has_room: self.view.has_room(),
+            mcp_command: told.mcp_command.clone(),
+        };
         if *told != present {
             self.audience.tell(&Event::Offer(present.clone()));
             *told = present;
         }
+    }
+
+    /// Gets the voice model that the settings name.
+    pub fn download_voice(&self) {
+        self.download.start(&self.settings().speech);
+        self.look_around();
+    }
+
+    pub fn stop_download(&self) {
+        self.download.stop();
+        self.look_around();
     }
 
     fn keep(&self, settings: &Settings) {
@@ -339,14 +376,6 @@ fn possible(mut settings: Settings, view: &dyn ViewProgram) -> Settings {
     settings
 }
 
-fn offer(server: &dyn SpeechServer, view: &dyn ViewProgram) -> Offer {
-    Offer {
-        server: server.state(),
-        voices: server.voices(),
-        has_room: view.has_room(),
-    }
-}
-
 fn shown_or_mascot(view: View) -> View {
     if view == View::Off {
         View::Mascot
@@ -370,8 +399,10 @@ impl AgentEvents for Riggy {
 mod tests {
     use std::time::Duration;
 
+    use riggy_domain::speech::VoiceFiles;
+
     use super::*;
-    use crate::fakes::{FakeServer, FakeSound, FakeStore, FakeSwitch};
+    use crate::fakes::{FakeDownload, FakeServer, FakeSound, FakeStore, FakeSwitch};
 
     struct Scene {
         riggy: Arc<Riggy>,
@@ -393,6 +424,11 @@ mod tests {
             ..Default::default()
         });
         store.settings.lock().unwrap().speech.pause = 0.0;
+        store.settings.lock().unwrap().set_up = true;
+        started(store, endless)
+    }
+
+    fn started(store: Arc<FakeStore>, endless: bool) -> Scene {
         let server = Arc::new(FakeServer::default());
         let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
         let riggy = Riggy::started(Ports {
@@ -401,6 +437,8 @@ mod tests {
             sound: Box::new(FakeSound { endless }),
             view: Box::new(view.clone()),
             autostart: Box::new(autostart.clone()),
+            download: Box::new(FakeDownload::default()),
+            mcp_command: vec!["riggy-mcp".into()],
         });
         Scene {
             riggy,
@@ -544,6 +582,38 @@ mod tests {
         riggy.open_settings();
         assert_eq!(asked(&events), 1);
         assert_eq!(opened(), 1);
+    }
+
+    #[test]
+    fn the_setup_opens_until_the_user_has_finished_it() {
+        let store = Arc::new(FakeStore::default());
+        let first = started(store.clone(), false);
+        assert_eq!(first.view.2.load(Ordering::Relaxed), 1);
+        first
+            .riggy
+            .change_settings(|settings| settings.set_up = true);
+        let second = started(store, false);
+        assert_eq!(second.view.2.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn everyone_hears_how_far_the_voice_is() {
+        let Scene { riggy, .. } = scene(false);
+        let events = riggy.settings_joined();
+        riggy.download_voice();
+        riggy.stop_download();
+        let files: Vec<VoiceFiles> = events
+            .try_iter()
+            .filter_map(|event| match event {
+                Event::Offer(offer) => Some(offer.voice_files),
+                _ => None,
+            })
+            .collect();
+        let coming = VoiceFiles::Coming { here: 1, whole: 2 };
+        assert_eq!(
+            files,
+            [VoiceFiles::Missing(2), coming, VoiceFiles::Missing(2)]
+        );
     }
 
     #[test]

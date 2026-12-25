@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::messages::{Event, Offer, Request};
 use riggy_domain::settings::{Settings, WordChange, Words};
-use riggy_domain::speech::ServerState;
+use riggy_domain::speech::{ServerState, VoiceFiles};
 
 /// While the user moves a slider, the core hears of it this often.
 const SENDING: Duration = Duration::from_millis(80);
@@ -26,6 +26,8 @@ pub struct Desk {
     requests: Vec<Request>,
     /// The controls show something else than what is written here.
     stale: bool,
+    /// The core has told its settings.
+    informed: bool,
 }
 
 impl Default for Desk {
@@ -38,18 +40,31 @@ impl Default for Desk {
             offer: Offer {
                 server: ServerState::Off,
                 voices: Vec::new(),
+                voice_files: VoiceFiles::Missing(0),
                 has_room: false,
+                mcp_command: Vec::new(),
             },
             trouble: None,
             touched: None,
             sent: None,
             requests: Vec::new(),
             stale: true,
+            informed: false,
         }
     }
 }
 
 impl Desk {
+    /// Whether the settings are those of the core and not the defaults.
+    pub fn is_informed(&self) -> bool {
+        self.informed
+    }
+
+    /// Whether the core knows that the setup is finished.
+    pub fn is_set_up(&self) -> bool {
+        self.known.set_up
+    }
+
     pub fn settings(&self) -> &Settings {
         &self.settings
     }
@@ -114,10 +129,10 @@ impl Desk {
         if !is_at_work
             && self.settings == self.known
             && let Some(news) = self.news.take()
-            && news != self.settings
         {
             self.settings = news.clone();
             self.known = news;
+            self.informed = true;
             self.stale = true;
         }
         std::mem::take(&mut self.stale)
