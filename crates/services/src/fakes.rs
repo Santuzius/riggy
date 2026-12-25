@@ -177,16 +177,21 @@ impl VoiceDownload for FakeDownload {
     }
 }
 
-/// Keeps the addresses it was asked to open, and refuses those with "broken" in them.
+/// Keeps the addresses it was asked to show, and refuses those with "broken" in them.
 #[derive(Clone, Default)]
 pub struct FakeBrowser(pub Arc<Mutex<Vec<String>>>);
 
 impl AgentBrowser for FakeBrowser {
+    fn is_installed(&self, _: &BrowserSettings) -> bool {
+        true
+    }
+
     fn start(&self, _: &BrowserSettings) -> Result<(), String> {
         Ok(())
     }
 
-    fn open(&self, _: &BrowserSettings, url: &str) -> Result<(), String> {
+    fn show(&self, _: &BrowserSettings, url: Option<&str>) -> Result<(), String> {
+        let url = url.unwrap_or("nothing new");
         if url.contains("broken") {
             return Err("the browser is broken".into());
         }

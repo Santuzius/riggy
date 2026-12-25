@@ -92,10 +92,12 @@ pub trait VoiceDownload: Send + Sync {
 
 /// The browser the agents use, with a profile of its own.
 pub trait AgentBrowser: Send + Sync {
-    /// Sees to it that it runs. Returns once pages can be opened in it.
+    /// Whether the program that starts it is there.
+    fn is_installed(&self, settings: &BrowserSettings) -> bool;
+    /// Sees to it that it runs, minimised if it was not running. Returns once pages can be opened in it.
     fn start(&self, settings: &BrowserSettings) -> Result<(), String>;
-    /// Opens the page in a new tab, in front of the others.
-    fn open(&self, settings: &BrowserSettings, url: &str) -> Result<(), String>;
+    /// Brings it to the front, with the page in a new tab if there is one, and starts it if needed.
+    fn show(&self, settings: &BrowserSettings, url: Option<&str>) -> Result<(), String>;
 }
 
 /// A program of somebody else that agents reach through Riggy. It answers over its stdin and stdout, line by line.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Client;
-use riggy_domain::ports::{CoreLink, SettingsStore};
+use riggy_domain::ports::{AgentBrowser, CoreLink, SettingsStore};
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, Server, USAGE};
 use riggy_inbound::mcp;
@@ -37,6 +37,9 @@ fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core) => core(),
         Ok(Invocation::Settings) => settings(),
+        Ok(Invocation::Browser(url)) => RenderersBrowser
+            .show(&present_settings().browser, url.as_deref())
+            .map_err(Into::into),
         Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Show(state)) => show(state),

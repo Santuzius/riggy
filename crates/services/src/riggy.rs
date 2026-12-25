@@ -189,6 +189,18 @@ impl Riggy {
         }
     }
 
+    /// Whether there is a browser for the agents that the user can look at.
+    pub fn has_browser(&self) -> bool {
+        self.browser.is_installed(&self.settings().browser)
+    }
+
+    /// Brings the agents' browser to the front, which takes seconds if it does not run.
+    pub fn show_browser(&self) {
+        if let Err(reason) = self.browser.show(&self.settings().browser, None) {
+            self.complain(format!("The agent browser does not open: {reason}"));
+        }
+    }
+
     /// Whether the user can choose a room.
     pub fn has_room(&self) -> bool {
         self.view.has_room()
@@ -395,7 +407,8 @@ impl AgentEvents for Riggy {
     }
 
     fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String> {
-        self.browser.open(&self.settings().browser, &page.url)?;
+        self.browser
+            .show(&self.settings().browser, Some(&page.url))?;
         let mut id = agent.id;
         self.change_sessions(|sessions| id = sessions.showed(agent, &page));
         Ok(self.speak(Some(id), &page.text, page.language, None))

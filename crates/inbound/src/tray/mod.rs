@@ -197,6 +197,14 @@ impl ksni::Tray for RiggyTray {
                     }),
                 ],
             ),
+        ]);
+        if self.riggy.has_browser() {
+            items.push(action("Agent browser", "internet-web-browser", |tray| {
+                let riggy = tray.riggy.clone();
+                std::thread::spawn(move || riggy.show_browser());
+            }));
+        }
+        items.extend([
             action("Settings", "configure", |tray| {
                 tray.riggy.open_settings();
             }),

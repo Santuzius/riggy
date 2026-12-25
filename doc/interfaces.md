@@ -32,7 +32,7 @@ Tools whose program is missing are not offered. Calls run side by side, so a slo
 | `reason` | `sign_in` or `check` if the agent cannot go on without the user, `result` if the user asked for the page |
 | `text`, `language` | what Riggy says about it |
 
-The page opens in a new tab of the agent browser. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose `riggy-mcp` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
+The page opens in a new tab of the agent browser, whose window comes to the front. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose `riggy-mcp` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
 
 Other commands for the two programs go into `settings.toml`, for example where Node.js is not in `PATH`:
 
@@ -48,6 +48,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `riggy` | starts the core; a second one ends at once |
 | `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
+| `riggy browser [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp`, `riggy-mcp` | the MCP server with the voice; it starts the core if `with_agent` is set |

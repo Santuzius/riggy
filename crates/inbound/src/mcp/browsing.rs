@@ -383,8 +383,12 @@ mod tests {
             Ok(())
         }
 
-        fn open(&self, _: &BrowserSettings, _: &str) -> Result<(), String> {
-            unreachable!("the core opens pages")
+        fn is_installed(&self, _: &BrowserSettings) -> bool {
+            true
+        }
+
+        fn show(&self, _: &BrowserSettings, _: Option<&str>) -> Result<(), String> {
+            unreachable!("the core shows pages")
         }
     }
 
