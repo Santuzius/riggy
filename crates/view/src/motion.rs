@@ -18,6 +18,11 @@ impl Glide {
         Self { place, speed: 0.0 }
     }
 
+    /// Passes this place at this speed.
+    pub fn passing(place: f32, speed: f32) -> Self {
+        Self { place, speed }
+    }
+
     /// How far it comes per second at this moment.
     pub fn speed(self) -> f32 {
         self.speed
