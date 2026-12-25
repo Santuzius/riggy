@@ -128,6 +128,27 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [x] Click-through as before. When it is off, only Riggy's outline takes clicks: left drag moves, right drag turns.
 	6. [x] Low load: 30 frames per second, fewer when idle, none while the screen is locked; GPU selectable.
 	7. [x] Remove the old KWin script and its `kwinrc` entry at the first start.
+**Before step 7: corrections after the first use, together with the mascot's part of step 8**
+
+- [x] Window
+	- [x] Riggy never disappears for a moment while it is moved or resized.
+- [x] Movements
+	- [x] The drone moves as one piece: the face stays fixed in the body.
+	- [x] The right mouse button turns Riggy in all directions, also up and down. The direction set this way is the new default view. While the button is held, Riggy eases out of its own movements.
+	- [x] "Looks at the user" means the default view. Riggy also turns there while speaking, and never stays tilted after speaking or in idle.
+	- [x] No blinking. The eyelids show emotions.
+	- [x] The wings follow movements, not the voice.
+- [x] Hologram
+	- [x] The small holograms stay at their projectors.
+	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
+- [x] Commands
+	- [x] `riggy say` behaves like the speech of an agent.
+	- [x] `riggy show idle|working|question|plan|done` and `riggy show speaking TEXT` for trying out the states.
+- [x] The full animations of all states in mascot mode (8.1 to 8.4). The room only adds its own actions and monitor content later.
+	- [x] Working: a slideshow of generic holograms with random content and durations: lines of code, trees, flow diagrams, neural networks, dialog windows, charts. Text is never legible.
+	- [x] A short loading animation of random length (at least 50 to 100 ms) between two pictures: the default ring, rotating.
+	- [x] Question mark, plan and tick are drawn the same way.
+
 7. [ ] **Room, 16:9 and 9:16**
 	1. [ ] Derive the room by script, so every developer gets the same one as we do
 		- [ ] Source: ["Neon Room" by heimerdinger on RenderHub](https://www.renderhub.com/heimerdinger/neon-room), downloaded by hand; `location neon room.zip`, SHA-256 `b7674be7a6a906ca0fdc058a62c194ec44afcb1829c063881c6ec37c3e4f983c`, which the script checks
@@ -142,10 +163,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	7. [ ] Monitors: content assigned by the core, redrawn only when it changes; one is linked to the current agent session.
 	8. [ ] View through the window: on hold until the user decides.
 8. [ ] **States and animations** as in the [table](#states)
-	1. [ ] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
-	2. [ ] Prepare planet, rays and panels from [HoloTech Bench](https://sketchfab.com/3d-models/holotech-bench-67ff23c44c4c42f089917904981377fc) (CC BY 4.0).
-	3. [ ] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
-	4. [ ] Monitor content for each state; in mascot mode Riggy projects the same sign as a hologram.
+	1. [x] State machine with smooth transitions; speaking lies on top of the other states. No spinning.
+	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see the corrections before step 7.
+	3. [x] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
+	4. [ ] Monitor content for each state. In mascot mode Riggy already projects its signs as a hologram.
 	5. [ ] First interactions in the room: work at the monitors, scan a book, switch the light chain.
 	6. [ ] Check for flicker while speaking.
 9. [ ] **Settings GUI and setup routine**
@@ -224,9 +245,9 @@ Priority still open:
 
 | State | Set by | Riggy | Linked monitor |
 |---|---|---|---|
-| Idle | Riggy, some minutes after `done` or without an agent | floats, blinks, looks around, visits a spot now and then | waiting screen |
-| Speaking | Riggy, while sound plays | hologram and lights follow the voice | moving voice display with the text |
-| `working` | agent | "thinking" movements, planet and panels from HoloTech Bench as hologram | busy display from the same model |
+| Idle | Riggy, some minutes after `done` or without an agent | floats, looks around, visits a spot now and then | waiting screen |
+| Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice | moving voice display with the text |
+| `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram | the same pictures, larger |
 | `question` | agent | turns to the user and waits | the question |
 | `plan` | agent | as with `question` | "Plan ready" with its summary |
 | `done` | agent | short nod, then as idle | green tick and "Done" |
