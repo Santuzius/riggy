@@ -180,9 +180,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [ ] The chair moves along the console towards the viewer, so that it hides no monitor.
 	- [ ] The landing pad goes.
 	- [ ] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
-	- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own. The third agent gets the console monitor next to the back wall.
+	- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
+	- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
 - [ ] Monitors
-	- [ ] Riggy's body is mirrored in the glass, not only the light of its hologram. The picture of the room in the glass is taken once, without Riggy, so its mirror image has to be drawn live.
+	- [x] The light of Riggy's hologram leaves no spot on the glass. Riggy itself is not mirrored there either.
 	- [ ] The console monitor to the left of the chair is always on, shows a gear wheel and never belongs to an agent. The settings (9.1) open when the user rides to it.
 - [ ] Window
 	- [ ] One view "Window" instead of "Room 16:9" and "Room 9:16". It takes any size and shape, also maximised or tiled by KWin, does not snap back, and opens again in its last size.
