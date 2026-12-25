@@ -268,6 +268,19 @@ impl<'a> Core<'a> {
         answer?.ok_or_else(|| LinkClosed("Riggy does not answer".into()))
     }
 
+    /// Sends a request that the core does not answer.
+    fn tell(&mut self, client: &Client, request: &Request) -> Result<(), LinkClosed> {
+        if let Some(link) = &mut self.link
+            && link.send(request).is_ok()
+        {
+            return Ok(());
+        }
+        // The core may have been restarted since the last request.
+        self.link = None;
+        let link = self.link.insert((self.connect)(client.clone())?);
+        link.send(request)
+    }
+
     /// None if the core takes too long.
     fn first_answer<A>(
         &mut self,

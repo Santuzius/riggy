@@ -161,6 +161,7 @@ fn mcp_server(server: Server) -> Outcome {
             let mut signals = EndSignals::new()?;
             std::thread::scope(|scope| {
                 scope.spawn(|| browsing.tidy_up());
+                scope.spawn(|| browsing.report());
                 // An agent may close the input, send a signal, or do one after the other.
                 scope.spawn(|| {
                     signals.wait();

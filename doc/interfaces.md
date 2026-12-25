@@ -44,6 +44,8 @@ Nothing has to be cleaned up by the agent:
 
 If a helper of the agent still uses a tab after `done`, the 5 minutes count. Sign-ins survive the end of the browser.
 
+"Pages agents read" in the tray menu lists the last 10 pages that agents opened in the agent browser, where they have the user's sign-ins, and the last 10 they read without them. A click opens the page in the agent browser. With several agents each entry names its agent. The core keeps the list in memory only. For this `riggy-browser` asks Browser MCP for the agent's tabs after each call, and agent-web-renderer names the pages it has opened in the metadata of its answers, which the agent does not get to see. Two gaps: pages that a link leads through within a single call of `browser` are missing, and so is everything read while the core does not run.
+
 Other commands for the two programs go into `settings.toml`, for example where Node.js is not in `PATH`:
 
 ```toml

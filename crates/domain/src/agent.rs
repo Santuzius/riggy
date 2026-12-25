@@ -107,6 +107,25 @@ pub struct Page {
     pub language: Language,
 }
 
+/// A web page an agent has opened for itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadPage {
+    pub url: String,
+    /// As the page calls itself; may be empty.
+    pub title: String,
+    pub place: ReadingPlace,
+}
+
+/// Where an agent has opened a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadingPlace {
+    /// In the agent browser, with the sign-ins the user made there.
+    AgentBrowser,
+    /// Invisibly, in a private session without sign-ins.
+    PrivateSession,
+}
+
 /// Why the user should see a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
