@@ -3,3 +3,4 @@ temp/
 .direnv/
 .godot/
 assets/private/
+__pycache__/
