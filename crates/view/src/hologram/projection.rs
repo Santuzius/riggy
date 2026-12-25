@@ -4,7 +4,7 @@ use godot::classes::ArrayMesh;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::prelude::*;
 
-use crate::pictures::Picture;
+use super::pictures::Picture;
 
 /// How far the light of a stroke reaches beyond it; the shader knows the same number.
 const GLOW: f32 = 0.09;

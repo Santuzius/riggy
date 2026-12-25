@@ -9,9 +9,9 @@ use riggy_domain::agent::AgentState;
 use riggy_domain::look::{Look, Rgb};
 
 use crate::avatar::{AvatarRig, Glow, Travel};
+use crate::hologram::projection;
 use crate::hologram::{Hologram, Shown};
 use crate::motion::{Glide, eased};
-use crate::projection;
 
 /// The animations besides those that are called like the agent's states.
 const IDLE: &str = "idle";
