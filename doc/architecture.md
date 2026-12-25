@@ -57,7 +57,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
 | Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
-| Environment manifest (cameras, monitors, spots, lights) | neon room, placeholder room | more rooms |
+| Environment manifest (cameras, monitors, spots, lights) | sci-fi room | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
 | `CoreLink` | socket | same process on Android |
 

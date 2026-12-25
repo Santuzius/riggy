@@ -16,7 +16,7 @@ Tick a box when its step is committed. A decision that changes is updated here a
 | Agent browser | The real Vivaldi on a hidden virtual screen (`Xvnc`), shown on a monitor | The whole window is visible, and the same technique can later show any program. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the setup uses the installed one or downloads it from Vivaldi. |
 | Voice model | Downloaded or connected in the setup routine | 1.26 GB, rarely changes; updates of the AppImage stay small. |
 | Numbers and words | [text-processing-rs](https://github.com/FluidInference/text-processing-rs) (NVIDIA's rules for German and English) plus an own word list | Maintained, Apache-2.0, accepts custom rules. |
-| Assets | Avatar in this repository, room only local and in a pack of its own | The avatar's parts are CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so its pack is never encrypted. The room's [licence](https://www.renderhub.com/info/3d-content-licensing) allows software but not passing on the raw files. |
+| Assets | Avatar in this repository, room only local and in a pack of its own | The avatar's parts are CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so its pack is never encrypted. The licences of both rooms (sci-fi room first, neon room later) allow use in a program but not passing on the raw files. |
 
 **Disadvantages of godot-rust** (none of them blocks us):
 
@@ -64,7 +64,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 | `AvatarRig` (mood, gaze, voice, colours; no drone terms) | drone | humanoids |
 | Agent sessions with ID, name, role, avatar and monitor | one Riggy shows the latest session | one Riggy per agent |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
-| Environment manifest (cameras, monitors, spots, lights) | neon room, placeholder room | more rooms |
+| Environment manifest (cameras, monitors, spots, lights) | sci-fi room | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | virtual screen with Vivaldi | any program |
 | `CoreLink` | socket | same process on Android |
 
@@ -155,16 +155,16 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] Question mark, plan and tick are drawn the same way.
 
 7. [ ] **Room, 16:9 and 9:16**
-	1. [ ] Derive the room by script, so every developer gets the same one as we do
-		- [ ] Source: ["Neon Room" by heimerdinger on RenderHub](https://www.renderhub.com/heimerdinger/neon-room), downloaded by hand; `location neon room.zip`, SHA-256 `b7674be7a6a906ca0fdc058a62c194ec44afcb1829c063881c6ec37c3e4f983c`, which the script checks
-		- [ ] `scripts/` holds everything that turns the download into the finished room (English names, slimming, baked light); the result goes to `assets/private/`, ignored by git. No command in Riggy itself, because the released program contains the finished room.
-		- [ ] Rename its Russian objects, materials and images to English.
-		- [ ] `doc/room.md`: download, one command, expected result
-	2. [ ] Slim it down: from 1.55 million to at most 0.5 million triangles, join the 764 objects by material, textures at most 2K and compressed for the GPU.
-	3. [ ] Bake the light; only monitors, light chain and Riggy's hologram shine live.
-	4. [ ] Manifest: main camera as in the reference picture, portrait camera, one camera per monitor, spots for Riggy. The six desk monitors get new texture coordinates (their text is mirrored).
+	1. [ ] Derive the room by script, so every developer gets the same one
+		- [ ] Source: ["Sci-fi Starter Kit" by Creepy Cat in the Godot Asset Store](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/), v1.0.0, downloaded by the script (no login needed), SHA-256 `dea7d2e4625bfdc1a9649f6aa2ec5cb2a4c88432e3d86b3bd0b21f59bc61afc9`, which the script checks. A copy already downloaded is used again.
+		- [ ] The store names MIT as its licence, but the `LICENSE.txt` in the download forbids passing the assets on or uploading them to a repository; use in a finished program is allowed. The stricter text counts: neither the kit nor anything made from its files is committed, only the script and our layout.
+		- [ ] `scripts/` turns the download into the finished room in `assets/private/`, ignored by git. No command in Riggy itself, because the released program contains the finished room.
+		- [ ] `doc/room.md`: one command, expected result, how to change the layout
+	2. [ ] Build one small room from the parts of the kit: a console wall with its monitors, a window, and space for Riggy to fly. Only the parts, materials and textures it uses are taken over; pieces joined by material, no collision shapes, textures at most 2K and compressed for the GPU. Picture for approval.
+	3. [ ] Bake the light with a few lamps of our own; only monitors, lamps of the consoles and Riggy's hologram shine live. Find out why the glowing parts of the kit stay dark in the Mobile renderer.
+	4. [ ] Manifest: main camera, portrait camera, one camera per monitor, spots for Riggy.
 	5. [ ] Two normal windows with a fixed format; smooth camera moves, Esc leads back.
-	6. [ ] Placeholder room of simple shapes with the same manifest, for CI and for builds without the licensed room.
+	6. [ ] A build without the room still works: the tray does not offer the room, everything else stays the same. Tests use a manifest of their own, so they need neither the kit nor the network.
 	7. [ ] Monitors: content assigned by the core, redrawn only when it changes; one is linked to the current agent session.
 	8. [ ] View through the window: on hold until the user decides.
 8. [ ] **States and animations** as in the [table](#states)
@@ -172,7 +172,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [x] Holograms drawn by Riggy itself instead of a model from outside, see the corrections before step 7.
 	3. [x] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
 	4. [ ] Monitor content for each state. In mascot mode Riggy already projects its signs as a hologram.
-	5. [ ] First interactions in the room: work at the monitors, scan a book, switch the light chain.
+	5. [ ] First interactions in the room: work at the monitors, switch the lamps of the consoles.
 	6. [ ] Check for flicker while speaking.
 9. [ ] **Settings GUI and setup routine**
 	1. [ ] One settings scene: on a monitor in the room (the camera moves there, then click and type), in mascot mode as a window.
@@ -194,7 +194,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [ ] Choice "in the room" or "on the desktop" (as now, minimised). Switching restarts the browser and restores its tabs. In mascot mode it opens on the desktop.
 	5. [ ] `agent-browser` starts the browser through Riggy when Riggy runs, so there is never a second one.
 11. [ ] **Shipping**
-	1. [ ] Three packs: program, avatar, room. A build without the room uses the placeholder.
+	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, virtual screen. `riggy-mcp` stays available as a command.
 		- [x] Core, view and speech server
 		- [ ] Virtual screen
@@ -226,6 +226,11 @@ In descending priority:
 	2. [ ] Suggestions from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 3. [ ] Management of agent skills
 4. [ ] More environments with their own interactions
+	1. [ ] ["Neon Room" by heimerdinger on RenderHub](https://www.renderhub.com/heimerdinger/neon-room), derived by script as well, with a book to scan and a light chain to switch
+		- [ ] Downloaded by hand; `location neon room.zip`, SHA-256 `b7674be7a6a906ca0fdc058a62c194ec44afcb1829c063881c6ec37c3e4f983c`
+		- [ ] Russian names of objects, materials and images to English
+		- [ ] From 1.55 million to at most 0.5 million triangles, the 764 objects joined by material; new texture coordinates for the six desk monitors, whose text is mirrored; main camera as in the reference picture
+		- [ ] Decision of the user about a public release: the [licence](https://www.renderhub.com/info/3d-content-licensing) allows it, but the author recommends personal, non-commercial and fan projects only, because the origin of some objects is no longer known. Credit: "Scene by Heimerdinger".
 5. [ ] Humanoid avatars with proper base bodies and animations, behind `AvatarRig`
 
 Priority still open:
@@ -269,5 +274,4 @@ Priority still open:
 
 ## Needed from the user
 
-- Step 11: decision about the room in the public release. Its licence allows it, but the author recommends personal, non-commercial and fan projects only, because the origin of some objects is no longer known. Credit: "Scene by Heimerdinger".
 - Step 11: publishing the release.
