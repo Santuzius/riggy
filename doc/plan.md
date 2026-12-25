@@ -231,7 +231,7 @@ In descending priority:
 	1. [ ] One Riggy per session with its own colours and linked monitor; places for the first three, see the corrections before step 8
 		- [ ] Each Riggy's hologram has a colour of its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
 		- [ ] Tray: one icon per agent, so that agents can be told apart without a view. The first icon is always there, the others come and go with their agents. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for all.
-		- [ ] Mascot mode: to be decided whether every agent gets a mascot, or one mascot takes on the colour of the agent it shows
+		- [ ] Mascot mode: a setting in the tray menu and in the settings window, either one mascot per agent, or one mascot that takes on the colour of the agent it shows
 	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
 	3. [ ] Agents send each other messages like a user, through `riggy-mcp`, which marks them as coming from an agent and not from the user; visible to the user and with a limit against endless loops
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
