@@ -29,6 +29,21 @@ impl Flight {
         }
     }
 
+    /// Flies there by itself, also in the middle of a flight.
+    pub fn head_for(&mut self, goal: Vector2) {
+        self.grip = None;
+        self.goal = goal;
+    }
+
+    pub fn goal(&self) -> Vector2 {
+        self.goal
+    }
+
+    /// The user does not hold Riggy any more; it flies on.
+    pub fn release(&mut self) {
+        self.grip = None;
+    }
+
     /// The user takes hold of Riggy at this point, seen from its middle; also in the middle of a flight.
     pub fn hold(&mut self, point: Vector2) {
         self.grip = Some(-point);

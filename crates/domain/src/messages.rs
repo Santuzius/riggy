@@ -57,7 +57,7 @@ pub enum Event {
     Trying,
     /// The agent Riggy works for now; none while it is idle.
     Shown(Option<AgentSession>),
-    /// Where and how Riggy is shown now. With [`View::Off`] the view quits.
+    /// Where and how Riggy is shown now. With [`View::Off`] the view takes its leave and quits, unless it is shown again meanwhile.
     View(ViewSettings),
     /// Riggy starts to say this; none when it falls silent.
     Speaking(Option<Spoken>),

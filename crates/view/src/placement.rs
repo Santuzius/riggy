@@ -3,6 +3,9 @@
 use riggy_domain::screens::{Area, Screen};
 use riggy_domain::settings::{MascotSettings, Place};
 
+/// How many pixels of the window stay on the screen when Riggy is outside. The space around it is wider.
+const EDGE: i32 = 2;
+
 /// The middle of the mascot: where the user has put it last on a screen that is there, else the bottom right corner of the main screen. None without a screen.
 pub fn middle(mascot: &MascotSettings, screens: &[Screen]) -> Option<(i32, i32)> {
     let kept = mascot.places.iter().find_map(|place| {
@@ -37,6 +40,25 @@ pub fn remember(mascot: &mut MascotSettings, middle: (i32, i32), screens: &[Scre
         mascot.places.retain(|kept| kept.screen != place.screen);
         mascot.places.insert(0, place);
     }
+}
+
+/// The place at the closest side of the desktop, left or right, where nothing is seen of a mascot of this size. Only the empty edge of its window is still on the screen: desktops hardly draw windows that are outside. None without a screen.
+pub fn outside(middle: (i32, i32), size: i32, screens: &[Screen]) -> Option<(i32, i32)> {
+    let beside = |area: Area| (area.y..area.y + area.height).contains(&middle.1);
+    let level: Vec<Area> = screens.iter().map(|screen| screen.area).collect();
+    let mut areas: Vec<Area> = level.iter().copied().filter(|&area| beside(area)).collect();
+    if areas.is_empty() {
+        areas = level;
+    }
+    let left = areas.iter().map(|area| area.x).min()?;
+    let right = areas.iter().map(|area| area.right()).max()?;
+    let half = size / 2 - EDGE;
+    let x = if middle.0 - left < right - middle.0 {
+        left - half
+    } else {
+        right + half
+    };
+    Some((x, middle.1))
 }
 
 /// The distance from which a camera with this opening angle, in degrees, sees everything up to `reach` around the point it looks at.
@@ -112,6 +134,15 @@ mod tests {
         small.free.width = 1280;
         small.free.height = 660;
         assert_eq!(middle(&mascot, &[small]), Some((0, 0)));
+    }
+
+    #[test]
+    fn riggy_leaves_through_the_closest_side_of_the_whole_desktop() {
+        let both = [screen("main", 0), screen("second", 1920)];
+        assert_eq!(outside((1700, 800), 400, &both), Some((-198, 800)));
+        assert_eq!(outside((2200, 800), 400, &both), Some((4038, 800)));
+        assert_eq!(outside((1700, 800), 400, &both[..1]), Some((2118, 800)));
+        assert_eq!(outside((1700, 800), 400, &[]), None);
     }
 
     #[test]

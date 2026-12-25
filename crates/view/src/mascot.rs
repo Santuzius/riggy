@@ -93,6 +93,14 @@ pub struct MascotWindow {
     anchor: (i32, i32),
     /// Riggy follows the mouse or is still on its way.
     flight: Option<Flight>,
+    /// The user has begun the flight, so Riggy stays where it leads.
+    by_hand: bool,
+    /// Where Riggy waits outside of the desktop until its window is there, and for how many pictures it has done so.
+    entrance: Option<((i32, i32), u8)>,
+    /// Riggy is not wanted any more and leaves the desktop there.
+    exit: Option<(i32, i32)>,
+    /// What the user had changed just before that.
+    farewell: Option<MascotSettings>,
     /// The user has taken hold of Riggy while its size was still changing.
     hurries: bool,
     outlined: Option<Instant>,
@@ -129,6 +137,7 @@ impl INode for MascotWindow {
         self.watch_surroundings();
         self.change_size(delta as f32);
         self.turn();
+        self.enter();
         self.fly(delta as f32);
         self.keep_moves_quiet();
         // Before the core has told the settings there is no picture, and while the screen is locked no new one.
@@ -172,11 +181,16 @@ impl MascotWindow {
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outlined = None;
-            self.flight = None;
+            if let Some(flight) = &mut self.flight {
+                flight.release();
+            }
             let mut window = self.window();
             window.set_mouse_passthrough_polygon(&PackedVector2Array::new());
             window.set_flag(Flags::MOUSE_PASSTHROUGH, click_through);
             self.offer_large_window(!click_through);
+        }
+        if self.exit.take().is_some() {
+            self.fly_home();
         }
         if !self.is_handled() && self.settings.as_ref() != Some(mascot) {
             self.settings = Some(mascot.clone());
@@ -186,6 +200,9 @@ impl MascotWindow {
 
     /// What the user has changed, once they are done with it.
     pub fn change(&mut self) -> Option<MascotSettings> {
+        if self.farewell.is_some() {
+            return self.farewell.take();
+        }
         if self.changed?.elapsed() < SETTLED || !self.zoom.rests() || self.flight.is_some() {
             return None;
         }
@@ -231,7 +248,90 @@ impl MascotWindow {
             return;
         };
         self.place_window(size as i32, middle);
-        self.figure.set_visible(true);
+        if !self.figure.is_visible() {
+            let outside = placement::outside(middle, size as i32, &self.surroundings.screens);
+            self.entrance = outside.map(|place| (place, 0));
+        }
+    }
+
+    /// Lets Riggy fly in from the side of the desktop when it appears.
+    fn enter(&mut self) {
+        /// For how many pictures it waits for a window that does not go where it should.
+        const PATIENCE: u8 = 120;
+        let Some((outside, pictures)) = self.entrance else {
+            return;
+        };
+        if self.moves.is_none() {
+            // Without an X server there are no places.
+            self.entrance = None;
+            self.figure.set_visible(true);
+            return;
+        }
+        let there = self.middle_of_window() == outside;
+        if there || pictures > PATIENCE {
+            self.entrance = None;
+            self.figure.set_visible(true);
+            self.flight = Some(Flight::from(self.middle()));
+            self.fly_home();
+        } else {
+            self.entrance = Some((outside, pictures + 1));
+            self.put_window(outside);
+        }
+    }
+
+    /// Flies to the place the settings name.
+    fn fly_home(&mut self) {
+        let screens = &self.surroundings.screens;
+        let home = self.settings.as_ref();
+        let home = home.and_then(|mascot| placement::middle(mascot, screens));
+        if let (Some((x, y)), Some(flight)) = (home, &mut self.flight) {
+            self.by_hand = false;
+            flight.head_for(Vector2::new(x as f32, y as f32));
+        }
+    }
+
+    /// Leaves the desktop through its closest side. Afterwards nothing is shown any more, unless Riggy is wanted again before that.
+    pub fn fly_away(&mut self) {
+        if self.exit.is_some() {
+            return;
+        }
+        let place = match &self.flight {
+            Some(flight) if self.by_hand => flight.goal(),
+            _ => self.middle(),
+        };
+        let screens = &self.surroundings.screens;
+        if self.changed.take().is_some()
+            && let Some(mascot) = &mut self.settings
+        {
+            placement::remember(mascot, whole(place), screens);
+            self.farewell = Some(mascot.clone());
+        }
+        let size = self.settings.as_ref().map_or(0, |kept| kept.size as i32);
+        let from = self.middle();
+        let exit = placement::outside(whole(from), size, screens);
+        let exit = exit.filter(|_| self.figure.is_visible() && self.number.is_some());
+        self.entrance = None;
+        self.turning = None;
+        self.by_hand = false;
+        self.hurries = !self.zoom.rests();
+        // Without a way out Riggy is gone at once.
+        self.exit = Some(exit.unwrap_or_else(|| whole(from)));
+        self.flight = exit.map(|(x, y)| {
+            let mut flight = self.flight.unwrap_or_else(|| Flight::from(from));
+            // Beyond the side, so that it does not become slow before it is gone.
+            let beyond = (x as f32 - from.x).signum() * size as f32;
+            flight.head_for(Vector2::new(x as f32 + beyond, y as f32));
+            flight
+        });
+    }
+
+    /// Riggy has left the desktop.
+    pub fn is_gone(&self) -> bool {
+        let (Some((exit, _)), Some(flight)) = (self.exit, &self.flight) else {
+            return self.exit.is_some();
+        };
+        let (now, goal) = (flight.middle().x, flight.goal().x);
+        (goal - exit as f32) * (now - exit as f32) >= 0.0
     }
 
     fn place_window(&mut self, size: i32, middle: (i32, i32)) {
@@ -384,10 +484,15 @@ impl MascotWindow {
         self.surroundings = surroundings;
         if moved && !self.is_handled() {
             self.arrange();
+        } else if moved && !self.by_hand && self.exit.is_none() {
+            self.fly_home();
         }
     }
 
     fn press(&mut self, event: &Gd<InputEventMouseButton>) {
+        if self.exit.is_some() {
+            return;
+        }
         let pressed = event.is_pressed();
         // Both windows have Riggy in their middle. Where the mouse is now does not help: it may have gone on since.
         let window = if event.get_window_id() == i64::from(self.large_window.get_window_id()) {
@@ -414,6 +519,7 @@ impl MascotWindow {
         let middle = self.middle();
         let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
         flight.hold(point);
+        self.by_hand = true;
     }
 
     /// The middle of Riggy on the screens.
@@ -442,10 +548,17 @@ impl MascotWindow {
             self.outlined = None;
         }
         if middle != before {
-            self.changed = Some(Instant::now());
-            if let (Some(number), Some(manager)) = (self.number, &self.manager) {
-                manager.place(number, Area::around(middle, self.window_size));
+            if self.by_hand {
+                self.changed = Some(Instant::now());
             }
+            self.put_window(middle);
+        }
+    }
+
+    /// Moves the window without a change of its size.
+    fn put_window(&self, middle: (i32, i32)) {
+        if let (Some(number), Some(manager)) = (self.number, &self.manager) {
+            manager.place(number, Area::around(middle, self.window_size));
         }
     }
 
