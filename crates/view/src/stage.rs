@@ -48,6 +48,10 @@ impl INode3D for Stage {
                 Err(err) => self.leave(&err.to_string()),
             }
         }
+        if self.mascot.bind().is_gone() {
+            self.leave("Riggy is not shown any more");
+            return;
+        }
         self.pass_on_voice();
         let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
         let (change, turning, flight) = {
@@ -76,7 +80,7 @@ impl Stage {
                 self.avatar.dyn_bind_mut().show_mood(self.mood);
             }
             Event::View(settings) if settings.shown == View::Off => {
-                self.leave("Riggy is not shown any more");
+                self.mascot.bind_mut().fly_away();
             }
             Event::View(settings) => {
                 self.avatar.dyn_bind_mut().dress(&settings.look);

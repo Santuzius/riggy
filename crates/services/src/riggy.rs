@@ -100,9 +100,10 @@ impl Riggy {
         self.views.fetch_sub(1, Ordering::Relaxed);
     }
 
-    /// A view is open.
+    /// A view is open and stays so. One that is switched off may still need a moment to close.
     pub fn seen(&self) -> bool {
-        self.views.load(Ordering::Relaxed) > 0
+        let wanted = self.settings.lock().unwrap().view.shown != View::Off;
+        wanted && self.views.load(Ordering::Relaxed) > 0
     }
 
     /// Shows Riggy there, also if its view has crashed meanwhile.
