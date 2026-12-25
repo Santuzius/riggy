@@ -214,8 +214,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [ ] A script reads the same pages the old and the new way and compares the text; load-more, pagination, forms and rows are tested on real pages
 		- [ ] Windows with Edge, tested by the user
 		- [ ] Into `main` with the old way as the default and a setting for the new one; the default changes later. Playwright stays as an optional extra for scripts with `--python`.
-		- [ ] One command, `agent-web-renderer`, instead of `web-renderer` and `agent-browser` (a tool by Vercel has that name too): `agent-web-renderer URL` reads, `agent-web-renderer browser` starts the agent browser. `web-renderer` stays as a second name until the user's setup is switched over.
-		- [ ] `agent-web-renderer browser` in Python instead of a Linux script and the Home Manager module: starts the chosen browser with its own profile, installs the extensions and adds the entry in the application menu, also on Windows and with Chrome or Edge
+		- [x] One command, `agent-web-renderer`, instead of `web-renderer` and `agent-browser` (a tool by Vercel has that name too): `agent-web-renderer URL` reads, `agent-web-renderer browser` starts the agent browser. `web-renderer` stays as a second name until the user's setup is switched over.
+		- [x] `agent-web-renderer browser` in Python instead of a Linux script and the Home Manager module: finds and starts the chosen browser with its own profile, installs Browser MCP and adds the entry in the application menu (`list`, `use`, `exec`, `menu`). Tested on Linux with Vivaldi only.
+		- [ ] Extensions: Vivaldi, Brave and Chromium on Linux and all browsers on macOS install them from a file in the profile (from Chromium's source; only Vivaldi tested). Chrome and Edge on Linux do not read it, and on Windows only the registry works, which would reach the user's own profile too: there the store page opens at the first start and the user clicks "Add". Consent-O-Matic and Fingerprint Spoofer as a choice are still missing.
+		- [ ] Entry in the start menu on Windows
 		- [ ] The same name for the folders and the window class: one profile per browser in `~/.config/agent-web-renderer/<browser>/`, settings next to them, cache in `~/.cache/agent-web-renderer/`. The present profile in `~/.config/agent-browser/` is copied when the user's system switches to the new version, with the browser closed, and deleted only after the sign-ins have been checked.
 	2. [ ] `riggy-browser`, the second MCP server: passes on the tools of `web-renderer` and Browser MCP, which run as child processes, several calls side by side. New tool `show_page(url, reason, text)` with the reasons `sign_in`, `check` and `result`. Tools whose program is missing are not offered.
 	3. [ ] The core starts the browser at the first need by calling `agent-web-renderer browser`, minimised, with the profile, DevTools port, window class and extensions of today (Browser MCP, Consent-O-Matic, Fingerprint Spoofer; each can be unticked). The command finds it on its port, so there is never a second one.
@@ -231,7 +233,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
 		- [x] Core, view and speech server
-		- [ ] `web-renderer`, or how it gets installed, once its size without its own Chromium is known. To be tested on NixOS too, since it no longer has a Nix package of its own; if needed, Riggy's flake packages it.
+		- [ ] `web-renderer`, or how it gets installed, once its size without its own Chromium is known. On NixOS `uv tool install` works without a Nix package (tested; it takes Playwright from nixpkgs).
 	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS.
 	4. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
 	5. [ ] New README with screenshots and setup
