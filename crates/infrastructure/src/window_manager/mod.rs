@@ -1,4 +1,4 @@
-//! The mascot's window on X11 or Xwayland: what Godot has no functions for. The findings behind it are in `doc/architecture.md`.
+//! The view's windows on X11 or Xwayland: what Godot has no functions for. The findings behind it are in `doc/architecture.md`.
 
 mod focus;
 mod hints;
@@ -16,7 +16,7 @@ use x11rb::rust_connection::RustConnection;
 use zbus::blocking::Connection as Bus;
 
 pub use self::focus::open_without_focus;
-use self::hints::{place, set_hints, show_on_all_desktops};
+use self::hints::{bring_forward, place, set_hints, show_on_all_desktops};
 use self::screens::{is_locked, screens};
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
@@ -33,8 +33,8 @@ pub struct X11Desktop {
     surroundings: Arc<Mutex<Surroundings>>,
     /// Where KWin reads the script from that is run once.
     script: PathBuf,
-    /// The connection for moving windows, with the number of its screen.
-    mover: Option<(RustConnection, usize)>,
+    /// The connection for messages about windows, with the number of its screen.
+    messenger: Option<(RustConnection, usize)>,
 }
 
 impl X11Desktop {
@@ -62,7 +62,7 @@ impl X11Desktop {
         Self {
             surroundings,
             script: runtime.join("all-desktops.js"),
-            mover: x11rb::connect(None).ok(),
+            messenger: x11rb::connect(None).ok(),
         }
     }
 }
@@ -80,10 +80,18 @@ impl WindowManager for X11Desktop {
     }
 
     fn place(&self, window: u32, area: Area) {
-        if let Some((x11, screen)) = &self.mover
+        if let Some((x11, screen)) = &self.messenger
             && let Err(err) = place(x11, *screen, window, area)
         {
             eprintln!("riggy-view: the window stays where it is: {err}");
+        }
+    }
+
+    fn bring_forward(&self, window: u32) {
+        if let Some((x11, screen)) = &self.messenger
+            && let Err(err) = bring_forward(x11, *screen, window)
+        {
+            eprintln!("riggy-view: the window stays behind others: {err}");
         }
     }
 

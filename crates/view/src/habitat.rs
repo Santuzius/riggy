@@ -1,6 +1,7 @@
 //! Where an avatar lives: on the desktop or in a room.
 
-use godot::classes::Engine;
+use godot::classes::display_server::HandleType;
+use godot::classes::{DisplayServer, Engine};
 use godot::obj::Singleton;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
@@ -36,6 +37,12 @@ pub trait Habitat {
     fn fill_monitors(&mut self, _contents: &[Content]) {}
     /// Riggy gives off this light.
     fn light_up(&mut self, _glow: Glow) {}
+}
+
+/// The X11 number of the first window of this process. None without an X server.
+pub fn window_number() -> Option<u32> {
+    let number = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
+    u32::try_from(number).ok().filter(|&number| number > 0)
 }
 
 /// Draws this many pictures per second from now on.

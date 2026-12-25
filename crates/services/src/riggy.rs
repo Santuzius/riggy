@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Message};
 use riggy_domain::language::Language;
@@ -17,6 +18,9 @@ use crate::audience::Audience;
 use crate::pronunciation::spoken_text;
 use crate::sessions::Sessions;
 use crate::speech::{Speech, SpeechQueue};
+
+/// How long a room may take to start and still ride to the settings that were asked for before.
+const ROOM_START: Duration = Duration::from_secs(20);
 
 /// What Riggy works with, chosen where it starts.
 pub struct Ports {
@@ -41,6 +45,8 @@ pub struct Riggy {
     views: AtomicUsize,
     /// What a click on the tray icon brings back.
     last_view: Mutex<View>,
+    /// When the settings were asked for in a room that may still be starting.
+    settings_asked: Mutex<Option<Instant>>,
     sessions: Mutex<Sessions>,
     audience: Arc<Audience>,
     speech: SpeechQueue,
@@ -80,6 +86,7 @@ impl Riggy {
             offer,
             views: AtomicUsize::new(0),
             last_view,
+            settings_asked: Mutex::default(),
             sessions: Mutex::default(),
             audience,
             speech,
@@ -92,24 +99,29 @@ impl Riggy {
         self.change_settings(|settings| {
             settings.view.shown = shown_or_mascot(settings.view.shown);
         });
-        self.joined()
+        let asked = self.settings_asked.lock().unwrap().take();
+        let is_late = asked.is_some_and(|since| since.elapsed() < ROOM_START);
+        self.joined(is_late.then_some(Event::OpenSettings))
     }
 
     /// The events for a window with the settings alone, which counts as no view.
     pub fn settings_joined(&self) -> Receiver<Event> {
-        self.joined()
+        self.joined(None)
     }
 
-    fn joined(&self) -> Receiver<Event> {
+    /// The present state, then what else there is to tell.
+    fn joined(&self, more: Option<Event>) -> Receiver<Event> {
         let settings = self.settings.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
-        self.audience.joined(vec![
+        let mut present = vec![
             Event::Settings(Box::new(settings.clone())),
             Event::Words(self.store.words()),
             Event::Offer(self.offer.lock().unwrap().clone()),
             Event::Shown(sessions.shown().cloned()),
             Event::Monitors(sessions.contents()),
-        ])
+        ];
+        present.extend(more);
+        self.audience.joined(present)
     }
 
     /// A view has gone. The settings stay: it may have crashed, or the user logs out.
@@ -139,12 +151,17 @@ impl Riggy {
         self.show(view);
     }
 
-    /// Shows the settings: on their monitor if the user sees the room, otherwise in a window.
+    /// Shows the settings: on their monitor if Riggy is shown in the room, otherwise in a window.
     pub fn open_settings(&self) {
         // A window that is open already comes to the front.
         self.audience.tell(&Event::OpenSettings);
         self.audience.tell(&Event::Words(self.store.words()));
-        if !(self.seen() && self.settings().view.shown.is_room()) {
+        let view = self.settings().view;
+        if view.shown.is_room() {
+            *self.settings_asked.lock().unwrap() = Some(Instant::now());
+            // It may have crashed meanwhile.
+            self.view.run(view.stage());
+        } else {
             self.view.open_settings();
         }
     }
@@ -513,10 +530,20 @@ mod tests {
         riggy.open_settings();
         assert_eq!(opened(), 1);
         riggy.show(View::Window);
-        let events = riggy.view_joined();
+        let asked = |events: &Receiver<Event>| {
+            let asked = events
+                .try_iter()
+                .filter(|event| *event == Event::OpenSettings);
+            asked.count()
+        };
+        // The room is still starting.
         riggy.open_settings();
+        let events = riggy.view_joined();
+        assert_eq!(asked(&events), 1);
+        assert_eq!(asked(&riggy.view_joined()), 0);
+        riggy.open_settings();
+        assert_eq!(asked(&events), 1);
         assert_eq!(opened(), 1);
-        assert!(events.try_iter().any(|event| event == Event::OpenSettings));
     }
 
     #[test]

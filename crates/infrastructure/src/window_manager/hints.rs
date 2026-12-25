@@ -1,4 +1,4 @@
-//! What the window manager is told about the mascot's window.
+//! What the window manager is told about the view's windows.
 
 use std::path::Path;
 use std::time::Duration;
@@ -34,6 +34,18 @@ pub(super) fn place(x11: &RustConnection, screen: usize, window: u32, area: Area
     let root = x11.setup().roots[screen].root;
     x11.send_event(false, root, to_manager(), message)?;
     x11.flush()?;
+    Ok(())
+}
+
+pub(super) fn bring_forward(x11: &RustConnection, screen: usize, window: u32) -> Outcome<()> {
+    /// Window managers keep a program from pushing itself in front of others, but not the user.
+    const USER: u32 = 2;
+    let kind = atom(x11, "_NET_ACTIVE_WINDOW")?;
+    let message = ClientMessageEvent::new(32, window, kind, [USER, 0, 0, 0, 0]);
+    let root = x11.setup().roots[screen].root;
+    x11.send_event(false, root, to_manager(), message)?;
+    // The connection may end right after this.
+    x11.get_input_focus()?.reply()?;
     Ok(())
 }
 

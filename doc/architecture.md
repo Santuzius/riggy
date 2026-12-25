@@ -42,7 +42,7 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 
 | Part | Does |
 |---|---|
-| `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, free areas of the screens, screen lock |
+| `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, bringing a window to the front, free areas of the screens, screen lock |
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
 | `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `projection.rs` makes their meshes and light |
@@ -62,7 +62,7 @@ And those of the adapters:
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card |
 | `sound/` | loudspeakers, tempo, loudness |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it |
-| `window_manager/` | the mascot's window on X11 or Xwayland: start without focus, hints, screens |
+| `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens |
 
 ## Gaps left open on purpose
 
