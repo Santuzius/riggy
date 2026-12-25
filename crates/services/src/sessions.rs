@@ -1,6 +1,8 @@
 //! The connected agents. Riggy shows the one that spoke last.
 
-use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page};
+use std::time::Instant;
+
+use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::monitors::Content;
 
 #[derive(Default)]
@@ -15,6 +17,8 @@ struct Connected {
     ancestors: Vec<u32>,
     /// Its server with the browser tools has started the session, since the agent has not spoken yet.
     only_browses: bool,
+    /// When the agent told its state.
+    said: Instant,
 }
 
 impl Connected {
@@ -47,38 +51,58 @@ impl Sessions {
                     .first()
                     .is_some_and(|program| known.ancestors.contains(program)))
         });
-        self.take_over(agent, message.state, &message.text, false);
+        self.take_over(agent, message.state, Instant::now(), &message.text, false);
     }
 
     /// An agent shows the user a page, through a server of its own. Returns the agent it belongs to: the one that was started by the same program, or else a new one.
     pub fn showed(&mut self, browser: &Caller, page: &Page) -> AgentId {
+        let agent = self.agent_of(browser).map(|known| {
+            let caller = Caller {
+                id: known.session.id,
+                name: known.session.name.clone(),
+                ancestors: known.ancestors.clone(),
+            };
+            (caller, known.session.state, known.said, known.only_browses)
+        });
+        let now = Instant::now();
+        let (agent, state, said, only_browses) =
+            agent.unwrap_or_else(|| (browser.clone(), AgentState::Working, now, true));
+        let (state, said) = if page.reason.needs_user() {
+            (AgentState::Question, now)
+        } else {
+            (state, said)
+        };
+        self.take_over(&agent, state, said, &page.text, only_browses);
+        agent.id
+    }
+
+    /// What the agent has said last that it is doing, asked by its server with the browser tools.
+    pub fn last_said(&self, browser: &Caller) -> Option<Said> {
+        self.agent_of(browser).map(|known| Said {
+            state: known.session.state,
+            ago: known.said.elapsed(),
+        })
+    }
+
+    /// The agent that a server with the browser tools belongs to.
+    fn agent_of(&self, browser: &Caller) -> Option<&Connected> {
         // The newest wins if several are equally close.
-        let agent = self
-            .agents
+        self.agents
             .iter()
             .rev()
             .filter_map(|known| Some((known.distance(browser)?, known)))
             .min_by_key(|(distance, _)| *distance)
-            .map(|(_, known)| {
-                let caller = Caller {
-                    id: known.session.id,
-                    name: known.session.name.clone(),
-                    ancestors: known.ancestors.clone(),
-                };
-                (caller, known.session.state, known.only_browses)
-            });
-        let (agent, state, only_browses) =
-            agent.unwrap_or_else(|| (browser.clone(), AgentState::Working, true));
-        let state = if page.reason.needs_user() {
-            AgentState::Question
-        } else {
-            state
-        };
-        self.take_over(&agent, state, &page.text, only_browses);
-        agent.id
+            .map(|(_, known)| known)
     }
 
-    fn take_over(&mut self, agent: &Caller, state: AgentState, text: &str, only_browses: bool) {
+    fn take_over(
+        &mut self,
+        agent: &Caller,
+        state: AgentState,
+        said: Instant,
+        text: &str,
+        only_browses: bool,
+    ) {
         self.left(agent.id);
         self.trial = None;
         self.agents.push(Connected {
@@ -90,6 +114,7 @@ impl Sessions {
             },
             ancestors: agent.ancestors.clone(),
             only_browses,
+            said,
         });
     }
 
@@ -134,6 +159,8 @@ impl Sessions {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use riggy_domain::agent::PageReason;
     use riggy_domain::language::Language;
 
@@ -198,8 +225,18 @@ mod tests {
     fn a_result_leaves_the_state_as_it_is() {
         let mut sessions = Sessions::default();
         sessions.spoke(&agent(1, "Codex"), &message(AgentState::Done));
-        sessions.showed(&browser(2, "Codex", &[101]), &page(PageReason::Result));
+        let browser = browser(2, "Codex", &[101]);
+        std::thread::sleep(Duration::from_millis(2));
+        let before = Instant::now();
+        sessions.showed(&browser, &page(PageReason::Result));
         assert_eq!(sessions.shown().unwrap().state, AgentState::Done);
+        let said = sessions.last_said(&browser).unwrap();
+        assert_eq!(said.state, AgentState::Done);
+        assert!(said.ago > before.elapsed());
+        sessions.showed(&browser, &page(PageReason::SignIn));
+        let said = sessions.last_said(&browser).unwrap();
+        assert_eq!(said.state, AgentState::Question);
+        assert!(said.ago <= before.elapsed());
     }
 
     #[test]
@@ -212,6 +249,7 @@ mod tests {
             assert_eq!(shown, AgentId(2));
         }
         assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.last_said(&self::browser(4, "Zed", &[101])), None);
         sessions.spoke(&agent(3, "Claude Code"), &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().id, AgentId(3));
         assert_eq!(sessions.contents().len(), 2);

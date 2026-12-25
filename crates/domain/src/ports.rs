@@ -5,7 +5,7 @@ use std::io::{BufRead, Write};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use crate::agent::{AgentId, Caller, Message, Page};
+use crate::agent::{AgentId, Caller, Message, Page, Said};
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
@@ -17,6 +17,8 @@ pub trait AgentEvents: Send + Sync {
     fn spoke(&self, agent: &Caller, message: Message) -> Answer;
     /// The agent wants the user to see a page, through its server with the browser tools. An error if the page cannot be opened.
     fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String>;
+    /// What the agent has said last that it is doing, for its server with the browser tools; none if it has said nothing yet.
+    fn last_said(&self, agent: &Caller) -> Option<Said>;
     /// The agent is gone.
     fn left(&self, agent: AgentId);
 }

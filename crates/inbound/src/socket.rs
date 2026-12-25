@@ -117,6 +117,7 @@ fn serve_agent(
                     Err(reason) => Event::Trouble(reason),
                 },
             )?,
+            Request::LastSaid => send(stream, &Event::LastSaid(riggy.last_said(agent)))?,
             _ => {}
         }
     }

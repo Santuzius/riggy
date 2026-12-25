@@ -1,6 +1,7 @@
 //! Programs of others that agents reach through Riggy.
 
 use std::io::BufReader;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -32,7 +33,11 @@ impl ToolProgram for PipedProgram {
 
     fn start(&self) -> Result<Pipes, String> {
         let mut command = command(&self.command)?;
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        // In a group of its own, since a Ctrl+C in the agent's terminal would end it before its tabs are closed.
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .process_group(0);
         let (sender, pipes) = mpsc::channel();
         // The program ends with the thread that has started it, so that one waits for its end.
         std::thread::spawn(move || match bound_child(&mut command) {

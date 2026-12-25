@@ -21,6 +21,7 @@ use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::child;
+use riggy_infrastructure::processes::signals::EndSignals;
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
@@ -157,7 +158,22 @@ fn mcp_server(server: Server) -> Outcome {
                 browser: Box::new(RenderersBrowser),
             };
             let browsing = Browsing::new(&connect, &present_settings, programs);
-            mcp::serve(&browsing, input, output)?;
+            let mut signals = EndSignals::new()?;
+            std::thread::scope(|scope| {
+                scope.spawn(|| browsing.tidy_up());
+                // An agent may close the input, send a signal, or do one after the other.
+                scope.spawn(|| {
+                    signals.wait();
+                    browsing.leave();
+                    std::process::exit(0);
+                });
+                if let Err(err) = mcp::serve(&browsing, input, output) {
+                    eprintln!("riggy: {err}");
+                }
+                browsing.leave();
+                // The thread above still waits.
+                std::process::exit(0);
+            });
         }
     }
     Ok(())

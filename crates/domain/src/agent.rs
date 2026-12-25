@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +88,13 @@ pub struct Message {
     pub text: String,
     pub language: Language,
     pub state: AgentState,
+}
+
+/// What an agent has said last that it is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub state: AgentState,
+    pub ago: Duration,
 }
 
 /// A web page an agent wants the user to see.

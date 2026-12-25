@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 pub mod browsing;
 mod passing;
 pub mod speaking;
+mod tabs;
 
 /// The revision without a handshake.
 const MODERN_VERSION: &str = "2026-07-28";

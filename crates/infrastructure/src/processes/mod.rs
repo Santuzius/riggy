@@ -3,5 +3,6 @@
 pub mod ancestors;
 pub mod child;
 pub mod graphics;
+pub mod signals;
 pub mod tools;
 pub mod view;

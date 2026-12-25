@@ -34,6 +34,16 @@ Tools whose program is missing are not offered. Calls run side by side, so a slo
 
 The page opens in a new tab of the agent browser, whose window comes to the front. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose `riggy-mcp` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
 
+Nothing has to be cleaned up by the agent:
+
+| What | Closes |
+|---|---|
+| tabs the agent has opened with `browser` | 30 seconds after `done`, 5 minutes after their last use while it works, or at once when the agent leaves; not while it waits for the user (`question`, `plan`) |
+| a page of `show_page`, and tabs the user has opened | only when the user closes them |
+| the agent browser | 5 minutes after its last page was closed (agent-web-renderer sees to this, also without Riggy) |
+
+If a helper of the agent still uses a tab after `done`, the 5 minutes count. Sign-ins survive the end of the browser.
+
 Other commands for the two programs go into `settings.toml`, for example where Node.js is not in `PATH`:
 
 ```toml
