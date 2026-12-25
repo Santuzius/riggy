@@ -1,0 +1,61 @@
+# The room
+
+Riggy's room is built by a script from a [layout](../assets/rooms/control_deck.toml) and the [Sci-fi Starter Kit](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/) by Creepy Cat. The kit's license allows its use in a finished program but not passing on its files, so neither the kit nor anything made from it is in this repository. Every developer builds the same room with one command.
+
+## Build it
+```bash
+scripts/build-room.sh            # the finished room
+scripts/build-room.sh --draft    # small and noisy light, for trying out a layout
+```
+
+Nix provides Blender, Godot and the denoiser (`nix develop .#room`). The script
+
+1. downloads the kit (229 MB, no login needed), checks its SHA-256 and unpacks it into `assets/private/`, which git ignores; a copy that is already there is used again,
+2. puts the pieces of the layout together, removes what nobody can see and bakes the light with Blender,
+3. lets Godot compress everything into one pack.
+
+| Result | Used by |
+|---|---|
+| `assets/private/rooms/control_deck.pck`, about 160 MB | `scripts/build-appimage.sh`, which puts it next to the programs as `rooms/control_deck.pck` |
+| `assets/private/drafts/control_deck.pck` | you, with `RIGGY_ROOM` |
+
+To see it in a core you have built yourself: `RIGGY_ROOM=$PWD/assets/private/rooms/control_deck.pck RIGGY_VIEW=scripts/riggy-view target/debug/riggy`, then choose the room in the tray. Without a room the tray does not offer one, and everything else stays the same.
+
+The light is kept in `assets/private/build/control_deck/light.npz` and baked again only when pieces, lamps or its quality change. Cameras, spots, ambient light and materials take seconds.
+
+`--gpu` bakes on an NVIDIA card, in about 8 minutes on a Quadro T1000. Blender has to find the driver (on NixOS `LD_LIBRARY_PATH=/run/opengl-driver/lib`), and compiles its program for the card at the first run, for which it needs `nvcc` in `PATH`. If `nvcc` misses headers, name their folders in `NVCC_PREPEND_FLAGS`.
+
+## Change the layout
+`assets/rooms/control_deck.toml` is in metres: x to the right, y away from the viewer, z up.
+
+| Entry | Meaning |
+|---|---|
+| `monitors` | the order in which Riggy uses the monitors; those without a picture are switched off |
+| `[[pieces]]` | a piece of the kit by its file name, or `Chair`; the kit's walls look to the left (`turn = 0`) and lie on a grid of 2 m. `screens` names the monitors of a console from left to right |
+| `[[screens]]` | a monitor of our own with a frame |
+| `[[lamps]]` | lit rectangles where the kit has lamps. The room is baked with them; Riggy, whom baked light does not reach, gets live lamps in the same places with the same brightness |
+| `ambient` | the light that the walls throw back onto Riggy; too dark, and Godot also hides the reflections on Riggy |
+| `[[cameras]]` | the views `wide` (16:9) and `tall` (9:16) |
+| `[[spots]]` | where Riggy floats: `home`, and `home_tall` in the narrow window |
+
+What the kit lacks is made in `scripts/room/furniture.py`, painted with the kit's own textures.
+
+## What every room has
+The view knows a room only by the names of its nodes, so any Godot scene with them is a room; [test_room.tscn](../godot/rooms/test_room.tscn) is the smallest one, and `RIGGY_ROOM=res://rooms/test_room.tscn` shows it.
+
+| Node | Content |
+|---|---|
+| `Cameras/wide`, `Cameras/tall` | `Camera3D`; without `tall` the narrow window uses `wide` |
+| `Monitors/*` | a `MeshInstance3D` with a `QuadMesh` each, in the order in which they are used. Riggy gives them their glass, picture and light. |
+| `Spots/home`, `Spots/home_tall` | `Marker3D` where Riggy floats |
+| `Light` | `LightmapGI`, if the light is baked |
+
+A pack `<name>.pck` holds its scene as `res://rooms/<name>/room.tscn`.
+
+## How the light works
+- **Baked:** Blender follows the light from four directions for each spot of the room. From these the script makes the pictures of a directional lightmap (`LightmapGIData`), so the relief of the walls is lit correctly. Godot's own baking cannot be started by a script.
+- **Metal** shows only reflections, and baked light has none. The room's metal is therefore half as metallic as in the kit.
+- **The kit's lamps stay dark in Godot's Mobile renderer** as they come, because their materials give a brightness in physical units, which the project does not use. The script writes materials of its own.
+- **Lightmap without a size:** Godot drops it as soon as the origin of the room is out of sight, so the view exempts it from this check (`instance_set_ignore_culling`).
+- **On Riggy**, whom baked light does not reach: live lamps where the baked ones were, as bright and in the same colour, and the even light `ambient`. Godot hides reflections where the even light is dark, so without it Riggy looks as if it stood under a spotlight in front of a photo.
+- **Live:** Riggy's lamps and hologram, the blinking lamps of the console and the monitors. A monitor casts as much light, and in the same colour, as its picture has on average.

@@ -29,17 +29,30 @@
 
       nixosModules.default = import ./nix/module.nix self;
 
-      # The Rust toolchain comes from rustup, pinned by rust-toolchain.toml; the shell adds Godot and what the crates link.
-      devShells.${system}.default = pkgs.mkShell {
-        nativeBuildInputs = [
-          pkgs.pkg-config
-          pkgs.godot_4
-          # libclang for signalsmith-stretch, which is written in C++.
-          pkgs.rustPlatform.bindgenHook
-        ];
-        buildInputs = [ pkgs.alsa-lib ];
-        # The linker that comes with Rust does not record where the libraries of Nix are, so the programs would not find libstdc++.
-        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-Clinker-features=-lld";
+      devShells.${system} = {
+        # The Rust toolchain comes from rustup, pinned by rust-toolchain.toml; the shell adds Godot and what the crates link.
+        default = pkgs.mkShell {
+          nativeBuildInputs = [
+            pkgs.pkg-config
+            pkgs.godot_4
+            # libclang for signalsmith-stretch, which is written in C++.
+            pkgs.rustPlatform.bindgenHook
+          ];
+          buildInputs = [ pkgs.alsa-lib ];
+          # The linker that comes with Rust does not record where the libraries of Nix are, so the programs would not find libstdc++.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-Clinker-features=-lld";
+        };
+
+        # For scripts/build-room.sh.
+        room = pkgs.mkShell {
+          packages = [
+            pkgs.blender
+            pkgs.godot_4
+            pkgs.openimagedenoise
+            pkgs.unzip
+          ];
+          RIGGY_ROOM_SHELL = 1;
+        };
       };
     };
 }

@@ -1,0 +1,221 @@
+# The control deck, built from pieces of the "Sci-fi Starter Kit". Metres; x to the right, y away from the viewer, z up. The back wall stands at y = 0, the floor is 6 m wide and 12 m long, with a window bay on the right.
+# `turn` in degrees: 90 = back wall, 0 = right wall, 180 = left wall, 270 = wall behind the viewer.
+
+# The order in which Riggy uses the monitors. Those without a picture are switched off.
+monitors = ["main", "console_right", "console_middle", "console_left"]
+
+# The light that the walls throw back onto Riggy. Godot also dims the reflections on Riggy where this light is weak.
+ambient = [1.1, 1.0, 0.85]
+
+# Back wall
+[[pieces]]
+piece = "Wall_Simple_01_Long"
+at = [0, 0, 0]
+turn = 90
+
+[[pieces]]
+piece = "Wall_Simple_01_InvertCoin"
+at = [-2, 0, 0]
+turn = 90
+
+[[pieces]]
+piece = "Wall_Simple_01_InvertCoin"
+at = [6, 2, 0]
+
+# Left wall. The part with the console stands a metre further out than the rest.
+[[pieces]]
+piece = "Wall_Simple_01_Long"
+at = [-1, -6, 0]
+turn = 180
+
+[[pieces]]
+piece = "Wall_Console_01_Large"
+at = [-1, -6, 0]
+turn = 180
+screens = ["console_left", "console_middle", "console_right"]
+
+[[pieces]]
+piece = "Wall_Simple_02_Long"
+at = [0, -12, 0]
+turn = 180
+
+[[pieces]]
+piece = "Wall_Gear_03_Half"
+at = [0, -12, 0]
+turn = 180
+
+# Right wall
+[[pieces]]
+piece = "Porthole_01_Long"
+at = [6, 0, 0]
+
+[[pieces]]
+piece = "Wall_Simple_03_Long"
+at = [6, -6, 0]
+
+[[pieces]]
+piece = "Wall_Pipes_02_Large"
+at = [6, -6, 0]
+
+# Behind the viewer
+[[pieces]]
+piece = "Wall_Simple_05_Long"
+at = [6, -12, 0]
+turn = 270
+
+[[pieces]]
+piece = "Door_Vert_01"
+at = [6, -12, 0]
+turn = 270
+
+[[pieces]]
+piece = "Wall_Simple_01_InvertCoin"
+at = [0, -14, 0]
+turn = 180
+
+[[pieces]]
+piece = "Wall_Simple_01_InvertCoin"
+at = [8, -12, 0]
+turn = 270
+
+# Floor and ceiling
+[[pieces]]
+piece = "Floor_Squared_02_6x6"
+at = [6, -6, 0]
+turn = 180
+
+[[pieces]]
+piece = "Floor_Pipes_01"
+at = [6, -6, -0.33]
+turn = 180
+
+[[pieces]]
+piece = "Floor_Squared_01_6x6"
+at = [0, -6, 0]
+
+[[pieces]]
+piece = "Floor_Third_01_Strip_2x6"
+at = [-3.97, 0, 0]
+
+[[pieces]]
+piece = "Roof_Squared_02_6x6"
+at = [-6, 0, 4]
+
+[[pieces]]
+piece = "Roof_Glass_01_6x6"
+at = [0, 0, 4]
+
+[[pieces]]
+piece = "Roof_Squared_01_6x6"
+at = [0, -6, 4]
+
+[[pieces]]
+piece = "Light_Corridor_01"
+at = [3, -9, 4]
+
+# Things
+[[pieces]]
+piece = "Chair"
+at = [0.05, -3.0, 0]
+turn = 150
+scale = 1.2
+
+# The landing pad
+[[pieces]]
+piece = "Airing_01"
+at = [5.15, -1.35, 0.0]
+tilt = 180
+scale = 0.2
+
+[[pieces]]
+piece = "Crate_01"
+at = [8.0, -0.65, 0]
+turn = 84
+
+[[pieces]]
+piece = "Crate_01"
+at = [7.2, -2.5, 0]
+turn = 24
+scale = 0.7
+
+[[screens]]
+name = "main"
+at = [3, 0.62, 2.28]
+turn = 90
+size = [3.2, 1.8]
+
+# The light comes only from where the kit has lamps: the room is baked with it, and Riggy, whom baked light does not reach, gets live lamps in the same places.
+# Back wall, left and right
+[[lamps]]
+at = [1.5, 0.74, 3.22]
+to = [1.5, -0.5, 0]
+size = [1.7, 0.3]
+color = [0.5, 0.92, 1]
+watts = 58
+
+[[lamps]]
+at = [4.35, 0.74, 3.22]
+to = [4.35, -0.5, 0]
+size = [1.7, 0.3]
+color = [0.5, 0.92, 1]
+watts = 58
+
+# Above the window bay, towards the landing pad
+[[lamps]]
+at = [6.85, -1.6, 3.7]
+to = [4.6, -1.8, 0]
+size = [1.4, 0.2]
+color = [0.36, 0.9, 1]
+watts = 125
+
+[[lamps]]
+at = [6.85, -4.38, 3.7]
+to = [4.2, -3.6, 0]
+size = [1.2, 0.2]
+color = [0.36, 0.9, 1]
+watts = 85
+
+# Above the console
+[[lamps]]
+at = [-1.72, -1.6, 3.22]
+to = [0.2, -1.8, 0]
+size = [1.6, 0.3]
+color = [0.5, 0.92, 1]
+watts = 38
+
+[[lamps]]
+at = [-1.72, -4.4, 3.22]
+to = [0.2, -4.2, 0]
+size = [1.7, 0.3]
+color = [0.5, 0.92, 1]
+watts = 45
+
+# The warm lamp behind the viewer
+[[lamps]]
+at = [2.8, -9, 3.6]
+to = [3, -8, 0]
+size = [0.6, 2.8]
+color = [1, 0.77, 0.52]
+watts = 150
+
+[[cameras]]
+name = "wide"
+at = [4.0, -9.4, 2.0]
+to = [2.75, 0, 1.75]
+height = 44
+
+[[cameras]]
+name = "tall"
+at = [3.5, -9.2, 1.9]
+to = [3.4, 0, 1.9]
+height = 62
+
+[[spots]]
+name = "home"
+at = [5.15, -1.35, 1.35]
+to = [4, -9.4, 2]
+
+[[spots]]
+name = "home_tall"
+at = [5.15, -1.35, 1.35]
+to = [3.5, -9.2, 1.9]
