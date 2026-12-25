@@ -12,7 +12,7 @@ Usage:
   riggy                                start Riggy
   riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
   riggy settings                       open the settings
-  riggy browser [URL]                  bring the browser of the agents to the front, with URL in a new tab if given
+  riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, question, plan or done) or while it is idle, until an agent speaks again
   riggy show speaking [--language CODE] [TEXT]
                                        the same as say, with a text of its own if there is none
@@ -30,7 +30,7 @@ pub enum Invocation {
     Core,
     Settings,
     /// The browser of the agents, with this address in a new tab.
-    Browser(Option<String>),
+    Browse(Option<String>),
     Mcp(Server),
     McpHelp(Server),
     Say {
@@ -74,18 +74,18 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         None => Ok(Invocation::Core),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
         Some("settings") => Ok(Invocation::Settings),
-        Some("browser") => browser(args),
+        Some("browse") => browse(args),
         Some("say") => say(args, None),
         Some("show") => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
 }
 
-fn browser(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+fn browse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     match (args.next(), args.next()) {
         (Some(option), _) if option.starts_with('-') => Err(format!("unknown option {option:?}")),
-        (url, None) => Ok(Invocation::Browser(url)),
-        (_, Some(more)) => Err(format!("{more:?} is too much: browser takes one address")),
+        (url, None) => Ok(Invocation::Browse(url)),
+        (_, Some(more)) => Err(format!("{more:?} is too much: browse takes one address")),
     }
 }
 
@@ -185,14 +185,14 @@ mod tests {
     }
 
     #[test]
-    fn browser_takes_one_address_or_none() {
-        assert_eq!(parsed("riggy browser"), Ok(Invocation::Browser(None)));
+    fn browse_takes_one_address_or_none() {
+        assert_eq!(parsed("riggy browse"), Ok(Invocation::Browse(None)));
         assert_eq!(
-            parsed("riggy browser example.org"),
-            Ok(Invocation::Browser(Some("example.org".into())))
+            parsed("riggy browse example.org"),
+            Ok(Invocation::Browse(Some("example.org".into())))
         );
-        assert!(parsed("riggy browser a.org b.org").is_err());
-        assert!(parsed("riggy browser --help").is_err());
+        assert!(parsed("riggy browse a.org b.org").is_err());
+        assert!(parsed("riggy browse --help").is_err());
     }
 
     #[test]
