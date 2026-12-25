@@ -1,8 +1,7 @@
 //! The two windows that show the mascot, and what they and the window manager are told. The usual one is always there; the large one takes over while Riggy changes its size, see [`super::zoom`].
 
-use godot::classes::display_server::HandleType;
 use godot::classes::window::Flags;
-use godot::classes::{Camera3D, DisplayServer, InputEventMouseButton, Window};
+use godot::classes::{Camera3D, InputEventMouseButton, Window};
 use godot::prelude::*;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Area, Surroundings};
@@ -10,6 +9,7 @@ use riggy_domain::screens::{Area, Surroundings};
 use super::moves::Moves;
 use super::placement;
 use super::zoom::{Step, Zoom};
+use crate::habitat::window_number;
 use crate::start;
 
 /// The side of the large window while it is not needed. It lies in the middle of Riggy.
@@ -42,8 +42,7 @@ pub struct Windows {
 impl Windows {
     /// The cameras look from the direction the usual one has in the scene, from as far as needed to see everything up to `reach` around `middle`.
     pub fn new(mut usual: Sight, mut large: Sight, middle: Vector3, reach: f32) -> Self {
-        let number = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
-        let number = u32::try_from(number).ok().filter(|&number| number > 0);
+        let number = window_number();
         let manager = start::window_manager();
         if let Some(number) = number {
             manager.keep_as_mascot(number);

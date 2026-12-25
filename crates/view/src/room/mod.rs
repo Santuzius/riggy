@@ -32,7 +32,7 @@ use self::scene::Scene;
 use self::settings::SettingsPicture;
 use self::surface::Surface;
 use crate::avatar::{Glow, Travel};
-use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
+use crate::habitat::{Habitat, LOCKED_RATE, draw_at, window_number};
 use crate::start;
 
 /// Pictures per second while the camera rides or the user looks around, while something happens and otherwise.
@@ -291,7 +291,9 @@ impl Habitat for RoomWindow {
         if *event == Event::OpenSettings
             && let Some(number) = self.monitors.as_ref().and_then(Monitors::settings)
         {
-            self.window().grab_focus();
+            if let Some(window) = window_number() {
+                self.manager.bring_forward(window);
+            }
             self.look_at(Sight::Monitor(number));
         }
     }

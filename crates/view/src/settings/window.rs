@@ -10,7 +10,7 @@ use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
 
 use super::SettingsPanel;
-use crate::habitat::draw_at;
+use crate::habitat::{draw_at, window_number};
 use crate::start;
 
 const SIZE: Vector2i = Vector2i::new(1040, 760);
@@ -53,7 +53,7 @@ impl INode for SettingsWindow {
     fn process(&mut self, _delta: f64) {
         while let Some(link) = &mut self.link {
             match link.event(Duration::ZERO) {
-                Ok(Some(Event::OpenSettings)) => self.come_to_front(),
+                Ok(Some(Event::OpenSettings)) => come_to_front(),
                 Ok(Some(event)) => self.panel.bind_mut().hear(&event),
                 Ok(None) => break,
                 Err(err) => self.leave(&err.to_string()),
@@ -71,17 +71,16 @@ impl INode for SettingsWindow {
 }
 
 impl SettingsWindow {
-    fn come_to_front(&mut self) {
-        if let Some(mut window) = self.base().get_window() {
-            window.grab_focus();
-            window.request_attention();
-        }
-    }
-
     /// Without the core there is nothing to set.
     fn leave(&mut self, reason: &str) {
         godot_print!("{reason}");
         self.link = None;
         self.base().get_tree().quit();
+    }
+}
+
+fn come_to_front() {
+    if let Some(window) = window_number() {
+        start::window_manager().bring_forward(window);
     }
 }

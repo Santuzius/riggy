@@ -40,12 +40,14 @@ pub trait ViewProgram: Send + Sync {
     fn open_settings(&self);
 }
 
-/// What the mascot needs from the window manager.
+/// What the view needs from the window manager.
 pub trait WindowManager {
     /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
     fn keep_as_mascot(&self, window: u32);
     /// Gives the window its place and its size in one go, also beyond the edges of the screen.
     fn place(&self, window: u32, area: Area);
+    /// Brings the window in front of all others and gives it the keyboard, also if it is minimised. Only for what the user has just asked for.
+    fn bring_forward(&self, window: u32);
     /// As they were at most some seconds ago.
     fn surroundings(&self) -> Surroundings;
 }
