@@ -30,7 +30,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: Arc<dyn Desktop>) {
         riggy: riggy.clone(),
         dark: desktop.dark(),
         desktop: desktop.clone(),
-        icons: Icons::drawn(),
+        icons: Icons::drawn(riggy.settings().view.look.holo_color),
     };
     // At login Riggy may start before the panel; the icon then appears together with it.
     let shown = tray
@@ -41,7 +41,13 @@ pub fn run(riggy: &Arc<Riggy>, desktop: Arc<dyn Desktop>) {
     while !handle.is_closed() {
         std::thread::sleep(WATCH);
         let dark = desktop.dark();
-        handle.update(|tray: &mut RiggyTray| tray.dark = dark);
+        let ring = riggy.settings().view.look.holo_color;
+        handle.update(|tray: &mut RiggyTray| {
+            tray.dark = dark;
+            if tray.icons.ring != ring {
+                tray.icons = Icons::drawn(ring);
+            }
+        });
     }
 }
 
