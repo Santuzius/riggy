@@ -2,26 +2,27 @@
 
 use std::fs::File;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
-use riggy_domain::settings::{GraphicsCard, SpeechSettings};
+use riggy_domain::settings::{GraphicsCard, SpeechSettings, VoiceModel};
 use riggy_domain::speech::{ServerState, Utterance};
 
 use super::Shared;
 use super::client::{answers, server_voices, speech};
+use super::model::{model_files, model_folder};
 use crate::processes::child::{bound_child, own_program};
 use crate::processes::graphics::driver;
 
 const PROGRAM: &str = "tts-server";
-const TALKER: &str = "qwen-talker-0.6b-customvoice-Q8_0.gguf";
-const CODEC: &str = "qwen-tokenizer-12hz-Q8_0.gguf";
 /// How often a running server is looked at.
 const WATCH: Duration = Duration::from_secs(5);
+/// How often to look whether something that was missing has come.
+const MISSING_WATCH: Duration = Duration::from_secs(1);
 /// How often one that is starting is looked at.
 const START_WATCH: Duration = Duration::from_millis(250);
 /// How long loading the model may take.
@@ -55,14 +56,21 @@ impl Watch {
             let pause = match self.state() {
                 ServerState::Starting => START_WATCH,
                 ServerState::Off => Duration::MAX,
+                ServerState::Failed(_) if self.started.is_none() => MISSING_WATCH,
                 _ => WATCH,
             };
             match wishes.recv_timeout(pause) {
                 Ok(settings) => {
-                    // Voice and tempo belong to each text; only these two concern the server itself.
-                    let changed = wish
-                        .as_ref()
-                        .is_none_or(|w| w.on != settings.on || w.server != settings.server);
+                    // Voice and tempo belong to each text; only the rest concerns the server itself.
+                    let changed = wish.as_ref().is_none_or(|w| {
+                        (w.on, &w.server, w.model, &w.model_folder)
+                            != (
+                                settings.on,
+                                &settings.server,
+                                settings.model,
+                                &settings.model_folder,
+                            )
+                    });
                     if changed {
                         self.end_child();
                         self.started = None;
@@ -81,7 +89,7 @@ impl Watch {
             if let Some(settings) = wish.as_ref().filter(|settings| settings.on) {
                 let address = settings.server.trim_end_matches('/').to_owned();
                 let state = if address.is_empty() {
-                    self.own_server()
+                    self.own_server(settings)
                 } else {
                     self.server_at(address)
                 };
@@ -113,7 +121,7 @@ impl Watch {
     }
 
     /// Starts Riggy's own server if it does not run, and tells its state.
-    fn own_server(&mut self) -> ServerState {
+    fn own_server(&mut self, settings: &SpeechSettings) -> ServerState {
         let ended = match &mut self.child {
             Some(child) => match child.try_wait() {
                 Ok(None) => None,
@@ -134,8 +142,18 @@ impl Watch {
                     ServerState::Failed(reason)
                 };
             }
+            let folder = model_folder(settings, &self.models);
+            let files = model_files(settings.model).map(|file| folder.join(file.name));
+            if !files.iter().all(|file| file.exists()) {
+                // It starts as soon as they are there.
+                self.started = None;
+                return ServerState::Failed(format!(
+                    "the voice model is missing in {}",
+                    folder.display()
+                ));
+            }
             self.started = Some(Instant::now());
-            return match self.started_child() {
+            return match self.started_child(settings.model, &files) {
                 Ok(child) => {
                     self.child = Some(child);
                     ServerState::Starting
@@ -168,21 +186,18 @@ impl Watch {
         ServerState::Starting
     }
 
-    fn started_child(&self) -> Result<Child, String> {
-        let [talker, codec] = [TALKER, CODEC].map(|name| self.models.join(name));
-        if !talker.exists() || !codec.exists() {
-            return Err(format!(
-                "the voice model is missing in {}",
-                self.models.display()
-            ));
-        }
+    fn started_child(
+        &self,
+        model: VoiceModel,
+        [talker, codec]: &[impl AsRef<Path>; 2],
+    ) -> Result<Child, String> {
         let port = free_port().map_err(|err| format!("no free port: {err}"))?;
         let mut command = Command::new(own_program(PROGRAM));
         command
             .arg("--model")
-            .arg(&talker)
+            .arg(talker.as_ref())
             .arg("--codec")
-            .arg(&codec);
+            .arg(codec.as_ref());
         command.args([
             "--device",
             "Vulkan0",
@@ -200,7 +215,7 @@ impl Watch {
         if let Some(driver) = driver(GraphicsCard::Strongest) {
             command.env("VK_DRIVER_FILES", driver);
         }
-        if TALKER.contains("Q4") {
+        if model == VoiceModel::Small {
             // Without it the model does not find the end of a sentence on some cards.
             command.env("GGML_VK_DISABLE_INTEGER_DOT_PRODUCT", "1");
         }

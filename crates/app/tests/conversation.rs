@@ -12,7 +12,7 @@ use riggy_domain::speech::Loudness;
 use riggy_inbound::{command_line, mcp::McpServer, socket};
 use riggy_infrastructure::core_socket::CoreSocket;
 use riggy_infrastructure::files::settings::SettingsFiles;
-use riggy_infrastructure::speech_server::QwenServer;
+use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
 
@@ -61,7 +61,10 @@ fn an_agent_works_asks_and_finishes() {
     let folder = std::env::temp_dir().join(format!("riggy-conversation-{}", std::process::id()));
     let server = fake_server::FakeServer::started();
     let store = Arc::new(SettingsFiles::new(folder.join("config")));
-    let mut settings = Settings::default();
+    let mut settings = Settings {
+        set_up: true,
+        ..Settings::default()
+    };
     settings.speech.pause = 0.0;
     settings.speech.server = server.address();
     store.keep(&settings).unwrap();
@@ -79,6 +82,8 @@ fn an_agent_works_asks_and_finishes() {
         sound: Box::new(Silence),
         view: Box::new(Silence),
         autostart: Box::new(Silence),
+        download: Box::new(QwenDownload::new(folder.join("models"))),
+        mcp_command: vec!["riggy-mcp".into()],
     });
     std::thread::spawn(move || socket::serve(&listener, &riggy));
 

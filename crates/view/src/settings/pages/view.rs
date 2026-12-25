@@ -19,14 +19,7 @@ const LARGEST: f32 = 800.0;
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
-    page.group("Riggy is shown");
-    let mut place = page.choice("Place", "", &VIEWS, |s| &mut s.view.shown);
-    page.keep_fresh(move |desk| {
-        for (number, (_, view)) in VIEWS.iter().enumerate() {
-            place.set_item_disabled(number as i32, view.is_room() && !desk.offer().has_room);
-        }
-    });
-
+    place(&mut page);
     page.group("On the desktop");
     page.switch(
         "Click-through",
@@ -81,4 +74,14 @@ pub fn page(desk: SharedDesk) -> Page {
         home.set_disabled(is_home);
     });
     page
+}
+
+pub(super) fn place(page: &mut Page) {
+    page.group("Riggy is shown");
+    let mut place = page.choice("Place", "", &VIEWS, |s| &mut s.view.shown);
+    page.keep_fresh(move |desk| {
+        for (number, (_, view)) in VIEWS.iter().enumerate() {
+            place.set_item_disabled(number as i32, view.is_room() && !desk.offer().has_room);
+        }
+    });
 }

@@ -8,7 +8,7 @@ use crate::agent::{AgentId, Message};
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{Settings, SpeechSettings, Stage, WordChange, Words};
-use crate::speech::{Loudness, ServerState, Utterance};
+use crate::speech::{Loudness, ServerState, Utterance, VoiceFiles};
 
 /// What Riggy learns from an agent, whatever way it takes.
 pub trait AgentEvents: Send + Sync {
@@ -76,6 +76,15 @@ pub trait SpeechServer: Send + Sync {
         utterance: &Utterance,
         samples: &mut dyn FnMut(&[f32]) -> bool,
     ) -> Result<(), String>;
+}
+
+/// Gets the files Riggy's own speech server needs, those that the settings name.
+pub trait VoiceDownload: Send + Sync {
+    fn files(&self, settings: &SpeechSettings) -> VoiceFiles;
+    /// Goes on where an earlier download has ended. Returns at once.
+    fn start(&self, settings: &SpeechSettings);
+    /// What has arrived stays for the next time.
+    fn stop(&self);
 }
 
 /// Samples per second of everything the speech server makes.

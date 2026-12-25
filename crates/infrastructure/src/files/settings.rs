@@ -105,7 +105,10 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
         autostart: bool,
     }
     if let Ok(before) = toml::from_str::<Before>(text) {
-        let mut settings = Settings::default();
+        let mut settings = Settings {
+            set_up: true,
+            ..Settings::default()
+        };
         settings.speech.on = !speech_off_file;
         settings.speech.voice = before.voice;
         settings.speech.tempo = before.tempo;
@@ -158,6 +161,8 @@ mod tests {
         let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\n";
         std::fs::write(store.settings_file(), text).unwrap();
         let speech = store.settings().unwrap().speech;
+        // Whoever has written them needs no setup.
+        assert!(store.settings().unwrap().set_up);
         assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
         assert_eq!(speech.languages, Settings::default().speech.languages);
         std::fs::remove_dir_all(store.folder).unwrap();

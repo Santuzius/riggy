@@ -1,29 +1,23 @@
 //! Riggy's voice.
 
-use godot::classes::{CheckBox, GridContainer, HBoxContainer};
+use godot::classes::control::SizeFlags;
+use godot::classes::{CheckBox, GridContainer, HBoxContainer, ProgressBar, VBoxContainer};
 use godot::prelude::*;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Request;
-use riggy_domain::speech::ServerState;
+use riggy_domain::settings::VoiceModel;
+use riggy_domain::speech::{ServerState, VoiceFiles};
 
+use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button};
+
+const MODELS: [(&str, VoiceModel); 2] =
+    [("Large", VoiceModel::Large), ("Small", VoiceModel::Small)];
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Voice");
-    let mut state = label("", "Hint");
-    page.switch("Speech", "Riggy reads aloud what the agents say", |s| {
-        &mut s.speech.on
-    });
-    page.add(&state);
-    page.keep_fresh(move |desk| {
-        state.set_text(&match &desk.offer().server {
-            ServerState::Off => "Speech is off.".into(),
-            ServerState::Starting => "The voice is starting…".into(),
-            ServerState::Ready => "The voice is ready.".into(),
-            ServerState::Failed(reason) => format!("No voice: {reason}."),
-        });
-    });
+    speaking(&mut page);
     voice(&mut page);
     let tempo = Scale {
         from: 0.5,
@@ -46,18 +40,132 @@ pub fn page(desk: SharedDesk) -> Page {
     page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
     languages(&mut page);
 
-    page.group("Speech server");
-    page.text(
-        "Address",
-        "Empty for the one that comes with Riggy",
-        "http://127.0.0.1:8080",
-        |s| &mut s.speech.server,
-    );
+    page.group("Where the voice comes from");
+    source(&mut page);
     page
 }
 
+/// Whether Riggy speaks, and whether it can.
+pub(super) fn speaking(page: &mut Page) {
+    let mut state = label("", "Hint");
+    page.switch("Speech", "Riggy reads aloud what the agents say", |s| {
+        &mut s.speech.on
+    });
+    page.add(&state);
+    page.keep_fresh(move |desk| {
+        state.set_text(&match &desk.offer().server {
+            ServerState::Off => "Speech is off.".into(),
+            ServerState::Starting => "The voice is starting…".into(),
+            ServerState::Ready => "The voice is ready.".into(),
+            ServerState::Failed(_) if needs_files(desk) => {
+                "There is no voice yet: its files are missing.".into()
+            }
+            ServerState::Failed(reason) => format!("No voice: {reason}."),
+        });
+    });
+}
+
+/// Which voice model Riggy uses, whether its files are here, and other servers.
+pub(super) fn source(page: &mut Page) {
+    page.choice(
+        "Voice model",
+        "The small one needs less graphics memory and sounds a little less clear",
+        &MODELS,
+        |s| &mut s.speech.model,
+    );
+    files(page);
+    page.text(
+        "Folder",
+        "For those who have the files already; empty for Riggy's own",
+        "~/models",
+        |s| &mut s.speech.model_folder,
+    );
+    page.text(
+        "Address",
+        "Of a speech server that runs already; empty for the one that comes with Riggy",
+        "http://127.0.0.1:8080",
+        |s| &mut s.speech.server,
+    );
+}
+
+/// Riggy's own server would run if it had its files.
+fn needs_files(desk: &Desk) -> bool {
+    desk.settings().speech.server.is_empty() && desk.offer().voice_files != VoiceFiles::Present
+}
+
+/// Whether the files of the voice model are here, and the button that gets them.
+fn files(page: &mut Page) {
+    let mut state = label("", "Hint");
+    state.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    state.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    let desk = page.desk();
+    let mut press = button("", move || {
+        let mut desk = desk.borrow_mut();
+        let is_coming = matches!(desk.offer().voice_files, VoiceFiles::Coming { .. });
+        desk.ask(if is_coming {
+            Request::StopDownload
+        } else {
+            Request::DownloadVoice
+        });
+    });
+    let mut bar = ProgressBar::new_alloc();
+    bar.set_max(1.0);
+    bar.set_step(0.0);
+    bar.set_show_percentage(false);
+    let mut line = HBoxContainer::new_alloc();
+    line.add_child(&state);
+    line.add_child(&press);
+    let mut lines = VBoxContainer::new_alloc();
+    lines.add_child(&line);
+    lines.add_child(&bar);
+    page.add(&lines);
+    page.keep_fresh(move |desk| {
+        let files = &desk.offer().voice_files;
+        let is_needed = desk.settings().speech.server.is_empty();
+        let (written, act) = match files {
+            _ if !is_needed => (
+                "The speech server at the address below has its own.".into(),
+                "",
+            ),
+            VoiceFiles::Present => ("Its files are on this computer.".into(), ""),
+            VoiceFiles::Missing(size) => (
+                format!(
+                    "{} are still to be downloaded from Hugging Face.",
+                    amount(*size)
+                ),
+                "Download",
+            ),
+            VoiceFiles::Coming { here, whole } if here == whole => {
+                ("Checking the files…".into(), "Stop")
+            }
+            VoiceFiles::Coming { here, whole } => {
+                (format!("{} of {}", amount(*here), amount(*whole)), "Stop")
+            }
+            VoiceFiles::Failed(reason) => {
+                (format!("The download did not work: {reason}."), "Try again")
+            }
+        };
+        state.set_text(&written);
+        press.set_text(act);
+        press.set_visible(!act.is_empty());
+        bar.set_visible(false);
+        if let VoiceFiles::Coming { here, whole } = files {
+            bar.set_visible(is_needed);
+            bar.set_value(*here as f64 / *whole as f64);
+        }
+    });
+}
+
+/// A number of bytes for people.
+fn amount(bytes: u64) -> String {
+    match bytes as f64 / 1e6 {
+        size if size < 1000.0 => format!("{size:.0} MB"),
+        size => format!("{:.2} GB", size / 1e3),
+    }
+}
+
 /// The voices of the server, and a button to hear the chosen one.
-fn voice(page: &mut Page) {
+pub(super) fn voice(page: &mut Page) {
     let mut voices = option_button();
     let desk = page.desk();
     let names = voices.clone();

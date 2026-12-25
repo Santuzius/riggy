@@ -5,10 +5,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::ports::{
-    Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{Settings, SpeechSettings, Stage, WordChange, Words};
-use riggy_domain::speech::{Loudness, ServerState, Utterance};
+use riggy_domain::speech::{Loudness, ServerState, Utterance, VoiceFiles};
 
 /// Keeps the settings in memory.
 #[derive(Default)]
@@ -151,5 +151,27 @@ impl Autostart for FakeSwitch {
     fn set(&self, on: bool) -> Result<(), String> {
         self.0.lock().unwrap().push(on);
         Ok(())
+    }
+}
+
+/// Is halfway through as soon as it is started.
+#[derive(Default)]
+pub struct FakeDownload(AtomicBool);
+
+impl VoiceDownload for FakeDownload {
+    fn files(&self, _: &SpeechSettings) -> VoiceFiles {
+        if self.0.load(Ordering::Relaxed) {
+            VoiceFiles::Coming { here: 1, whole: 2 }
+        } else {
+            VoiceFiles::Missing(2)
+        }
+    }
+
+    fn start(&self, _: &SpeechSettings) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    fn stop(&self) {
+        self.0.store(false, Ordering::Relaxed);
     }
 }

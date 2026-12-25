@@ -49,7 +49,7 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 | `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
 | `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors, `settings.rs` the settings as a picture to click and type into |
-| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `window.rs` their window; their frame and style are in `godot/settings/` |
+| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame and style are in `godot/settings/` |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
 
 And those of the adapters:
@@ -61,7 +61,7 @@ And those of the adapters:
 | `files/` | folders, settings and word list, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card |
 | `sound/` | loudspeakers, tempo, loudness |
-| `speech_server/` | `watch.rs` runs the server, `client.rs` asks it |
+| `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens |
 
 ## Gaps left open on purpose

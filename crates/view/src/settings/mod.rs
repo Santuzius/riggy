@@ -1,6 +1,7 @@
 //! The settings for the user: a menu of pages, shown on a monitor of the room or in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame and its style are in `godot/settings/`.
 
 mod desk;
+mod entries;
 mod pages;
 mod preview;
 mod rows;
@@ -18,7 +19,7 @@ use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
 
-use self::pages::{LOOK, PAGES};
+use self::pages::{EVERYDAY, LOOK, PAGES, SETUP};
 use self::preview::Preview;
 use self::rows::{Page, SharedDesk};
 
@@ -46,9 +47,13 @@ pub struct SettingsPanel {
     preview: OnEditor<Gd<PackedScene>>,
     desk: SharedDesk,
     pages: Vec<Page>,
+    buttons: Vec<Gd<Button>>,
     /// The page the user has chosen, and the one that is open.
     chosen: Rc<Cell<usize>>,
     open: Option<usize>,
+    /// The user is in the setup, or has just finished it.
+    is_setup: bool,
+    is_finished: bool,
     riggy: Option<Gd<Preview>>,
     complained: Option<Instant>,
 }
@@ -71,24 +76,28 @@ impl IPanelContainer for SettingsPanel {
             button.set_text_alignment(HorizontalAlignment::LEFT);
             button.set_toggle_mode(true);
             button.set_button_group(&group);
-            button.set_pressed_no_signal(number == 0);
             let chosen = self.chosen.clone();
             button
                 .signals()
                 .pressed()
                 .connect(move || chosen.set(number));
             self.menu.add_child(&button);
+            self.buttons.push(button);
         }
     }
 
     fn process(&mut self, _delta: f64) {
+        let stale = self.desk.borrow_mut().is_stale();
+        self.follow_setup();
+        if self.open.is_none() && !self.desk.borrow().is_informed() {
+            return;
+        }
         let chosen = self.chosen.get();
         let turned = self.open.replace(chosen) != Some(chosen);
         if turned {
             self.turn_to(chosen);
         }
-        let stale = self.desk.borrow_mut().is_stale();
-        if stale {
+        if stale || turned {
             for page in &mut self.pages {
                 page.refresh(&self.desk.borrow());
             }
@@ -111,6 +120,27 @@ impl SettingsPanel {
     /// What the user has changed or wants, for the core.
     pub fn requests(&mut self) -> Vec<Request> {
         self.desk.borrow_mut().requests()
+    }
+
+    /// Whether the user has just been through the setup. The core knows it already.
+    pub fn is_finished(&self) -> bool {
+        self.is_finished && self.desk.borrow().is_set_up()
+    }
+
+    /// Opens the setup for those who need it, and the everyday pages for everyone else and afterwards.
+    fn follow_setup(&mut self) {
+        let desk = self.desk.borrow();
+        if !desk.is_informed() {
+            return;
+        }
+        let needs_setup = !desk.settings().set_up;
+        self.is_finished |= self.is_setup && !needs_setup;
+        if self.open.is_none() || self.is_setup && !needs_setup {
+            self.is_setup = needs_setup;
+            let page = if needs_setup { SETUP } else { EVERYDAY };
+            self.chosen.set(page);
+            self.buttons[page].clone().set_pressed_no_signal(true);
+        }
     }
 
     fn turn_to(&mut self, chosen: usize) {

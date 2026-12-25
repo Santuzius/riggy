@@ -193,7 +193,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	3. [x] Riggy's movements for each state. Idle and speaking start from Bally's floating and its glow that follows the voice (`src/animation/machine.rs` in `archive/bevy`).
 	4. [x] Monitor content for each state: Riggy's ring when idle, otherwise the state and the last message. Information for the user comes first, so the random holograms stay with Riggy and do not appear on the monitors.
 	5. [x] No flicker while speaking: with real sentences the hologram has at most two strong swings per second, and the room next to Riggy changes by about 1 % at most from one picture to the next.
-9. [ ] **Settings GUI and setup routine**
+9. [x] **Settings GUI and setup routine**
 	1. [x] One settings scene: on the console monitor with the gear wheel (the camera moves there, then click and type), in mascot mode or without a view as a window.
 	2. [x] Pages
 		- [x] Speech: voice, tempo, languages, server, word list with a "Listen" button
@@ -201,10 +201,10 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] View, Start
 		- [x] Agents: the switches "Default MCP instructions", "Suggest a thinking level" and "Compacting"
 		- [x] About: credits and licences
-	3. [ ] Setup routine at the first start, repeatable from the settings
-		- [ ] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
-		- [ ] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode
-		- [ ] View and autostart
+	3. [x] Setup routine: the page "Setup", which opens by itself until it has been finished once and stays the first page of the settings
+		- [x] Voice: download (Q8 1.26 GB or Q4 0.86 GB; resumable, hash checked), use existing files, connect to a running server, or no speech
+		- [x] Agents: ready-made entries for Claude Code, Zed, Codex and OpenCode, to copy
+		- [x] View and autostart
 10. [ ] **Agent browser on a monitor**
 	1. [ ] The core runs the virtual screen and the browser, so agents can use it while no view is open. Private socket, no network port, small window manager.
 	2. [ ] Picture, mouse, wheel, keyboard and clipboard between screen and monitor; keys go there only while the camera is zoomed in.

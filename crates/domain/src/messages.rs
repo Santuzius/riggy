@@ -6,7 +6,7 @@ use crate::agent::{AgentSession, AgentState, Message};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
-use crate::speech::{Loudness, ServerState, Spoken};
+use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
 /// Grows with every change that an agent's MCP server would misread, because that one keeps running while Riggy is updated. The core refuses clients of another version.
 pub const PROTOCOL: u32 = 2;
@@ -49,6 +49,9 @@ pub enum Request {
     Change(Change),
     /// The user has changed an entry of the word list.
     Word(WordChange),
+    /// The user wants the voice model of the settings on this computer.
+    DownloadVoice,
+    StopDownload,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,8 +90,12 @@ pub struct Offer {
     pub server: ServerState,
     /// None while the speech server does not answer.
     pub voices: Vec<String>,
+    /// Those of the model in the settings.
+    pub voice_files: VoiceFiles,
     /// Builds for developers may have none.
     pub has_room: bool,
+    /// The program that agents have to start as their MCP server, with its arguments.
+    pub mcp_command: Vec<String>,
 }
 
 /// What became of a text to speak.

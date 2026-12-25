@@ -1,7 +1,7 @@
 # Development
 
 ## Set up
-Rust comes from [rustup](https://rustup.rs) (the version is in `rust-toolchain.toml`), everything else from the flake: `nix develop`, or [direnv](https://direnv.net) with the `.envrc`. Without Nix you need Godot 4.7, `pkg-config`, `libclang` and the headers of ALSA. To speak, Riggy needs `tts-server` of [qwentts-nix](https://github.com/Santuzius/qwentts-nix) in `PATH` and its two model files in `~/.local/share/qwentts/models/`.
+Rust comes from [rustup](https://rustup.rs) (the version is in `rust-toolchain.toml`), everything else from the flake: `nix develop`, or [direnv](https://direnv.net) with the `.envrc`. Without Nix you need Godot 4.7, `pkg-config`, `libclang` and the headers of ALSA. To speak, Riggy needs `tts-server` of [qwentts-nix](https://github.com/Santuzius/qwentts-nix) in `PATH` and the voice model, which the page "Setup" of the settings downloads.
 
 ## Build and run
 ```bash
