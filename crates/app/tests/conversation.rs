@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, Event};
 use riggy_domain::ports::{Autostart, CoreLink, Playback, SettingsStore, SoundOutput, ViewProgram};
-use riggy_domain::settings::{GraphicsCard, Settings};
+use riggy_domain::settings::{Settings, Stage};
 use riggy_domain::speech::Loudness;
 use riggy_inbound::{command_line, mcp::McpServer, socket};
 use riggy_infrastructure::core_socket::CoreSocket;
@@ -37,7 +37,11 @@ impl Playback for Silence {
 }
 
 impl ViewProgram for Silence {
-    fn run(&self, _: Option<GraphicsCard>) {}
+    fn run(&self, _: Option<Stage>) {}
+
+    fn has_room(&self) -> bool {
+        false
+    }
 }
 
 impl Autostart for Silence {

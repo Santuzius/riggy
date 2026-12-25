@@ -9,6 +9,7 @@ mod fake_server;
 pub mod folders;
 pub mod graphics;
 pub mod old_kwin_script;
+pub mod rooms;
 pub mod settings_files;
 pub mod sound;
 pub mod speech_server;

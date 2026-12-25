@@ -1,6 +1,6 @@
 //! What every avatar can do, whatever it is and however it is built.
 
-use godot::prelude::Vector2;
+use godot::prelude::{Color, Vector2};
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::Look;
 
@@ -27,6 +27,14 @@ impl Travel {
     }
 }
 
+/// The light an avatar gives off to what is around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glow {
+    pub colour: Color,
+    /// 1 is its usual light.
+    pub strength: f32,
+}
+
 pub trait AvatarRig {
     /// Behaves as fits what the agent does; `None` without an agent.
     fn show_mood(&mut self, mood: Option<AgentState>);
@@ -41,4 +49,5 @@ pub trait AvatarRig {
     /// Whether it has turned far enough to where it flies to set off.
     fn is_on_course(&self) -> bool;
     fn dress(&mut self, look: &Look);
+    fn glow(&self) -> Glow;
 }

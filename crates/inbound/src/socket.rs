@@ -147,6 +147,9 @@ fn serve_view(
             Ok(Some(Request::Mascot(mascot))) => {
                 riggy.change_settings(|settings| settings.view.mascot = mascot);
             }
+            Ok(Some(Request::Room(room))) => {
+                riggy.change_settings(|settings| settings.view.room = room);
+            }
             Ok(Some(_)) => {}
             Ok(None) => break Ok(()),
             Err(err) => break Err(err),

@@ -1,0 +1,32 @@
+//! Where an avatar lives: on the desktop or in a room.
+
+use riggy_domain::messages::Request;
+use riggy_domain::monitors::Content;
+use riggy_domain::settings::{View, ViewSettings};
+
+use crate::avatar::{Glow, Travel};
+
+pub trait Habitat {
+    /// Whether this is where the core wants Riggy to be seen.
+    fn suits(&self, view: View) -> bool;
+    /// Shows Riggy as the user has chosen, also if it was just leaving.
+    fn show(&mut self, settings: &ViewSettings);
+    /// Riggy is not wanted here any more.
+    fn leave(&mut self);
+    /// Nothing is left to see.
+    fn is_gone(&self) -> bool;
+    /// Whether something happens that needs smooth pictures.
+    fn set_lively(&mut self, lively: bool);
+    /// The user turns Riggy, whatever it does by itself.
+    fn is_turned(&self) -> bool;
+    /// How Riggy moves at this moment.
+    fn travel(&self) -> Travel;
+    /// Riggy looks to where it flies, so it can go there now.
+    fn set_off(&mut self);
+    /// What the user has changed here, for the core.
+    fn request(&mut self) -> Option<Request>;
+    /// What the monitors show, the large one first.
+    fn fill_monitors(&mut self, _contents: &[Content]) {}
+    /// Riggy gives off this light.
+    fn light_up(&mut self, _glow: Glow) {}
+}

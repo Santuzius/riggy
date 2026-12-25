@@ -19,7 +19,7 @@ use riggy_infrastructure::settings_files::SettingsFiles;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::speech_server::QwenServer;
 use riggy_infrastructure::view_program::GodotView;
-use riggy_infrastructure::{child, folders, old_kwin_script};
+use riggy_infrastructure::{child, folders, old_kwin_script, rooms};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
@@ -82,6 +82,7 @@ fn core() -> Outcome {
         view: Box::new(GodotView::new(
             std::env::var_os("RIGGY_VIEW")
                 .map_or_else(|| child::own_program("riggy-view"), Into::into),
+            rooms::own_room(),
         )),
         autostart: Box::new(AutostartEntry::new(
             folders::config().join("autostart"),

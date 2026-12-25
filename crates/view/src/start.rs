@@ -3,14 +3,17 @@
 use riggy_domain::messages::Client;
 use riggy_domain::ports::{CoreLink, LinkClosed, WindowManager};
 use riggy_infrastructure::core_socket::CoreSocket;
-use riggy_infrastructure::folders;
 use riggy_infrastructure::window_manager::{self, X11Desktop};
+use riggy_infrastructure::{folders, rooms};
 
 /// The options with which Godot opens no window or the editor.
 const WITHOUT_MASCOT: [&str; 4] = ["--headless", "--import", "--editor", "-e"];
 
 pub fn before_window() {
-    if !std::env::args().any(|argument| WITHOUT_MASCOT.contains(&argument.as_str())) {
+    let without_mascot =
+        std::env::args().any(|argument| WITHOUT_MASCOT.contains(&argument.as_str()));
+    // The user has asked for a room and wants to use it.
+    if !without_mascot && room().is_none() {
         window_manager::open_without_focus();
     }
 }
@@ -22,4 +25,29 @@ pub fn core_link() -> Result<Box<dyn CoreLink>, LinkClosed> {
 
 pub fn window_manager() -> Box<dyn WindowManager> {
     Box::new(X11Desktop::new(&folders::runtime()))
+}
+
+/// Where the room of this process comes from.
+pub struct Room {
+    /// The file Godot has to read before; none for a scene of Riggy's own.
+    pub pack: Option<String>,
+    pub scene: String,
+}
+
+/// The room to show; without one this process shows the mascot.
+pub fn room() -> Option<Room> {
+    let named = rooms::named_room()?;
+    let path = named.to_string_lossy().into_owned();
+    if rooms::is_scene(&named) {
+        return Some(Room {
+            pack: None,
+            scene: path,
+        });
+    }
+    // A pack is called like the folder it holds.
+    let name = named.file_stem()?.to_string_lossy();
+    Some(Room {
+        scene: format!("res://rooms/{name}/room.tscn"),
+        pack: Some(path),
+    })
 }

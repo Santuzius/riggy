@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://rooms/space.gdshader" id="space"]
+
+[sub_resource type="ShaderMaterial" id="space"]
+shader = ExtResource("space")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("space")
+radiance_size = 0
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 1
+reflected_light_source = 1
+tonemap_mode = 4
+tonemap_exposure = 0.55
+tonemap_agx_contrast = 1.55
+glow_enabled = true
+glow_intensity = 0.5
+glow_hdr_threshold = 1.4
+
+[node name="Space" type="WorldEnvironment"]
+environment = SubResource("environment")

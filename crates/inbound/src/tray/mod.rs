@@ -15,6 +15,7 @@ use riggy_services::Riggy;
 
 use icon::{Icons, TrayState};
 
+/// The rooms come last.
 const VIEWS: [(&str, View); 4] = [
     ("Off", View::Off),
     ("Mascot on the desktop", View::Mascot),
@@ -127,18 +128,21 @@ fn submenu(label: &str, submenu: Vec<MenuItem<RiggyTray>>) -> MenuItem<RiggyTray
     .into()
 }
 
-fn views(shown: View) -> MenuItem<RiggyTray> {
-    let options = VIEWS.map(|(label, _)| RadioItem {
-        label: label.into(),
-        ..Default::default()
-    });
+/// The views to choose from. Without a room there are only those before it.
+fn views(shown: View, has_room: bool) -> MenuItem<RiggyTray> {
+    let offered = VIEWS.iter().filter(|(_, view)| has_room || !view.is_room());
     RadioGroup {
         selected: VIEWS
             .iter()
             .position(|(_, view)| *view == shown)
             .unwrap_or_default(),
         select: Box::new(|tray: &mut RiggyTray, chosen| tray.riggy.show(VIEWS[chosen].1)),
-        options: options.into(),
+        options: offered
+            .map(|(label, _)| RadioItem {
+                label: (*label).into(),
+                ..Default::default()
+            })
+            .collect(),
     }
     .into()
 }
@@ -175,7 +179,10 @@ impl ksni::Tray for RiggyTray {
             MenuItem::Separator,
             switch("Speech", &settings, |s| &mut s.speech.on),
             MenuItem::Separator,
-            submenu("View", vec![views(settings.view.shown)]),
+            submenu(
+                "View",
+                vec![views(settings.view.shown, self.riggy.has_room())],
+            ),
             switch("Click-through", &settings, |s| &mut s.view.click_through),
             MenuItem::Separator,
             submenu(
