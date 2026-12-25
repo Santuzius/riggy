@@ -64,8 +64,10 @@ class Spot:
 
 @dataclass
 class Layout:
-    # The names of all monitors in the order in which Riggy uses them.
+    # The names of the monitors for agents in the order in which Riggy uses them.
     monitors: list[str]
+    # The name of the monitor for the settings.
+    settings: str
     # The colour of the even light around Riggy.
     ambient: tuple[float, float, float]
     pieces: list[Piece]
@@ -78,4 +80,4 @@ class Layout:
 def read_layout(path: Path) -> Layout:
     text = tomllib.loads(path.read_text(encoding='utf8'))
     kinds = {'pieces': Piece, 'screens': Screen, 'lamps': Lamp, 'cameras': Camera, 'spots': Spot}
-    return Layout(monitors=text['monitors'], ambient=text['ambient'], **{key: [kind(**entry) for entry in text.get(key, [])] for key, kind in kinds.items()})
+    return Layout(monitors=text['monitors'], settings=text['settings'], ambient=text['ambient'], **{key: [kind(**entry) for entry in text.get(key, [])] for key, kind in kinds.items()})

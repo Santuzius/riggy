@@ -64,7 +64,7 @@ def is_see_through(material: bpy.types.Material) -> bool:
 
 
 def assembled(kit: Kit, layout: Layout) -> tuple[bpy.types.Object, list[Monitor]]:
-    """All pieces as one object, and the monitors in the order in which Riggy uses them. They stay apart because their pictures change."""
+    """All pieces as one object, and the monitors in the order in which Riggy uses them, the one for the settings last. They stay apart because their pictures change."""
     monitors = [
         Monitor(screen.name, screen.matrix.translation, (screen.matrix.to_3x3() @ Vector((-1, 0, 0))).normalized(), tuple(screen.size))
         for screen in layout.screens
@@ -81,7 +81,7 @@ def assembled(kit: Kit, layout: Layout) -> tuple[bpy.types.Object, list[Monitor]
                 monitors.append(kit_monitor(next(names), mesh, place))
             else:
                 solids.append((mesh, place))
-    monitors.sort(key=lambda monitor: layout.monitors.index(monitor.name))
+    monitors.sort(key=lambda monitor: [*layout.monitors, layout.settings].index(monitor.name))
 
     placed = []
     for mesh, place in solids:

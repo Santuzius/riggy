@@ -319,7 +319,7 @@ class Project:
             f'origin_offset = Vector3({numbers(0, 2 - (low.y + high.y) / 2, 0)})',
             'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)', 'ambient_color_energy = 1.0',
         )
-        for group in ('Cameras', 'Monitors', 'Spots', 'Lamps'):
+        for group in ('Cameras', 'Monitors', 'Settings', 'Spots', 'Lamps'):
             node(group, 'Node3D', '.')
         for camera in layout.cameras:
             node(camera.name, 'Camera3D', 'Cameras', f'transform = {placed(camera.at, Vector(camera.to) - Vector(camera.at))}', f'fov = {camera.height}', 'near = 0.05', 'far = 100.0')
@@ -329,7 +329,7 @@ class Project:
             shapes.append(f'[sub_resource type="QuadMesh" id="{monitor.name}"]\nsize = Vector2({numbers(*monitor.size)})\n')
             # Riggy gives them their glass. A quad looks along +z, and a hair in front of its frame.
             node(
-                monitor.name, 'MeshInstance3D', 'Monitors',
+                monitor.name, 'MeshInstance3D', 'Settings' if monitor.name == layout.settings else 'Monitors',
                 f'transform = {placed(monitor.middle + monitor.forward * 0.004, -monitor.forward)}',
                 f'mesh = SubResource("{monitor.name}")', 'cast_shadow = 0', 'gi_mode = 0',
             )
