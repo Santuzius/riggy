@@ -1,12 +1,14 @@
 //! Riggy itself: the drone.
 
+use std::f32::consts::FRAC_PI_2;
+
 use fastrand::Rng;
 use godot::classes::{AnimationPlayer, INode3D, MeshInstance3D, Node3D};
 use godot::prelude::*;
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::{Look, Rgb};
 
-use crate::avatar::AvatarRig;
+use crate::avatar::{AvatarRig, Travel};
 use crate::hologram::{Hologram, Shown};
 use crate::motion::{Glide, eased};
 use crate::projection;
@@ -32,6 +34,11 @@ const STILL_RATE: f32 = 7.0;
 const FLIGHT: Vector3 = Vector3::new(0.35, 0.7, 0.4);
 /// The speed at which it does half of that and spreads its wings, in its own sizes per second.
 const FLIGHT_SPEED: f32 = 2.0;
+/// How far it lowers its nose, in radians, when it flies forward very fast.
+const DIVE: f32 = 0.45;
+/// How fast it turns to where it flies, and the part of the turn after which it sets off.
+const COURSE_RATE: f32 = 7.0;
+const ON_COURSE: f32 = 0.6;
 
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
@@ -78,8 +85,10 @@ pub struct Drone {
     done_for: f64,
     speaking: bool,
     still: bool,
-    /// To the right and up, in its own sizes per second.
-    flight: Vector2,
+    travel: Travel,
+    /// How far it has turned to where it flies, from 0 to 1, and which side that is.
+    course: Glide,
+    to_the_right: bool,
     /// The animation that plays.
     playing: &'static str,
     /// Where it looks: to its left and down.
@@ -148,8 +157,12 @@ impl AvatarRig for Drone {
         self.still = still;
     }
 
-    fn fly(&mut self, speed: Vector2) {
-        self.flight = speed;
+    fn travel(&mut self, travel: Travel) {
+        self.travel = travel;
+    }
+
+    fn is_on_course(&self) -> bool {
+        matches!(self.travel, Travel::Flying { .. }) && self.course.place > ON_COURSE
     }
 
     fn dress(&mut self, look: &Look) {
@@ -202,7 +215,7 @@ impl Drone {
     /// Turns to where it looks. The user has turned it so that it sees them when it looks straight ahead.
     fn turn(&mut self, delta: f32) {
         let reach = match self.mood {
-            _ if self.still || self.speaking || self.flight != Vector2::ZERO => Vector2::ZERO,
+            _ if self.still || self.speaking || self.travel != Travel::default() => Vector2::ZERO,
             Some(AgentState::Question | AgentState::Plan) => Vector2::ZERO,
             Some(AgentState::Working) => WORKING_GLANCE,
             Some(AgentState::Done) | None => GLANCE,
@@ -219,10 +232,21 @@ impl Drone {
         self.down = self.down.towards(goal.y, rate, delta);
         let rotation = Vector3::new(self.down.place, self.to_the_left.place, 0.0);
         let looks = Basis::from_euler(EulerOrder::YXZ, rotation);
-        // The user sees it lean to where it flies, wherever it looks.
+        // The user sees it lean to where it hovers, wherever it looks.
         let turned = self.base().get_global_basis().orthonormalized();
-        let leans = turned.transposed() * leaning(self.flight) * turned;
-        self.body.set_basis(leans * looks);
+        let speed = self.travel.speed();
+        let hovers = leaning(speed) * turned * looks;
+        let flies = if let Travel::Flying { to_the_right, .. } = self.travel {
+            self.to_the_right = to_the_right;
+            1.0
+        } else {
+            0.0
+        };
+        self.course = self.course.towards(flies, COURSE_RATE, delta);
+        let heads = heading(speed, self.to_the_right).get_quaternion();
+        let attitude = hovers.get_quaternion().slerp(heads, self.course.place);
+        self.body
+            .set_basis(turned.transposed() * Basis::from_quaternion(attitude));
     }
 
     /// Spreads the wings while it flies or turns, whoever turns it, and the outer one further.
@@ -233,7 +257,7 @@ impl Drone {
         let speed = before.angle_to(attitude) / delta.max(1e-3) / WINGS_SPEED;
         let to_the_left = (before.inverse() * attitude).y.signum() * speed;
         let side = 0.4 * to_the_left.clamp(-1.0, 1.0);
-        let speed = speed + self.flight.length() / FLIGHT_SPEED;
+        let speed = speed + self.travel.speed().length() / FLIGHT_SPEED;
         let goal = Vector2::new(speed - side, speed + side);
         let follow = |now: f32, goal: f32| {
             let goal = goal.clamp(0.0, 1.0);
@@ -312,7 +336,14 @@ impl Drone {
     }
 }
 
-/// How it turns and leans while it flies at this speed, as the user sees it.
+/// Its attitude while it flies forward to the side at this speed, as the user sees it: in profile, with its nose lowered.
+fn heading(flight: Vector2, to_the_right: bool) -> Basis {
+    let side = if to_the_right { FRAC_PI_2 } else { -FRAC_PI_2 };
+    let dive = DIVE * flight.length() / (FLIGHT_SPEED + flight.length());
+    Basis::from_euler(EulerOrder::YXZ, Vector3::new(dive, side, 0.0))
+}
+
+/// How it turns and leans while it hovers at this speed, as the user sees it.
 fn leaning(flight: Vector2) -> Basis {
     let part = flight / (FLIGHT_SPEED + flight.length());
     let turn = Vector3::new(-part.y, part.x, -part.x) * FLIGHT;
