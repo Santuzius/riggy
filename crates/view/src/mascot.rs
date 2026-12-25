@@ -32,8 +32,10 @@ const TURN: f32 = 0.5;
 
 /// How fast Riggy grows and shrinks to a new size.
 const ZOOM_RATE: f32 = 12.0;
-/// How far Riggy flies in one `flight_time` when it leaves the desktop, in its own sizes.
-const LEAVING: f32 = 4.0;
+/// How far Riggy flies in one `flight_time` when it comes or leaves, in its own sizes.
+const FLYING: f32 = 4.0;
+/// For how many pictures Riggy waits outside for a window that does not go where it should.
+const PATIENCE: u8 = 120;
 
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
@@ -49,6 +51,15 @@ const OUTLINE_INTERVAL: Duration = Duration::from_millis(500);
 /// The outline is calculated from a picture this many times smaller, and is this many of its pixels wider.
 const OUTLINE_SCALE: i32 = 4;
 const OUTLINE_MARGIN: i32 = 3;
+
+/// Riggy waits outside of the desktop until its window is there and it looks to where it will fly.
+#[derive(Clone, Copy)]
+struct Entrance {
+    outside: (i32, i32),
+    to_the_right: bool,
+    /// For how many pictures it has waited.
+    pictures: u8,
+}
 
 /// How Riggy leaves the desktop.
 #[derive(Clone, Copy)]
@@ -107,8 +118,7 @@ pub struct MascotWindow {
     flight: Option<Flight>,
     /// The user has begun the flight, so Riggy stays where it leads.
     by_hand: bool,
-    /// Where Riggy waits outside of the desktop until its window is there, and for how many pictures it has done so.
-    entrance: Option<((i32, i32), u8)>,
+    entrance: Option<Entrance>,
     /// Riggy is not wanted any more and leaves the desktop there.
     exit: Option<Exit>,
     /// What the user had changed just before that.
@@ -265,15 +275,17 @@ impl MascotWindow {
         self.place_window(size as i32, middle);
         if !self.figure.is_visible() {
             let outside = placement::outside(middle, size as i32, &self.surroundings.screens);
-            self.entrance = outside.map(|place| (place, 0));
+            self.entrance = outside.map(|outside| Entrance {
+                outside,
+                to_the_right: outside.0 < middle.0,
+                pictures: 0,
+            });
         }
     }
 
-    /// Lets Riggy fly in from the side of the desktop when it appears.
+    /// Keeps Riggy at the side of the desktop until it flies in.
     fn enter(&mut self) {
-        /// For how many pictures it waits for a window that does not go where it should.
-        const PATIENCE: u8 = 120;
-        let Some((outside, pictures)) = self.entrance else {
+        let Some(entrance) = self.entrance else {
             return;
         };
         if self.moves.is_none() {
@@ -282,26 +294,32 @@ impl MascotWindow {
             self.figure.set_visible(true);
             return;
         }
-        let there = self.middle_of_window() == outside;
-        if there || pictures > PATIENCE {
-            self.entrance = None;
-            self.figure.set_visible(true);
-            self.flight = Some(Flight::from(self.middle()));
-            self.fly_home();
-        } else {
-            self.entrance = Some((outside, pictures + 1));
-            self.put_window(outside);
+        if !self.is_at(entrance) {
+            self.put_window(entrance.outside);
         }
+        self.entrance = Some(Entrance {
+            pictures: entrance.pictures.saturating_add(1),
+            ..entrance
+        });
+    }
+
+    /// Whether the window is where Riggy comes from, or will never be.
+    fn is_at(&self, entrance: Entrance) -> bool {
+        self.middle_of_window() == entrance.outside || entrance.pictures > PATIENCE
+    }
+
+    /// The place the settings name.
+    fn home(&self) -> Option<Vector2> {
+        let mascot = self.settings.as_ref()?;
+        let (x, y) = placement::middle(mascot, &self.surroundings.screens)?;
+        Some(Vector2::new(x as f32, y as f32))
     }
 
     /// Flies to the place the settings name.
     fn fly_home(&mut self) {
-        let screens = &self.surroundings.screens;
-        let home = self.settings.as_ref();
-        let home = home.and_then(|mascot| placement::middle(mascot, screens));
-        if let (Some((x, y)), Some(flight)) = (home, &mut self.flight) {
+        if let (Some(home), Some(flight)) = (self.home(), &mut self.flight) {
             self.by_hand = false;
-            flight.head_for(Vector2::new(x as f32, y as f32));
+            flight.head_for(home);
         }
     }
 
@@ -339,14 +357,24 @@ impl MascotWindow {
         }));
     }
 
-    /// Riggy looks to where it leaves the desktop, so it flies there now.
+    /// Riggy looks to where it comes or leaves, so it flies there now.
     pub fn set_off(&mut self) {
-        let (Some(Exit::Through { to_the_right, .. }), Some(mascot)) = (self.exit, &self.settings)
-        else {
+        let Some(mascot) = &self.settings else {
             return;
         };
-        let speed = LEAVING * self.size / mascot.flight_time;
+        let speed = FLYING * self.size / mascot.flight_time;
         let middle = self.middle();
+        if let (Some(entrance), Some(home)) = (self.entrance, self.home())
+            && self.is_at(entrance)
+        {
+            self.entrance = None;
+            self.by_hand = false;
+            self.figure.set_visible(true);
+            self.flight = Some(Flight::arriving(middle, home, speed));
+        }
+        let Some(Exit::Through { to_the_right, .. }) = self.exit else {
+            return;
+        };
         let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
         flight.leave(if to_the_right { speed } else { -speed });
     }
@@ -597,7 +625,7 @@ impl MascotWindow {
         }
     }
 
-    /// How Riggy crosses the screen: it hovers unless it leaves.
+    /// How Riggy crosses the screen: it hovers unless it comes or leaves.
     pub fn travel(&self) -> Travel {
         let speed = match &self.flight {
             Some(flight) if self.zoom.rests() => {
@@ -605,12 +633,18 @@ impl MascotWindow {
             }
             _ => Vector2::ZERO,
         };
-        match self.exit {
-            Some(Exit::Through { to_the_right, .. }) => Travel::Flying {
+        let flies_to_the_right = match (self.exit, self.entrance, &self.flight) {
+            (Some(Exit::Through { to_the_right, .. }), ..) => Some(to_the_right),
+            (_, Some(entrance), _) => Some(entrance.to_the_right),
+            (.., Some(flight)) => flight.arrives_to_the_right(),
+            _ => None,
+        };
+        match flies_to_the_right {
+            Some(to_the_right) => Travel::Flying {
                 speed,
                 to_the_right,
             },
-            _ => Travel::Hovering(speed),
+            None => Travel::Hovering(speed),
         }
     }
 

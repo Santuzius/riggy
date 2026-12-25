@@ -141,7 +141,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] The valve does not move; it belongs to the body.
 	- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
 	- [x] When the view is switched off, Riggy flies out through the closest side of the desktop, and when it is switched on it flies back to its place and angle.
-	- [x] Two ways to move: hovering (looks at the user, moves sideways) while dragged and on the way to its place, flying (turns to where it goes, moves forward) when it leaves the desktop.
+	- [x] Two ways to move: hovering (looks at the user, moves sideways) while dragged, flying (turns to where it goes, moves forward) when it comes or leaves; arriving, it turns to the user while it brakes.
 - [x] Hologram
 	- [x] The small holograms stay at their projectors, in the middle of their lenses.
 	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
