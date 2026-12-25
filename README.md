@@ -30,3 +30,4 @@ Start with [doc/architecture.md](doc/architecture.md); [doc/README.md](doc/READM
 - **Code:** © 2026 Alexander Menzel, [GNU GPL 3 or later](LICENSE)
 - **Avatar** (everything in `assets/avatars/riggy/`): [CC BY 4.0](LICENSE-AVATAR), made from the work of [three authors](assets/avatars/riggy/CREDITS.md)
 - **Room** (only in the released program, not in this repository): made from the [Sci-fi Starter Kit by Creepy Cat](assets/rooms/CREDITS.md) ©, not under the GPL
+- **Display** in the room (`assets/rooms/display/`): [CC BY 4.0](LICENSE-AVATAR), made from the [work of g33](assets/rooms/display/CREDITS.md)

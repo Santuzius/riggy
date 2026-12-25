@@ -5,9 +5,10 @@ from dataclasses import dataclass
 import bmesh
 import bpy
 import numpy as np
-from furniture import KIT_LAYER, LIGHT_LAYER, OWN, plain_material
+from display import OVERLAP, display
+from furniture import KIT_LAYER, LIGHT_LAYER, OWN
 from kit import HUNG, PARTS, Kit, Part
-from layout import Layout, Screen
+from layout import Layout
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -29,36 +30,6 @@ def kit_monitor(name: str, mesh: bpy.types.Mesh, place: Matrix) -> Monitor:
     return Monitor(name, sum(corners, Vector()) / len(corners), forward, (sideways, upwards))
 
 
-def frame(screen: Screen) -> bpy.types.Mesh:
-    """A flat box around a screen, with a slanted rim in front."""
-    width, height = screen.size
-    rim, depth = 0.05, 0.07
-    # The outlines from the back to the picture: how far outside the picture, and how far behind it.
-    outlines = [(rim, depth), (rim, 0.01), (rim - 0.012, -0.012), (0.012, -0.012), (0, 0)]
-    shape = bmesh.new()
-    rings = [
-        [shape.verts.new((behind, side * (width / 2 + outside), up * (height / 2 + outside))) for side, up in ((1, -1), (-1, -1), (-1, 1), (1, 1))]
-        for outside, behind in outlines
-    ]
-    for outer, inner in itertools.pairwise(rings):
-        for corner in range(4):
-            following = (corner + 1) % 4
-            shape.faces.new((outer[corner], outer[following], inner[following], inner[corner]))
-    shape.faces.new(rings[0][::-1])
-    bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
-    mesh = bpy.data.meshes.new(f'frame_{screen.name}')
-    shape.to_mesh(mesh)
-    shape.free()
-    # Each face covers a square: the material has no picture, and the light gets its places later.
-    for layer in (KIT_LAYER, LIGHT_LAYER):
-        places = mesh.uv_layers.new(name=layer).data
-        for face in mesh.polygons:
-            for corner, place in zip(face.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
-                places[corner].uv = (place[0] + 2 * face.index, place[1])
-    mesh.materials.append(plain_material('frame'))
-    return mesh
-
-
 def is_see_through(material: bpy.types.Material) -> bool:
     return 'Alpha' in material.name or 'Glass' in material.name
 
@@ -66,10 +37,10 @@ def is_see_through(material: bpy.types.Material) -> bool:
 def assembled(kit: Kit, layout: Layout) -> tuple[bpy.types.Object, list[Monitor]]:
     """All pieces as one object, and the monitors in the order in which Riggy uses them, the one for the settings last. They stay apart because their pictures change."""
     monitors = [
-        Monitor(screen.name, screen.matrix.translation, (screen.matrix.to_3x3() @ Vector((-1, 0, 0))).normalized(), tuple(screen.size))
+        Monitor(screen.name, screen.matrix.translation, (screen.matrix.to_3x3() @ Vector((-1, 0, 0))).normalized(), tuple(side + 2 * OVERLAP for side in screen.size))
         for screen in layout.screens
     ]
-    solids = [(frame(screen), screen.matrix) for screen in layout.screens]
+    solids = [(display(screen.name, screen.size), screen.matrix) for screen in layout.screens]
     for piece in layout.pieces:
         if piece.piece in OWN:
             solids.append((OWN[piece.piece](kit), piece.matrix))

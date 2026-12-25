@@ -30,7 +30,7 @@ class Piece(Placed):
 
 @dataclass
 class Screen(Placed):
-    """A monitor of our own with a frame around it; it looks along -x like the walls of the kit."""
+    """A display that is not from the kit; `size` is that of its picture. It looks along -x like the walls of the kit."""
     name: str = ''
     size: tuple[float, float] = (1.6, 0.9)
 

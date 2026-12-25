@@ -16,10 +16,11 @@ git ls-files -z | tar --null -T - -cf - | tar -C "$src/riggy" -xf -
 echo "== Room"
 room=assets/private/rooms/control_deck.pck
 if [ -f "$room" ]; then
-  newer="$(find assets/rooms/control_deck.toml scripts/room -name '*.pyc' -prune -o -type f -newer "$room" -print)"
+  newer="$(find assets/rooms/control_deck.toml assets/rooms/display/display.glb scripts/room -name '*.pyc' -prune -o -type f -newer "$room" -print)"
   [ -z "$newer" ] || { echo "The room is older than $newer; build it anew with scripts/build-room.sh." >&2; exit 1; }
   install -Dm644 "$room" "$src/rooms/control_deck.pck"
   install -m644 assets/rooms/CREDITS.md "$src/licenses/ROOM-CREDITS.md"
+  install -m644 assets/rooms/display/CREDITS.md "$src/licenses/DISPLAY-CREDITS.md"
   install -m644 "assets/private/build/Scifi_Starter_Kit - Godot/Creepy_Cat/Sci-Fi_Starter_Kit/LICENSE.txt" "$src/licenses/ROOM-LICENSE.txt"
 else
   echo "There is no room (scripts/build-room.sh); this AppImage shows only the mascot."

@@ -216,8 +216,10 @@ class Project:
         if name in BLINKING:
             return self.blinking_material(kit, name, file, short)
         if name in PLAIN:
-            color, metal, roughness = PLAIN[name]
-            lines = [f'albedo_color = Color({numbers(*color)}, 1)', f'metallic = {metal}', f'roughness = {roughness}']
+            plain = PLAIN[name]
+            lines = [f'albedo_color = Color({numbers(*plain.color)}, 1)', f'metallic = {plain.metal}', f'roughness = {plain.roughness}']
+            if any(plain.glow):
+                lines += ['emission_enabled = true', f'emission = Color({numbers(*plain.glow)}, 1)']
             return self.write_material(file, 'StandardMaterial3D', [], lines)
         settings, textures, lines = kit.settings(name), [], []
 

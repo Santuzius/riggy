@@ -1,6 +1,6 @@
 # The room
 
-Riggy's room is built by a script from a [layout](../assets/rooms/control_deck.toml) and the [Sci-fi Starter Kit](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/) by Creepy Cat. The kit's license allows its use in a finished program but not passing on its files, so neither the kit nor anything made from it is in this repository. Every developer builds the same room with one command.
+Riggy's room is built by a script from a [layout](../assets/rooms/control_deck.toml) and the [Sci-fi Starter Kit](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/) by Creepy Cat. The kit's license allows its use in a finished program but not passing on its files, so neither the kit nor anything made from it is in this repository. The large displays come from another model whose license allows it ([credits](../assets/rooms/display/CREDITS.md)). Every developer builds the same room with one command.
 
 ## Build it
 ```bash
@@ -33,13 +33,13 @@ The light is kept in `assets/private/build/control_deck/light.npz` and baked aga
 | `monitors` | the order in which Riggy uses the monitors for agents; those without a picture are switched off |
 | `settings` | the monitor for the settings; always on, with a gear wheel |
 | `[[pieces]]` | a piece of the kit by its file name, or `Chair`; the kit's walls look to the left (`turn = 0`) and lie on a grid of 2 m. `screens` names the monitors of a console from left to right |
-| `[[screens]]` | a monitor of our own with a frame |
+| `[[screens]]` | a large display; `size` is the size of its picture. In another format only the straight parts of its frame get longer |
 | `[[lamps]]` | lit rectangles where the kit has lamps. The room is baked with them; Riggy, whom baked light does not reach, gets live lamps in the same places with the same brightness |
 | `ambient` | the light that the walls throw back onto Riggy; too dark, and Godot also hides the reflections on Riggy |
 | `[[cameras]]` | the views `wide` for windows from 16:9 on and `tall` up to 9:16; the formats between them get something between both |
 | `[[spots]]` | where Riggy floats: `home`, and `home_tall` in a tall window; `second` and `second_tall` are kept for the Riggy of a second agent |
 
-What the kit lacks is made in `scripts/room/furniture.py`, painted with the kit's own textures.
+What the kit lacks is made in `scripts/room/furniture.py`, painted with the kit's own textures. `scripts/room/display.py` fits the display to its picture.
 
 ## What every room has
 The view knows a room only by the names of its nodes, so any Godot scene with them is a room; [test_room.tscn](../godot/rooms/test_room.tscn) is the smallest one, and `RIGGY_ROOM=res://rooms/test_room.tscn` shows it.
