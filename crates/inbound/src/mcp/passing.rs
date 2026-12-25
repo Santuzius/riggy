@@ -146,11 +146,20 @@ impl Running {
 
     /// The result as the program gives it, however long it takes: the agent has a limit of its own.
     pub fn call(&self, tool: &str, arguments: &Value) -> Result<Value, String> {
+        self.call_within(None, tool, arguments)
+    }
+
+    pub fn call_within(
+        &self,
+        patience: Option<Duration>,
+        tool: &str,
+        arguments: &Value,
+    ) -> Result<Value, String> {
         let mut params = json!({ "name": tool });
         if !arguments.is_null() {
             params["arguments"] = arguments.clone();
         }
-        self.link.result("tools/call", params, None)
+        self.link.result("tools/call", params, patience)
     }
 }
 

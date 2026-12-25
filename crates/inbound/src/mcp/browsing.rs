@@ -3,13 +3,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{Page, PageReason};
+use riggy_domain::agent::{Page, PageReason, Said};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Client, Event, Request};
 use riggy_domain::ports::{AgentBrowser, LinkClosed, ToolProgram};
 use serde_json::{Value, json};
 
 use super::passing::{Absence, PassedOn};
+use super::tabs::{Tabs, own_tabs};
 use super::{Connect, Core, Present, Tools, codes, failed, language, text};
 
 const READING: &str = include_str!("reading.md");
@@ -23,6 +24,10 @@ const START: Duration = Duration::from_secs(120);
 const OPENING: Duration = Duration::from_secs(40);
 /// How long the extension of a browser that was just started may take to connect.
 const CONNECTING: Duration = Duration::from_secs(20);
+/// How long the core may take to say what the agent has said.
+const ASKING: Duration = Duration::from_secs(5);
+/// How long Browser MCP may take to close a tab, when it still works through commands of the agent.
+const CLOSING: Duration = Duration::from_secs(30);
 /// How the answer of Browser MCP begins while there is no browser for it. Nothing has been done then.
 const NO_BROWSER: &str = "No browser is connected";
 
@@ -38,40 +43,78 @@ pub struct Browsing<'a> {
     settings: &'a Present<'a>,
     core: Mutex<Core<'a>>,
     agent: Mutex<String>,
-    has_renderer: bool,
-    has_browser_mcp: bool,
-    /// Those that are installed.
-    passed_on: Vec<Arc<PassedOn>>,
+    /// None if they are not installed.
+    renderer: Option<Arc<PassedOn>>,
+    browser_mcp: Option<Arc<PassedOn>>,
+    tabs: Tabs,
     browser: Box<dyn AgentBrowser>,
 }
 
 impl<'a> Browsing<'a> {
     pub fn new(connect: &'a Connect<'a>, settings: &'a Present<'a>, programs: Programs) -> Self {
-        let has_renderer = programs.renderer.is_installed();
-        let has_browser_mcp = programs.browser_mcp.is_installed();
-        let mut passed_on = Vec::new();
-        for (program, is_installed) in [
-            (programs.renderer, has_renderer),
-            (programs.browser_mcp, has_browser_mcp),
-        ] {
-            if is_installed {
-                passed_on.push(PassedOn::new(program));
-            }
-        }
+        let installed =
+            |program: Arc<dyn ToolProgram>| program.is_installed().then(|| PassedOn::new(program));
         Self {
             settings,
             core: Mutex::new(Core::new(connect)),
             agent: Mutex::new("Agent".into()),
-            has_renderer,
-            has_browser_mcp,
-            passed_on,
+            renderer: installed(programs.renderer),
+            browser_mcp: installed(programs.browser_mcp),
+            tabs: Tabs::default(),
             browser: programs.browser,
         }
     }
 
+    /// Closes the agent's tabs whenever it no longer needs them, until it leaves.
+    pub fn tidy_up(&self) {
+        self.tabs.tidy_up(|| self.last_said(), || self.close_tabs());
+    }
+
+    /// The agent is gone. Returns when its tabs are closed.
+    pub fn leave(&self) {
+        self.tabs.leave(|| self.close_tabs());
+    }
+
+    /// None if the core does not run or knows nothing of the agent.
+    fn last_said(&self) -> Option<Said> {
+        let client = Client::Browser(self.agent.lock().unwrap().clone());
+        let wanted = |event| match event {
+            Event::LastSaid(said) => Some(said),
+            _ => None,
+        };
+        self.core
+            .lock()
+            .unwrap()
+            .answer(&client, &Request::LastSaid, ASKING, wanted)
+            .ok()?
+    }
+
+    /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
+    fn close_tabs(&self) {
+        let program = self.browser_mcp.as_ref();
+        let Some(Ok(running)) = program.map(|program| program.running(Instant::now())) else {
+            return;
+        };
+        let answer = |commands: String| {
+            running.call_within(Some(CLOSING), "browser", &json!({ "commands": commands }))
+        };
+        let Ok(list) = answer("tab list".into()) else {
+            return;
+        };
+        let list = list["content"][0]["text"].as_str().unwrap_or_default();
+        for tab in own_tabs(list) {
+            let _ = answer(format!("tab close {tab}"));
+        }
+    }
+
+    /// The programs that are installed.
+    fn programs(&self) -> impl Iterator<Item = &Arc<PassedOn>> {
+        self.renderer.iter().chain(&self.browser_mcp)
+    }
+
     fn start_programs(&self) {
         let agent = self.agent.lock().unwrap().clone();
-        for program in &self.passed_on {
+        for program in self.programs() {
             program.start(&agent);
         }
     }
@@ -81,7 +124,7 @@ impl<'a> Browsing<'a> {
         self.start_programs();
         let until = Instant::now() + START;
         let mut missing = Vec::new();
-        for program in &self.passed_on {
+        for program in self.programs() {
             match program.running(until) {
                 Ok(running) if running.has(tool) => {
                     let call = || {
@@ -89,7 +132,15 @@ impl<'a> Browsing<'a> {
                             failed(format!("{}: {reason}", program.name()))
                         })
                     };
-                    return Some(self.with_browser(call));
+                    let is_browser_mcp = self
+                        .browser_mcp
+                        .as_ref()
+                        .is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program));
+                    return Some(if is_browser_mcp {
+                        self.tabs.used(|| self.with_browser(call))
+                    } else {
+                        call()
+                    });
                 }
                 Ok(_) => {}
                 Err(Absence::StillStarting) => {
@@ -111,7 +162,7 @@ impl<'a> Browsing<'a> {
     /// The result of `call`, for which the agent browser is started if there is none.
     fn with_browser(&self, call: impl Fn() -> Value) -> Value {
         let mut result = call();
-        if !self.has_renderer || !lacks_browser(&result) {
+        if self.renderer.is_none() || !lacks_browser(&result) {
             return result;
         }
         if let Err(reason) = self.browser.start(&(self.settings)().browser) {
@@ -176,7 +227,7 @@ impl Tools for Browsing<'_> {
     }
 
     fn instructions(&self) -> Option<String> {
-        instructions(self.has_renderer, self.has_browser_mcp)
+        instructions(self.renderer.is_some(), self.browser_mcp.is_some())
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
@@ -184,14 +235,14 @@ impl Tools for Browsing<'_> {
         let until = Instant::now() + LIST;
         let mut tools = Vec::new();
         let mut more_come = false;
-        for program in &self.passed_on {
+        for program in self.programs() {
             match program.running(until) {
                 Ok(running) => tools.extend(running.tools.iter().cloned()),
                 Err(Absence::StillStarting) => more_come = true,
                 Err(Absence::Failed(_)) => {}
             }
         }
-        if self.has_renderer {
+        if self.renderer.is_some() {
             tools.push(show_page_tool(&(self.settings)().speech.languages));
         }
         (tools, more_come)
@@ -200,15 +251,14 @@ impl Tools for Browsing<'_> {
     fn all_there(&self) -> bool {
         // Starting ends by itself, one way or the other.
         let until = Instant::now() + Duration::from_secs(3600);
-        self.passed_on
-            .iter()
+        self.programs()
             .filter(|program| program.running(until).is_ok())
             .count()
             > 0
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
-        if tool == "show_page" && self.has_renderer {
+        if tool == "show_page" && self.renderer.is_some() {
             Some(self.show_page(arguments))
         } else {
             self.passed_on(tool, arguments)
@@ -306,6 +356,8 @@ mod tests {
         is_installed: bool,
         starts: AtomicUsize,
         has_browser: Arc<AtomicUsize>,
+        /// What `browser` was asked to do.
+        commands: Arc<Mutex<Vec<String>>>,
     }
 
     impl FakeProgram {
@@ -315,6 +367,7 @@ mod tests {
                 is_installed: true,
                 starts: AtomicUsize::new(0),
                 has_browser: Arc::default(),
+                commands: Arc::default(),
             }
         }
     }
@@ -333,6 +386,7 @@ mod tests {
             let (requests, input) = std::io::pipe().unwrap();
             let (output, mut answers) = std::io::pipe().unwrap();
             let (tools, has_browser) = (self.tools, self.has_browser.clone());
+            let commands = self.commands.clone();
             std::thread::spawn(move || {
                 let mut held_back = None;
                 for line in BufReader::new(requests).lines().map_while(Result::ok) {
@@ -351,6 +405,19 @@ mod tests {
                             "end" => return,
                             "browser" if has_browser.load(Ordering::Relaxed) == 0 => {
                                 failed("No browser is connected. Install it.")
+                            }
+                            "browser" => {
+                                let wanted = &request["params"]["arguments"]["commands"];
+                                commands
+                                    .lock()
+                                    .unwrap()
+                                    .push(wanted.as_str().unwrap().into());
+                                text(if wanted == "tab list" {
+                                    "* 5 \"\" — https://example.org (yours)\n  6 \"\" — https://example.com"
+                                        .into()
+                                } else {
+                                    request["params"]["arguments"].to_string()
+                                })
                             }
                             _ => text(request["params"]["arguments"].to_string()),
                         },
@@ -436,6 +503,7 @@ mod tests {
             .collect();
         let mut output = Vec::new();
         serve(&browsing, input.as_bytes(), &mut output).unwrap();
+        browsing.leave();
         String::from_utf8(output)
             .unwrap()
             .lines()
@@ -540,6 +608,9 @@ mod tests {
             assert_eq!(told(&replies, 1), commands.to_string());
         }
         assert_eq!(browser_mcp.has_browser.load(Ordering::Relaxed), 1);
+        // The agent's tab closes when it leaves.
+        let turn = ["goto", "tab list", "tab close 5"];
+        assert_eq!(*browser_mcp.commands.lock().unwrap(), turn.repeat(2));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentSession, AgentState, Message, Page};
+use crate::agent::{AgentSession, AgentState, Message, Page, Said};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
@@ -41,6 +41,8 @@ pub enum Request {
     Speak(Message),
     /// An agent wants the user to see a page. The core answers with [`Event::PageShown`], or with [`Event::Trouble`] if it cannot be opened.
     ShowPage(Page),
+    /// An agent's server with the browser tools wants to know whether the agent is done. The core answers with [`Event::LastSaid`].
+    LastSaid,
     /// Riggy speaks for the user. The core answers with [`Event::Answer`] and, once the text has been played, with [`Event::Played`].
     Say {
         text: String,
@@ -70,6 +72,8 @@ pub enum Event {
     Answer(Answer),
     /// The page of [`Request::ShowPage`] is open, and what became of its text.
     PageShown(Answer),
+    /// What the agent of [`Request::LastSaid`] has said last; none if it has said nothing yet.
+    LastSaid(Option<Said>),
     /// The text of [`Request::Say`] has been played.
     Played,
     /// The state of [`Request::Try`] is shown.

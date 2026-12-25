@@ -232,7 +232,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	4. [x] The window comes to the front only for `show_page` or when the user asks: `riggy browse [URL]`, the entry "Agent browser" in the tray menu, and the entry in the application menu. All go through `agent-web-renderer browser show [URL]`.
 		- [x] Tried out: minimising, hiding from the taskbar and raising the window of another program works reliably on KDE Plasma through KWin scripts, also from another virtual desktop. DevTools alone cannot raise it there, since KWin refuses that while the user works in another window. Tabs that agents open leave the window minimised.
 		- [x] At the very first start of a profile the welcome page of Browser MCP can lie in front of the shown page, once
-	5. [ ] Cleaning up without the agents' help: an agent's tabs close when it reports `done`, leaves, or has not used them for 5 minutes; the browser ends 5 minutes after its last use. A page shown to the user stays until they close it. To be checked: whether sign-ins without "stay signed in" survive this.
+	5. [x] Cleaning up without the agents' help
+		- [x] An agent's tabs close when it reports `done` (30 seconds later, since the user may go on at once), leaves, or has not used them for 5 minutes. While it waits for the user they stay, for example with a form it has filled in.
+		- [x] `riggy-browser` closes them through Browser MCP, which refuses it for tabs the agent has not opened. So a page shown to the user stays until they close it.
+		- [x] The browser ends 5 minutes after its last page was closed, in agent-web-renderer (`web_renderer/ending.py`), so also without Riggy. Not while a file is downloaded.
+		- [x] Sign-ins survive this, also those without "stay signed in": Vivaldi keeps them anyway, Chromium only with `--restore-last-session` (tried out with both). Pages left over from an earlier session come back with it, but do not keep the browser running.
+		- [x] Tested with the real programs in Vivaldi, the browser's end in Chromium too
+		- [ ] Not covered: the tabs of an agent that is killed outright stay, and with them the browser. Windows and macOS not tested.
 	6. [ ] The tray menu lists the pages agents read last, so that the user can check them, above all where an agent used their sign-ins
 	7. [ ] Page "Browser" in the settings and its part of the setup
 		- [ ] Entries for `riggy-browser` next to those for `riggy-mcp`, to copy

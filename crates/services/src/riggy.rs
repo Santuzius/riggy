@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page};
+use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Offer};
 use riggy_domain::ports::{
@@ -412,6 +412,10 @@ impl AgentEvents for Riggy {
         let mut id = agent.id;
         self.change_sessions(|sessions| id = sessions.showed(agent, &page));
         Ok(self.speak(Some(id), &page.text, page.language, None))
+    }
+
+    fn last_said(&self, agent: &Caller) -> Option<Said> {
+        self.sessions.lock().unwrap().last_said(agent)
     }
 
     fn left(&self, agent: AgentId) {
