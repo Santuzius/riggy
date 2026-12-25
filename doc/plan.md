@@ -138,12 +138,13 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	- [x] "Looks at the user" means the default view. Riggy also turns there while speaking, and never stays tilted after speaking or in idle.
 	- [x] No blinking. The eyelids show emotions.
 	- [x] The wings follow movements, not the voice.
+	- [x] The valve does not move; it belongs to the body.
 	- [x] While the left mouse button is held, Riggy flies after the mouse: it starts and stops gently, leans to where it flies and lands where the button is let go. `flight_time` in the settings changes its speed.
 	- [x] When the view is switched off, Riggy flies out through the closest side of the desktop, and when it is switched on it flies back to its place and angle.
 - [x] Hologram
-	- [x] The small holograms stay at their projectors.
+	- [x] The small holograms stay at their projectors, in the middle of their lenses.
 	- [x] While speaking, ring and ray follow the voice, from almost dark to brighter than normal. All other lights stay constant.
-	- [x] The ray fits the picture: light spreads from the projector to every line, and a brighter ray follows the pen.
+	- [x] The ray fits the picture: light spreads from the projector towards every line and ends shortly after the projector, and a brighter ray follows the pen. The ring and the loading sign work the same way.
 - [x] Commands
 	- [x] `riggy say` behaves like the speech of an agent.
 	- [x] `riggy show idle|working|question|plan|done` and `riggy show speaking TEXT` for trying out the states.
