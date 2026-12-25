@@ -24,6 +24,9 @@ const DRAWING: u8 = 3;
 const COMING_ON: f32 = 0.7;
 const GOING_DARK: f32 = 0.2;
 
+/// Monitors are on a layer of their own, so that the light of Riggy's hologram leaves no spot on their glass.
+const MONITOR_LAYER: u32 = 4;
+
 /// The light of a monitor starts this far behind it, compared with its height, so that it spreads as from a surface instead of from a point.
 const BEHIND: f32 = 0.35;
 const LIGHT_ANGLE: f32 = 78.0;
@@ -142,6 +145,7 @@ impl Screen {
         let size = quad.get_size();
         let glass = own(picture);
         mesh.set_surface_override_material(0, &glass);
+        mesh.set_layer_mask(MONITOR_LAYER);
         let mut light = SpotLight3D::new_alloc();
         // A lamp shines along -z, a monitor along +z.
         light.set_transform(Transform3D::new(
