@@ -11,13 +11,13 @@ use riggy_domain::settings::{Settings, Stage};
 use riggy_domain::speech::Loudness;
 use riggy_inbound::{command_line, mcp::McpServer, socket};
 use riggy_infrastructure::core_socket::CoreSocket;
-use riggy_infrastructure::settings_files::SettingsFiles;
+use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::speech_server::QwenServer;
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
 
 #[allow(dead_code)]
-#[path = "../../infrastructure/src/fake_server.rs"]
+#[path = "../../infrastructure/src/speech_server/fake.rs"]
 mod fake_server;
 
 struct Silence;

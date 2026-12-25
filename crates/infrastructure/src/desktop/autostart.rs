@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use riggy_domain::ports::Autostart;
 
 /// Riggy's entry in the start menu; the one for autostart is a copy of it.
-const ENTRY: &str = include_str!("../../../assets/riggy.desktop");
+const ENTRY: &str = include_str!("../../../../assets/riggy.desktop");
 
 pub struct AutostartEntry {
     file: PathBuf,

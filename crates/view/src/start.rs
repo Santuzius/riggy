@@ -3,8 +3,8 @@
 use riggy_domain::messages::Client;
 use riggy_domain::ports::{CoreLink, LinkClosed, WindowManager};
 use riggy_infrastructure::core_socket::CoreSocket;
+use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::window_manager::{self, X11Desktop};
-use riggy_infrastructure::{folders, rooms};
 
 /// The options with which Godot opens no window or the editor.
 const WITHOUT_MASCOT: [&str; 4] = ["--headless", "--import", "--editor", "-e"];

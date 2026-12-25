@@ -1,22 +1,21 @@
-//! The speech server: [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) with Qwen3-TTS. Riggy runs one of its own, or uses one that already runs at an address the user gives.
+//! The thread that starts, watches and ends the server.
 
 use std::fs::File;
-use std::io::Read;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
-use riggy_domain::ports::{SAMPLE_RATE, SpeechServer};
 use riggy_domain::settings::{GraphicsCard, SpeechSettings};
 use riggy_domain::speech::{ServerState, Utterance};
-use serde_json::{Value, json};
 
-use crate::child::{bound_child, own_program};
-use crate::graphics::driver;
+use super::Shared;
+use super::client::{answers, server_voices, speech};
+use crate::processes::child::{bound_child, own_program};
+use crate::processes::graphics::driver;
 
 const PROGRAM: &str = "tts-server";
 const TALKER: &str = "qwen-talker-0.6b-customvoice-Q8_0.gguf";
@@ -30,75 +29,7 @@ const START_LIMIT: Duration = Duration::from_secs(90);
 /// A server that ended is started again at most this often.
 const RESTART_PAUSE: Duration = Duration::from_secs(30);
 
-pub struct QwenServer {
-    shared: Arc<Shared>,
-    wishes: Sender<SpeechSettings>,
-}
-
-/// What the watching thread finds out.
-struct Shared {
-    state: Mutex<ServerState>,
-    address: Mutex<String>,
-    voices: Mutex<Vec<String>>,
-}
-
-impl QwenServer {
-    /// `models` is the folder with the voice model, `log` the file for what Riggy's own server reports.
-    pub fn new(models: PathBuf, log: PathBuf) -> Self {
-        let shared = Arc::new(Shared {
-            state: Mutex::new(ServerState::Off),
-            address: Mutex::default(),
-            voices: Mutex::default(),
-        });
-        let (wishes, wished) = mpsc::channel();
-        let watch = Watch {
-            shared: shared.clone(),
-            models,
-            log,
-            child: None,
-            started: None,
-        };
-        // The child is bound to this thread, which lives as long as Riggy.
-        std::thread::spawn(move || watch.run(wished));
-        Self { shared, wishes }
-    }
-}
-
-impl SpeechServer for QwenServer {
-    fn adapt(&self, settings: &SpeechSettings) {
-        // Set here already, so that nobody finds the old state before the thread has woken up.
-        let state = if settings.on {
-            ServerState::Starting
-        } else {
-            ServerState::Off
-        };
-        let ready = settings.on && *self.shared.state.lock().unwrap() == ServerState::Ready;
-        if !ready {
-            *self.shared.state.lock().unwrap() = state;
-        }
-        let _ = self.wishes.send(settings.clone());
-    }
-
-    fn state(&self) -> ServerState {
-        self.shared.state.lock().unwrap().clone()
-    }
-
-    fn voices(&self) -> Vec<String> {
-        self.shared.voices.lock().unwrap().clone()
-    }
-
-    fn speech(
-        &self,
-        utterance: &Utterance,
-        samples: &mut dyn FnMut(&[f32]) -> bool,
-    ) -> Result<(), String> {
-        let address = self.shared.address.lock().unwrap().clone();
-        speech(&address, utterance, samples)
-    }
-}
-
-/// The thread that starts, watches and ends the server.
-struct Watch {
+pub(super) struct Watch {
     shared: Arc<Shared>,
     models: PathBuf,
     log: PathBuf,
@@ -108,7 +39,17 @@ struct Watch {
 }
 
 impl Watch {
-    fn run(mut self, wishes: Receiver<SpeechSettings>) {
+    pub(super) fn new(shared: Arc<Shared>, models: PathBuf, log: PathBuf) -> Self {
+        Self {
+            shared,
+            models,
+            log,
+            child: None,
+            started: None,
+        }
+    }
+
+    pub(super) fn run(mut self, wishes: Receiver<SpeechSettings>) {
         let mut wish: Option<SpeechSettings> = None;
         loop {
             let pause = match self.state() {
@@ -288,143 +229,4 @@ impl Watch {
 /// A port nobody uses. Another program could take it before the server does, which then ends and gets a new one.
 fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
-}
-
-fn agent(limit: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(limit))
-        .build()
-        .into()
-}
-
-fn answers(address: &str) -> bool {
-    agent(Duration::from_secs(1))
-        .get(format!("{address}/health"))
-        .call()
-        .is_ok()
-}
-
-fn server_voices(address: &str) -> Vec<String> {
-    let answer = agent(Duration::from_secs(2))
-        .get(format!("{address}/v1/audio/voices"))
-        .call();
-    let body = answer
-        .ok()
-        .and_then(|mut answer| answer.body_mut().read_json::<Value>().ok())
-        .unwrap_or_default();
-    // Either {"voices": [{"name": …}]} or a plain list, with names or objects.
-    let list = body
-        .get("voices")
-        .unwrap_or(&body)
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    list.iter()
-        .filter_map(|voice| voice.as_str().or(voice["name"].as_str()))
-        .map(str::to_owned)
-        .collect()
-}
-
-fn speech(
-    address: &str,
-    utterance: &Utterance,
-    samples: &mut dyn FnMut(&[f32]) -> bool,
-) -> Result<(), String> {
-    let mut body = json!({
-        "input": utterance.text,
-        "language": utterance.language.name(),
-        "instructions": "Speak in a calm, neutral, matter-of-fact tone. Do not laugh.",
-        "temperature": 0.6,
-        "subtalker_temperature": 0.6,
-        "seed": 2,
-        "response_format": "pcm",
-    });
-    if !utterance.voice.is_empty() {
-        body["voice"] = utterance.voice.as_str().into();
-    }
-    let answer = agent(Duration::from_secs(300))
-        .post(format!("{address}/v1/audio/speech"))
-        .send_json(body)
-        .map_err(|err| format!("the speech server at {address} refused it: {err}"))?;
-    let mut sound = answer.into_body().into_reader();
-    // 16-bit samples; a piece may end in the middle of one.
-    let mut buffer = vec![0u8; SAMPLE_RATE as usize / 5];
-    let mut held = 0;
-    loop {
-        let read = sound
-            .read(&mut buffer[held..])
-            .map_err(|err| format!("the speech server stopped: {err}"))?;
-        if read == 0 {
-            return Ok(());
-        }
-        let filled = held + read;
-        let (pairs, rest) = buffer[..filled].as_chunks::<2>();
-        let piece: Vec<f32> = pairs
-            .iter()
-            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0)
-            .collect();
-        held = rest.len();
-        if !samples(&piece) {
-            return Ok(());
-        }
-        buffer.copy_within(filled - held..filled, 0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fake_server::{FakeServer, waited_for};
-
-    #[test]
-    fn a_running_server_is_used_and_its_loss_noticed() {
-        let fake = FakeServer::started();
-        let server = QwenServer::new("/nonexistent".into(), "/nonexistent".into());
-        assert_eq!(server.state(), ServerState::Off);
-        server.adapt(&SpeechSettings {
-            server: fake.address(),
-            ..Default::default()
-        });
-        assert_eq!(
-            waited_for(|| server.state(), ServerState::Starting),
-            ServerState::Ready
-        );
-        assert_eq!(server.voices(), ["serena", "ryan"]);
-
-        let mut heard = Vec::new();
-        let utterance = Utterance {
-            text: "Guten Tag.".into(),
-            language: Language::German,
-            voice: "ryan".into(),
-        };
-        let mut keep = |samples: &[f32]| {
-            heard.extend_from_slice(samples);
-            true
-        };
-        server.speech(&utterance, &mut keep).unwrap();
-        assert_eq!(heard.len(), FakeServer::SAMPLES);
-        assert!(heard.iter().all(|sample| *sample == 0.25));
-        let asked = &fake.asked()[0];
-        assert_eq!(
-            (&asked["input"], &asked["voice"], &asked["language"]),
-            (&"Guten Tag.".into(), &"ryan".into(), &"German".into())
-        );
-
-        server.adapt(&SpeechSettings {
-            on: false,
-            ..Default::default()
-        });
-        assert_eq!(server.state(), ServerState::Off);
-    }
-
-    #[test]
-    fn a_missing_model_is_named() {
-        let server = QwenServer::new("/nonexistent".into(), "/nonexistent".into());
-        server.adapt(&SpeechSettings::default());
-        let state = waited_for(|| server.state(), ServerState::Starting);
-        assert_eq!(
-            state,
-            ServerState::Failed("the voice model is missing in /nonexistent".into())
-        );
-    }
 }
