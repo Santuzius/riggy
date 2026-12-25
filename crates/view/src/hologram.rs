@@ -5,6 +5,9 @@ use riggy_domain::agent::AgentState;
 
 use crate::pictures::{self, Picture, Work};
 
+/// How long it takes to draw the ring, in seconds.
+const RING_DRAWN: f32 = 0.5;
+
 /// What is seen at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
@@ -20,6 +23,8 @@ pub struct Hologram {
     state: Option<AgentState>,
     speaking: bool,
     shown: Shown,
+    /// What is seen from now on, until it is taken.
+    fresh: Option<Picture>,
     work: Work,
     /// Seconds until something else is shown.
     left: f32,
@@ -35,10 +40,11 @@ impl Hologram {
             state: None,
             speaking: false,
             shown: Shown::Ring,
+            fresh: Some(pictures::ring()),
             work: Work::Chart,
             left: f32::INFINITY,
             age: 0.0,
-            drawing: 1.0,
+            drawing: RING_DRAWN,
         }
     }
 
@@ -49,6 +55,11 @@ impl Hologram {
         }
         (self.state, self.speaking) = (state, speaking);
         if speaking || state.is_none() {
+            // A ring that is already there only stops to turn.
+            if self.shown == Shown::Picture {
+                self.fresh = Some(pictures::ring());
+                (self.age, self.drawing) = (0.0, RING_DRAWN);
+            }
             self.shown = Shown::Ring;
             self.left = f32::INFINITY;
         } else {
@@ -65,25 +76,27 @@ impl Hologram {
         (self.age / self.drawing).min(1.0)
     }
 
-    /// Lets time pass. Returns a picture when a new one appears.
+    /// Lets time pass. Returns the picture that is seen from now on when it changes; the ring is one, too.
     pub fn after(&mut self, delta: f32) -> Option<Picture> {
         self.age += delta;
         self.left -= delta;
-        if self.left > 0.0 {
-            return None;
-        }
-        match self.shown {
-            Shown::Loading => self.next_picture(),
-            Shown::Picture => {
-                self.load();
-                None
+        if self.left <= 0.0 {
+            match self.shown {
+                Shown::Loading => self.fresh = self.next_picture(),
+                Shown::Picture => self.load(),
+                Shown::Ring => {}
             }
-            Shown::Ring => None,
         }
+        self.fresh.take()
     }
 
     /// Mostly it takes only a moment, sometimes longer.
     fn load(&mut self) {
+        if self.shown == Shown::Picture {
+            // There is no time to draw it.
+            self.fresh = Some(pictures::ring());
+            self.age = self.drawing;
+        }
         self.shown = Shown::Loading;
         self.left = 0.08 + 1.4 * self.rng.f32().powi(3);
     }
@@ -128,7 +141,8 @@ mod tests {
         let mut pictures = 0;
         let mut loading = 0.0;
         for _ in 0..(120.0 / FRAME) as usize {
-            pictures += u8::from(hologram.after(FRAME).is_some());
+            let new = hologram.after(FRAME).is_some();
+            pictures += u8::from(new && hologram.shown() == Shown::Picture);
             if hologram.shown() == Shown::Loading {
                 loading += FRAME;
             } else if loading > 0.0 {
@@ -142,10 +156,12 @@ mod tests {
     #[test]
     fn a_sign_stays_until_riggy_speaks_and_comes_back_afterwards() {
         let mut hologram = Hologram::new(Rng::with_seed(3));
+        let ring = pictures::ring().len();
         let mut minute = |state, speaking| {
             hologram.show(state, speaking);
-            let pictures = (0..1800).filter(|_| hologram.after(FRAME).is_some());
-            (pictures.count(), hologram.shown())
+            let new = |_: &i32| hologram.after(FRAME).is_some_and(|new| new.len() != ring);
+            let pictures = (0..1800).filter(new).count();
+            (pictures, hologram.shown())
         };
         let question = Some(AgentState::Question);
         assert_eq!(minute(question, false), (1, Shown::Picture));

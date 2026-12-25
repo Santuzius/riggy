@@ -36,11 +36,10 @@ const FLIGHT_SPEED: f32 = 2.0;
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
 const VOICE_FALL: f32 = 10.0;
-/// How bright ring and ray are while Riggy speaks, between two words and at the loudest; 1 is their usual light.
+/// How bright the main hologram is while Riggy speaks, between two words and at the loudest; 1 is their usual light.
 const VOICE_LIGHT: (f32, f32) = (0.05, 2.2);
-/// How fast the light changes between its usual strength and that of the voice, and between the ring and a picture.
+/// How fast the light changes between its usual strength and that of the voice.
 const SPEAKING_RATE: f32 = 7.0;
-const FADE_RATE: f32 = 25.0;
 
 /// How far the wings spread, in radians, and the speed in radians per second at which they do.
 const WINGS: f32 = 0.3;
@@ -62,16 +61,10 @@ pub struct Drone {
     left_wing: OnEditor<Gd<Node3D>>,
     #[export]
     right_wing: OnEditor<Gd<Node3D>>,
-    /// The main hologram: the ring, the ray that projects it, and the pictures in the place of the ring.
-    #[export]
-    ring: OnEditor<Gd<MeshInstance3D>>,
-    #[export]
-    haze: OnEditor<Gd<MeshInstance3D>>,
-    #[export]
-    ray: OnEditor<Gd<MeshInstance3D>>,
+    /// The main hologram: the ring or a picture.
     #[export]
     picture: OnEditor<Gd<MeshInstance3D>>,
-    /// The light on its way from the projector to the picture. It lies in the space of the picture.
+    /// The light on its way from the projector to the picture, in the space of the picture.
     #[export]
     rays: OnEditor<Gd<MeshInstance3D>>,
     #[export]
@@ -109,8 +102,6 @@ struct Lights {
     voice: f32,
     /// How much the light follows the voice.
     speaking: f32,
-    ring: f32,
-    picture: f32,
     drawn: f32,
     turning: bool,
 }
@@ -263,8 +254,8 @@ impl Drone {
             let projector = self.picture.to_local(projector);
             self.picture.set_mesh(&projection::picture(&picture));
             self.rays.set_mesh(&projection::rays(&picture, projector));
+            self.rays.set_position(projector);
         }
-        let shown = self.hologram.shown();
         let now = self.lights;
         let rate = if self.voice_goal > now.voice {
             VOICE_RISE
@@ -284,10 +275,8 @@ impl Drone {
         let lights = Lights {
             voice: follow(now.voice, self.voice_goal, rate),
             speaking: follow(now.speaking, part(self.speaking), SPEAKING_RATE),
-            ring: follow(now.ring, part(shown != Shown::Picture), FADE_RATE),
-            picture: follow(now.picture, part(shown == Shown::Picture), FADE_RATE),
             drawn: self.hologram.drawn(),
-            turning: shown == Shown::Loading,
+            turning: self.hologram.shown() == Shown::Loading,
         };
         if lights != now {
             self.lights = lights;
@@ -300,22 +289,18 @@ impl Drone {
         let lights = self.lights;
         let (dark, bright) = VOICE_LIGHT;
         let voice = dark + (bright - dark) * lights.voice;
-        let ray = self.look.holo_strength * (1.0 + (voice - 1.0) * lights.speaking);
-        let strengths = [
-            (&mut self.ring, ray * lights.ring),
-            (&mut self.haze, ray * lights.ring),
-            (&mut self.ray, ray * lights.ring),
-            (&mut self.picture, self.look.holo_strength * lights.picture),
-            (&mut self.rays, self.look.holo_strength * lights.picture),
+        let values = [
+            (
+                "holo_strength",
+                self.look.holo_strength * (1.0 + (voice - 1.0) * lights.speaking),
+            ),
+            ("drawn", lights.drawn),
+            ("turning", f32::from(u8::from(lights.turning))),
         ];
-        for (mesh, strength) in strengths {
-            mesh.set_instance_shader_parameter("holo_strength", &strength.to_variant());
-        }
-        let turning = f32::from(u8::from(lights.turning));
-        self.ring
-            .set_instance_shader_parameter("turning", &turning.to_variant());
         for mesh in [&mut self.picture, &mut self.rays] {
-            mesh.set_instance_shader_parameter("drawn", &lights.drawn.to_variant());
+            for (name, value) in values {
+                mesh.set_instance_shader_parameter(name, &value.to_variant());
+            }
         }
     }
 
