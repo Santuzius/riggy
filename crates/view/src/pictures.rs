@@ -496,6 +496,25 @@ fn chart(rng: &mut Rng) -> Picture {
     picture
 }
 
+/// The ring that Riggy shows when there is nothing to tell.
+pub fn ring() -> Picture {
+    const STROKES: u8 = 40;
+    let points: Vec<Vector2> = (0..=STROKES)
+        .map(|step| {
+            let angle = f32::from(step) / f32::from(STROKES) * TAU;
+            at(angle.sin(), angle.cos()) * 0.36
+        })
+        .collect();
+    let mut picture = path(&points, BOLD, BRIGHT, (0.0, 1.0));
+    // The end goes on where it began.
+    let bend = -TAU / f32::from(STROKES);
+    picture[0].joined.0 = Some(bend);
+    if let Some(last) = picture.last_mut() {
+        last.joined.1 = Some(bend);
+    }
+    picture
+}
+
 /// A question mark.
 pub fn question() -> Picture {
     let middle = at(0.0, 0.32);
@@ -575,6 +594,18 @@ mod tests {
         }
         check(&question(), "question");
         check(&tick(), "tick");
+        check(&ring(), "ring");
+    }
+
+    #[test]
+    fn the_ring_has_no_seam() {
+        let ring = ring();
+        let bends = ring
+            .iter()
+            .flat_map(|stroke| [stroke.joined.0, stroke.joined.1]);
+        let bends: Vec<f32> = bends.flatten().collect();
+        assert_eq!(bends.len(), 2 * ring.len());
+        assert!(bends.iter().all(|bend| (bend - bends[0]).abs() < 1e-3));
     }
 
     #[test]

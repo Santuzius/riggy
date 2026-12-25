@@ -106,6 +106,10 @@ attach('hinge_lower', 'lid_lower')
 # The bowl behind the face stays where it is when the face turns, or there would be a gap at its edge.
 attach('face_cup', ROOT)
 
+# Godot draws the main hologram itself, for every picture anew.
+for drawn in ('holo_ring', 'holo_haze', 'holo_beam'):
+    bpy.data.objects.remove(bpy.data.objects[drawn])
+
 for exported in bpy.data.objects:
     exported.select_set(exported.name == ROOT or exported in bpy.data.objects[ROOT].children_recursive)
 bpy.ops.export_scene.gltf(

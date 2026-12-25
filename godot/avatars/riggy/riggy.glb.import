@@ -71,25 +71,10 @@ _subresources={
 "use_external/fallback_path": "res://avatars/riggy/materials/holo_arcs.tres",
 "use_external/path": "res://avatars/riggy/materials/holo_arcs.tres"
 },
-"holo_beam": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/holo_beam.tres",
-"use_external/path": "res://avatars/riggy/materials/holo_beam.tres"
-},
-"holo_haze": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/holo_haze.tres",
-"use_external/path": "res://avatars/riggy/materials/holo_haze.tres"
-},
 "holo_marks": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://avatars/riggy/materials/holo_marks.tres",
 "use_external/path": "res://avatars/riggy/materials/holo_marks.tres"
-},
-"holo_ring": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/holo_ring.tres",
-"use_external/path": "res://avatars/riggy/materials/holo_ring.tres"
 },
 "lids": {
 "use_external/enabled": true,

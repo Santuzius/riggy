@@ -5,6 +5,8 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 
 // How much of the picture is drawn.
 instance uniform float drawn = 1.0;
+// 1 lets a gap run round the picture in the order in which it is drawn, the sign for loading.
+instance uniform float turning = 0.0;
 uniform float brightness = 1.2;
 uniform float whiteness = 0.35;
 uniform float cover = 2.0;
@@ -22,6 +24,8 @@ void fragment() {
 	float pen = step(progress, 0.999) * exp(-pow((UV.x - end) / 0.06, 2.0));
 	float pulse = COLOR.a * step(0.999, progress) * pow(fract(0.6 * UV.x - 0.8 * TIME + 7.0 * COLOR.b), 6.0);
 	float amount = (core + 0.3 * glow * glow) * (COLOR.b + pen + 1.5 * pulse) * step(0.001, progress);
+	float tail = fract(mix(COLOR.r, COLOR.g, clamp(UV.x / max(UV2.x, 0.0001), 0.0, 1.0)) - 1.6 * TIME);
+	amount *= mix(1.0, 1.3 * smoothstep(0.15, 1.0, tail) * smoothstep(0.0, 0.04, 1.0 - tail), turning);
 	vec3 light = mix(holo_color, vec3(1.0), core * whiteness * min(amount, 1.0)) * amount * brightness * holo_strength;
 	ALBEDO = light;
 	ALPHA = 1.0 - exp(-cover * max(light.r, max(light.g, light.b)));

@@ -1,4 +1,4 @@
-//! What the main hologram consists of besides the ring: the meshes of a picture and of the light that projects it.
+//! What the main hologram consists of: the meshes of a picture and of the light that projects it.
 
 use godot::classes::ArrayMesh;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
@@ -63,7 +63,7 @@ pub fn picture(picture: &Picture) -> Gd<ArrayMesh> {
     ])
 }
 
-/// The light on its way from the projector to the picture as `rays.gdshader` draws it: a triangle per stroke.
+/// The light on its way from the projector to the picture as `rays.gdshader` draws it: a triangle per stroke. They are seen from the projector.
 pub fn rays(picture: &Picture, projector: Vector3) -> Gd<ArrayMesh> {
     // The more strokes share the light, the weaker each ray is, but not as much as it would be in reality.
     let whole: f32 = picture.iter().map(|stroke| stroke.light).sum();
@@ -88,7 +88,7 @@ pub fn rays(picture: &Picture, projector: Vector3) -> Gd<ArrayMesh> {
             (Vector3::new(from.x, from.y, 0.0), Vector2::new(0.0, 1.0)),
             (Vector3::new(to.x, to.y, 0.0), Vector2::new(1.0, 1.0)),
         ] {
-            points.push(point);
+            points.push(point - projector);
             places.push(place);
             lights.push(Vector2::new(stroke.light * share, 0.0));
             times.push(Color::from_rgba(stroke.drawn.0, stroke.drawn.1, 0.0, 1.0));
