@@ -46,6 +46,8 @@ impl Settings {
         mascot.size = mascot
             .size
             .clamp(MascotSettings::SIZES.0, MascotSettings::SIZES.1);
+        let (smallest, largest) = MascotSettings::BUBBLE_TEXTS;
+        mascot.bubble_text = mascot.bubble_text.clamp(smallest, largest);
         if !mascot.turn.is_finite() {
             mascot.turn = MascotSettings::default().turn;
         }
@@ -321,6 +323,8 @@ pub struct MascotSettings {
     pub desktop_light: bool,
     /// A text bubble shows for a while what an agent has said.
     pub bubbles: bool,
+    /// The size of its letters in pixels.
+    pub bubble_text: u32,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
     pub places: Vec<Place>,
 }
@@ -328,6 +332,8 @@ pub struct MascotSettings {
 impl MascotSettings {
     /// The smallest and the largest size.
     pub const SIZES: (u32, u32) = (120, 2000);
+    /// The smallest and the largest letters in its bubble.
+    pub const BUBBLE_TEXTS: (u32, u32) = (12, 36);
     /// How far it can be turned up and down, in degrees.
     pub const TILT_LIMIT: f32 = 90.0;
     /// The shortest and the longest flight time.
@@ -344,6 +350,7 @@ impl Default for MascotSettings {
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
             bubbles: true,
+            bubble_text: 17,
             places: Vec::new(),
         }
     }
