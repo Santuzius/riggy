@@ -235,7 +235,6 @@ mod tests {
 
     #[test]
     fn the_view_runs_once_until_it_is_switched_off_or_moved_to_another_card() {
-        use std::os::unix::fs::PermissionsExt;
         let folder = std::env::temp_dir().join(format!("riggy-view-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (program, started) = (folder.join("view"), folder.join("started"));
@@ -243,8 +242,12 @@ mod tests {
             "#!/bin/sh\necho $$ $RIGGY_ROOM >>{}\nexec sleep 60\n",
             started.display()
         );
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+        // Copied by another process: Linux runs no file that is open for writing, and the children of other tests inherit what this process has open.
+        let text = folder.join("text");
+        std::fs::write(&text, script).unwrap();
+        let mut copy = Command::new("install");
+        let copied = copy.args(["-m", "755"]).args([&text, &program]).status();
+        assert!(copied.unwrap().success());
         let until = |what: &dyn Fn() -> bool| {
             (0..500).any(|_| {
                 std::thread::sleep(Duration::from_millis(10));
