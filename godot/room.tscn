@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
+[ext_resource type="PackedScene" path="res://avatars/lights.tscn" id="lights"]
 [ext_resource type="PackedScene" path="res://rooms/space.tscn" id="space"]
 [ext_resource type="PackedScene" path="res://rooms/session.tscn" id="session"]
 [ext_resource type="PackedScene" path="res://settings/panel.tscn" id="settings"]
@@ -45,6 +46,9 @@ far = 100.0
 [node name="Riggy" parent="." instance=ExtResource("riggy")]
 transform = Transform3D(0.6, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, 0)
 
+; The same as on the desktop. They go with Riggy and shine on nothing else.
+[node name="Lights" parent="." instance=ExtResource("lights")]
+
 [node name="HologramLight" type="OmniLight3D" parent="."]
 light_color = Color(0.964706, 0.454902, 0, 1)
 light_energy = 1.2
@@ -61,9 +65,10 @@ lower_fade = 0.5
 normal_fade = 0.6
 cull_mask = 1
 
-[node name="Room" type="RoomWindow" parent="." node_paths=PackedStringArray("camera", "figure", "hologram_light", "shadow")]
+[node name="Room" type="RoomWindow" parent="." node_paths=PackedStringArray("camera", "figure", "lights", "hologram_light", "shadow")]
 camera = NodePath("../Camera")
 figure = NodePath("../Riggy")
+lights = NodePath("../Lights")
 hologram_light = NodePath("../HologramLight")
 shadow = NodePath("../Shadow")
 session_picture = ExtResource("session")
