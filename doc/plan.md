@@ -224,7 +224,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] New tool `show_page(url, reason, text, language)` with the reasons `sign_in`, `check` and `result`. It goes through the core: the page opens in a new tab, Riggy says the text, and the state of the same agent changes (found through the program that started both servers).
 		- [x] `riggy-browser` starts the agent browser itself when Browser MCP finds none, so that `browser` also works without the core
 		- [x] Tested with the real programs and throwaway profiles in Vivaldi, with the click on "Allow"
-		- [ ] In the released AppImage and the Nix package: the links are there, not tested before the next pre-release
+		- [x] In the AppImage: a dry run of 0.8.0 in a bare Debian with `agent-web-renderer` from the branch and Chromium reads pages and shows one
+		- [ ] In the Nix package: tested after the next pre-release
+		- [ ] The button "How to install it" leads to the branch `installed-browser`; back to `main` after the merge. Keep the branch, as released versions link to it.
 	3. [x] The agent browser starts minimised, in agent-web-renderer (`web_renderer/window.py`), so also without Riggy
 		- [x] KDE Plasma: a KWin script minimises the window in the moment it appears and keeps the taskbar from highlighting it with every tab an agent opens. It is loaded for the session, not installed, and replaces the window rule of the old Home Manager module.
 		- [x] Other desktops: DevTools minimises it, after it was visible for about 0.2 seconds. Tested on KDE with the script turned off, with Vivaldi and Chromium.

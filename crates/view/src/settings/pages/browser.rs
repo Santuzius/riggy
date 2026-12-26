@@ -11,7 +11,9 @@ use super::setup::{agents, browsing};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, SharedDesk, button, label, option_button, row};
 
-const RENDERER: &str = "https://github.com/Santuzius/agent-web-renderer#readme";
+// The branch with the agent browser, until it is merged into main.
+const RENDERER: &str =
+    "https://github.com/Santuzius/agent-web-renderer/tree/installed-browser#readme";
 const VIVALDI: &str = "https://vivaldi.com/download/";
 /// While something is missing that the user may be installing, the page looks for it this often, in seconds.
 const LOOK: f64 = 5.0;
