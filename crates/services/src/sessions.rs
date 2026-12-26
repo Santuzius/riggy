@@ -7,7 +7,7 @@ use riggy_domain::agent::{
 };
 use riggy_domain::monitors::Content;
 
-/// How long Riggy itself shows that an agent has finished or asks something. Then it is idle.
+/// How long Riggy itself shows that an agent has finished or waits for the user. Then it is idle.
 const SHOWN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
@@ -50,9 +50,12 @@ impl Connected {
         }
     }
 
-    /// Whether there is nothing new to see from it: the user knows by now that it has finished or asks something.
+    /// Whether there is nothing new to see from it: the user knows by now that it has finished or waits for them.
     fn is_old(&self) -> bool {
-        let passes = matches!(self.session.state, AgentState::Done | AgentState::Question);
+        let passes = match self.session.state {
+            AgentState::Question | AgentState::Plan | AgentState::Done => true,
+            AgentState::Working | AgentState::Waiting => false,
+        };
         passes && self.heard.elapsed() >= SHOWN
     }
 
@@ -348,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn a_question_and_an_end_are_shown_for_a_while() {
+    fn what_needs_the_user_is_shown_for_a_while() {
         let (claude, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         let mut sessions = Sessions::default();
         /// As if this time had passed since the last message.
@@ -360,7 +363,7 @@ mod tests {
         for (state, passes) in [
             (AgentState::Working, false),
             (AgentState::Waiting, false),
-            (AgentState::Plan, false),
+            (AgentState::Plan, true),
             (AgentState::Question, true),
             (AgentState::Done, true),
         ] {
