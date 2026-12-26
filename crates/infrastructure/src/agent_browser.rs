@@ -1,5 +1,7 @@
 //! The browser for the agents, which agent-web-renderer finds, starts and brings to the front: an installed one with a profile of its own.
 
+use std::io;
+use std::net::TcpStream;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -7,6 +9,8 @@ use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::ports::AgentBrowser;
 use riggy_domain::settings::BrowserSettings;
 use serde::Deserialize;
+use serde_json::{Value, json};
+use tungstenite::HandshakeError;
 
 use crate::processes::tools::command;
 
@@ -26,7 +30,7 @@ impl AgentBrowser for RenderersBrowser {
         let devtools = devtools(&started).ok_or("agent-web-renderer names no address")?;
         // DevTools' own page, since Browser MCP does not see empty ones.
         let address = format!("{devtools}/version?riggy={}", std::process::id());
-        let tab = Tab::opened(&devtools, &address).map_err(|err| err.to_string())?;
+        let tab = Tab::opened(&started, &devtools, &address)?;
         work(&address);
         drop(tab);
         Ok(())
@@ -71,13 +75,13 @@ fn run(settings: &BrowserSettings, arguments: &[&str]) -> Result<String, String>
 
 /// The address of the browser's DevTools over HTTP, from the one that agent-web-renderer prints, such as `ws://127.0.0.1:9333/devtools/browser/1234`.
 fn devtools(printed: &str) -> Option<String> {
-    let (host, _) = printed
-        .trim()
-        .lines()
-        .last()?
-        .strip_prefix("ws://")?
-        .split_once('/')?;
+    let (host, _) = websocket(printed)?.strip_prefix("ws://")?.split_once('/')?;
     Some(format!("http://{host}/json"))
+}
+
+/// The address in what agent-web-renderer prints: the last line.
+fn websocket(printed: &str) -> Option<&str> {
+    printed.trim().lines().last()
 }
 
 /// A tab that closes when it is dropped.
@@ -94,11 +98,18 @@ struct Target {
 }
 
 impl<'a> Tab<'a> {
-    fn opened(devtools: &'a str, address: &'a str) -> Result<Self, ureq::Error> {
-        agent()
-            .put(format!("{devtools}/new?{address}"))
-            .send_empty()?;
-        Ok(Self { devtools, address })
+    /// Opens it in the background, for which DevTools have to be asked over the WebSocket address that agent-web-renderer `printed`: over HTTP, the browser would bring its window to the front.
+    fn opened(printed: &str, devtools: &'a str, address: &'a str) -> Result<Self, String> {
+        let request = json!({
+            "id": 1,
+            "method": "Target.createTarget",
+            "params": {"url": address, "background": true},
+        });
+        let reply = asked(printed, &request).map_err(|err| err.to_string())?;
+        match reply.get("error") {
+            Some(error) => Err(format!("the browser opens no tab: {error}")),
+            None => Ok(Self { devtools, address }),
+        }
     }
 
     fn close(&self) -> Result<(), ureq::Error> {
@@ -121,6 +132,28 @@ impl Drop for Tab<'_> {
     fn drop(&mut self) {
         // The user may have closed it already, or the whole browser.
         let _ = self.close();
+    }
+}
+
+/// The browser's reply to `request`, over the WebSocket address that agent-web-renderer `printed`.
+fn asked(printed: &str, request: &Value) -> Result<Value, tungstenite::Error> {
+    let url = websocket(printed).unwrap_or_default();
+    let host = url.trim_start_matches("ws://").split('/').next();
+    let stream = TcpStream::connect(host.unwrap_or_default())?;
+    stream.set_read_timeout(Some(DEVTOOLS))?;
+    stream.set_write_timeout(Some(DEVTOOLS))?;
+    let (mut socket, _) = tungstenite::client(url, stream).map_err(|err| match err {
+        HandshakeError::Failure(err) => err,
+        HandshakeError::Interrupted(_) => io::Error::from(io::ErrorKind::TimedOut).into(),
+    })?;
+    socket.send(request.to_string().into())?;
+    loop {
+        // Events may come before the reply.
+        let message = socket.read()?;
+        let reply: Value = serde_json::from_slice(&message.into_data()).unwrap_or_default();
+        if reply["id"] == request["id"] {
+            return Ok(reply);
+        }
     }
 }
 
@@ -191,6 +224,32 @@ mod tests {
         assert_eq!(RenderersBrowser.change(&shell, &off), Ok(()));
         let hide = BrowserChange::HideFromTaskbar(true);
         assert!(RenderersBrowser.change(&shell, &hide).is_err());
+    }
+
+    #[test]
+    fn the_browser_is_asked_over_its_websocket() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let printed = format!(
+            "Started\nws://{}/devtools/browser/1\n",
+            listener.local_addr().unwrap()
+        );
+        let browser = std::thread::spawn(move || {
+            let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+            let request: Value =
+                serde_json::from_slice(&socket.read().unwrap().into_data()).unwrap();
+            for reply in [r#"{"method": "event"}"#, r#"{"id": 1, "result": {}}"#] {
+                socket.send(reply.into()).unwrap();
+            }
+            request
+        });
+        let tab = Tab::opened(&printed, "", "http://a");
+        assert!(tab.is_ok());
+        // Nothing to close here.
+        std::mem::forget(tab);
+        let request = browser.join().unwrap();
+        assert_eq!(request["method"], "Target.createTarget");
+        assert_eq!(request["params"]["background"], true);
+        assert!(Tab::opened("vivaldi", "", "http://a").is_err());
     }
 
     #[test]

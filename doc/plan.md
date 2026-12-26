@@ -216,7 +216,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [ ] Into `main` with the old way as the default and the setting `browser reading installed` for the new one; the default changes later
 		- [x] One command, `agent-web-renderer`, instead of `web-renderer` and `agent-browser` (a tool by Vercel has that name too): `agent-web-renderer URL` reads, `agent-web-renderer browser` starts the agent browser. `web-renderer` stays as a second name until the user's setup is switched over.
 		- [x] `agent-web-renderer browser` in Python instead of a Linux script and the Home Manager module: finds and starts the chosen browser with its own profile, installs Browser MCP and adds the entry in the application menu (`list`, `use`, `exec`, `menu`). Tested on Linux with Vivaldi only.
-		- [x] Extensions: Browser MCP, Consent-O-Matic and Fingerprint Spoofer, each can be turned off (`browser extensions off NAME`). Vivaldi, Brave and Chromium on Linux and all browsers on macOS install them from a file in the profile (from Chromium's source; only Vivaldi tested). Chrome and Edge on Linux do not read it, and on Windows only the registry works, which would reach the user's own profile too: there the store pages open at the first start and the user clicks "Add".
+		- [x] Extensions: Browser MCP, Consent-O-Matic and Fingerprint Spoofer, each can be turned off (`browser extensions off NAME`). Vivaldi, Edge, Brave and Chromium on Linux install them from a file in the profile (tested with the first three), and so should all browsers on macOS (from Chromium's source, not tested). Chrome on Linux does not read it, and on Windows only the registry works, which would reach the user's own profile too: there the store pages open at the first start and the user clicks "Add".
 		- [ ] Entry in the start menu on Windows: written, not tested
 		- [ ] The same name for the folders and the window class: one profile per browser in `~/.config/agent-web-renderer/<browser>/`, settings next to them, cache in `~/.cache/agent-web-renderer/`. The present profile in `~/.config/agent-browser/` is copied when the user's system switches to the new version, with the browser closed, and deleted only after the sign-ins have been checked.
 	2. [x] `riggy-browser` (or `riggy mcp browser`), the second MCP server
@@ -239,7 +239,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Sign-ins survive this, also those without "stay signed in": Vivaldi keeps them anyway, Chromium only with `--restore-last-session` (tried out with both). Pages left over from an earlier session come back with it, but do not keep the browser running.
 		- [x] Tested with the real programs in Vivaldi, the browser's end in Chromium too
 		- [ ] Not covered: the tabs of an agent that is killed outright stay, and with them the browser. Windows and macOS not tested.
-	6. [ ] Page "Browser" in the settings and its part of the setup
+	6. [x] Page "Browser" in the settings and its part of the setup
 		- [x] Choice among the installed browsers, each with a profile of its own, or none. Without a choice agents get the first one that is found, Vivaldi before the others, so nobody has to be asked; a browser that is installed later is found by itself. agent-web-renderer keeps the choices, so they count without Riggy too.
 		- [x] Another browser only for agents: a link to the download of Vivaldi instead of a download by Riggy, which would have to keep it up to date
 		- [x] The three extensions, each with a switch, and a button that opens the browser for signing in
@@ -247,7 +247,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Agents never reach the user's own browser by accident if that has the extension of Browser MCP too: `riggy-browser` finds out which one is the agent browser before the first use and ties the agent to it (`browser use`). Tested with two real browsers. Not covered: Browser MCP's background process is replaced while an agent runs.
 		- [x] "Hide from the taskbar", off by default. On KDE Plasma only.
 		- Left out: the user's present profile, since agents would reach everything they are signed in to
-		- [ ] Chrome, Edge and Brave tested one by one, including the installation of the extensions
+		- [x] Chrome, Edge and Brave tested one by one on Linux with throwaway profiles: installation of the extensions, the click on "Allow", an agent that opens and clicks, start minimised, coming to the front when shown. Edge and Brave need no click for the extensions, Chrome two for each on its store page, after Google's question about cookies.
+		- [x] Found by this and corrected: the page by which Riggy recognises the agent browser brought the window of Chrome, Edge and Brave to the front. It now opens in the background.
 11. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
