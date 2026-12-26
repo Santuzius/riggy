@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::monitors::Content;
 
-/// How long Riggy shows that an agent has finished or asks something. Then it is idle.
+/// How long Riggy itself shows that an agent has finished or asks something. Then it is idle.
 const SHOWN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
@@ -140,12 +140,6 @@ impl Sessions {
         }
     }
 
-    /// The agents that do not rest, the newest first.
-    fn active(&self) -> impl Iterator<Item = &AgentSession> {
-        let active = self.agents.iter().rev().filter(|known| !known.rests);
-        active.map(|known| &known.session)
-    }
-
     pub fn left(&mut self, id: AgentId) {
         self.agents.retain(|known| known.session.id != id);
     }
@@ -162,26 +156,35 @@ impl Sessions {
         }));
     }
 
-    /// What the monitors show: the session of the large one is the one Riggy shows, the others follow, the newest first.
+    /// What the monitors show: the present session on the large one, then the others, the newest first. They keep what a resting agent has said.
     pub fn contents(&self) -> Vec<Content> {
-        let shown = self.shown();
-        let large = shown.map_or(Content::Waiting, |session| {
+        let present = self.present();
+        let large = present.map_or(Content::Waiting, |session| {
             Content::Session(session.clone())
         });
-        let others = self
-            .active()
-            .filter(|session| shown.is_none_or(|shown| shown.id != session.id));
+        let others = self.agents.iter().rev().map(|known| &known.session);
+        let others =
+            others.filter(|session| present.is_none_or(|present| present.id != session.id));
         std::iter::once(large)
             .chain(others.map(|session| Content::Session(session.clone())))
             .collect()
     }
 
-    /// The session Riggy shows.
+    /// The session Riggy shows, or else the newest of the agents that rest.
+    pub fn present(&self) -> Option<&AgentSession> {
+        let newest = self.agents.last().filter(|_| self.trial.is_none());
+        self.shown().or(newest.map(|known| &known.session))
+    }
+
+    /// The session Riggy itself shows; none while it is idle.
     pub fn shown(&self) -> Option<&AgentSession> {
         match &self.trial {
             Some(Trial::Idle) => None,
             Some(Trial::State(session)) => Some(session),
-            None => self.active().next(),
+            None => {
+                let active = self.agents.iter().rev().find(|known| !known.rests);
+                active.map(|known| &known.session)
+            }
         }
     }
 }
@@ -339,7 +342,9 @@ mod tests {
             wait(&mut sessions, SHOWN);
             assert_eq!(sessions.shown().is_none(), passes, "{state}");
         }
-        assert_eq!(sessions.contents(), [Content::Waiting]);
+        // The monitor goes on showing how far it is.
+        let on_monitor = Content::Session(sessions.agents[0].session.clone());
+        assert_eq!(sessions.contents(), [on_monitor]);
         // Its tabs still depend on what it has said.
         let said = sessions.last_said(&browser(3, "Claude Code", &[101]));
         assert_eq!(said.unwrap().state, AgentState::Done);
@@ -349,7 +354,8 @@ mod tests {
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
         wait(&mut sessions, SHOWN);
         assert_eq!(sessions.shown().unwrap().name, "Codex");
-        assert_eq!(sessions.contents().len(), 1);
+        assert_eq!(sessions.present(), sessions.shown());
+        assert_eq!(sessions.contents().len(), 2);
         sessions.spoke(&claude, &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
     }

@@ -11,7 +11,7 @@ How agents, users and other programs reach Riggy.
 | `language` | the code of a language that is switched on in the settings, at first `en` and `de` |
 | `state` | what the agent does from now on: `working`, `question`, `plan` or `done` |
 
-It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question` or `done` Riggy shows another agent that still works or waits with a plan, and without one it is idle; `working` and `plan` stay until the agent says something else.
+It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question` or `done` Riggy shows another agent that still works or waits with a plan, and without one it is idle, while the monitor and the tray keep the state and the last message; `working` and `plan` stay until the agent says something else.
 
 The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), [to report right after every message of the user](../crates/inbound/src/mcp/reporting.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md) and [which thinking level fits](../crates/inbound/src/mcp/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
 

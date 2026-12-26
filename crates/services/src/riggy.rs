@@ -226,9 +226,9 @@ impl Riggy {
         self.view.has_room()
     }
 
-    /// The agent Riggy works for now.
-    pub fn shown(&self) -> Option<AgentSession> {
-        self.sessions.lock().unwrap().shown().cloned()
+    /// The agent Riggy works for now, or worked for last.
+    pub fn present(&self) -> Option<AgentSession> {
+        self.sessions.lock().unwrap().present().cloned()
     }
 
     pub fn settings(&self) -> Settings {
@@ -538,11 +538,11 @@ mod tests {
         };
         let broken = scene.riggy.shows(&codex(), page("https://broken.org"));
         assert_eq!(broken, Err("the browser is broken".into()));
-        assert_eq!(scene.riggy.shown(), None);
+        assert_eq!(scene.riggy.present(), None);
         let answer = scene.riggy.shows(&codex(), page("https://example.org"));
         assert_eq!(answer, Ok(Answer::Speaking));
         assert_eq!(*scene.browser.0.lock().unwrap(), ["https://example.org"]);
-        assert_eq!(scene.riggy.shown().unwrap().state, AgentState::Question);
+        assert_eq!(scene.riggy.present().unwrap().state, AgentState::Question);
     }
 
     #[test]
