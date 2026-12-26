@@ -262,6 +262,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	8. [x] Agents say what they are going to do right after every message of the user, so that Riggy does not go on showing "done" or "question" while they work. Switch "Report right away" on the page "Agents", on by default, since small models may have trouble with it.
 	9. [x] 30 seconds after `done` or `question` Riggy itself is idle, or shows another agent that still works. The monitor keeps the state and the last message.
 	10. [x] Text bubble above the mascot with what an agent says, for 30 seconds. It follows Riggy, moves below it where there is no space above, and lets clicks through. Switch "Text bubbles", on by default, and slider "Text size" on the page "View".
+	11. [x] "Good moments to compact" on the page "Agents" has a third choice, "Write and say it": the agent mentions the good moment in the spoken text of its message too, which is also what the bubble shows.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
@@ -287,7 +288,7 @@ In descending priority:
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
 	5. [ ] Context of the agents, through the ACP proxy
 		- [ ] Show how full the context of each agent is, as the Zed editor does, for the user and for a main agent ([`usage_update`](https://agentclientprotocol.com/rfds/session-usage))
-		- [ ] Third choice for "Compacting", by the agent: instead of suggesting it, the agent calls a tool of `riggy-mcp`. Riggy sends `/compact` into that agent's own chat once its turn is over, the same way as messages between agents, and then a message to go on. Off by default; to be tried out whether agents think of it. Claude Code does not let the model [call `/compact` itself](https://code.claude.com/docs/en/skills).
+		- [ ] Another choice for "Compacting", by the agent: instead of suggesting it, the agent calls a tool of `riggy-mcp`. Riggy sends `/compact` into that agent's own chat once its turn is over, the same way as messages between agents, and then a message to go on. Off by default; to be tried out whether agents think of it. Claude Code does not let the model [call `/compact` itself](https://code.claude.com/docs/en/skills).
 		- [ ] A main agent can have the contexts of its subordinate agents compacted at a good moment ([`compaction_update`](https://agentclientprotocol.com/rfds/session-compaction) reports the result)
 	6. [ ] Limits of the subscriptions, optional like the context
 		- [ ] Show how much of each limit is used and when it resets, for the user and for a main agent, through the ACP proxy ([`quota/status`](https://agentclientprotocol.com/rfds/quotas-and-limits), still a draft). Where an agent does not send it: [`account/rateLimits/read`](https://developers.openai.com/codex/app-server) of Codex, [`rate_limits`](https://code.claude.com/docs/en/statusline) in the status line of Claude Code. Hooks only tell that a limit was hit ([`StopFailure`](https://code.claude.com/docs/en/hooks)), not how much is left.
