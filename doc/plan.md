@@ -333,8 +333,8 @@ Priority still open:
 - **Mascot (step 6):** in an invisible KWin session: zoom from smallest to largest and back, no picture has Riggy at its edge; window hints and a click on the window underneath are checked. Then on the real desktop with both screens.
 - **Room and states (steps 7 and 8):** pictures of every state in both formats for approval; memory and frame rate against the targets of step 2.
 - **Browser (step 10):** an agent opens a page behind a sign-in and calls `show_page`, the window comes to the front, the user signs in, the agent reads the page, the tab closes. Reading alone never brings a window to the front.
-- **AppImage (step 11):** starts on NixOS and in Ubuntu, Debian and Fedora containers; after quitting, no speech server or browser is left running.
+- **AppImage (step 12):** starts on NixOS and in Ubuntu, Debian and Fedora containers; after quitting, no speech server or browser is left running.
 
 ## Needed from the user
 
-- Step 11: publishing the release.
+- Step 12: publishing the release.
