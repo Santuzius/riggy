@@ -1,7 +1,7 @@
 //! A Riggy in the room: where it floats, where it looks and the light it casts. The avatar itself knows nothing of the room.
 
 use godot::classes::light_3d::Param;
-use godot::classes::{Decal, Node3D, OmniLight3D, VisualInstance3D};
+use godot::classes::{Decal, Light3D, Node3D, OmniLight3D, VisualInstance3D};
 use godot::prelude::*;
 
 use crate::avatar::{Glow, Travel};
@@ -12,11 +12,15 @@ const FLOAT_RATE: f32 = 2.5;
 /// The radius of its round body without the antennas, in its own size.
 const BODY: f32 = 0.9;
 
-/// Riggy is on a layer of its own: the lamps of a room that are meant for it leave the baked walls alone, and its own light does not shine on itself.
+/// Riggy is on a layer of its own: its lights leave the room alone, and that of its hologram does not shine on itself.
 const LAYER: u32 = 2;
+/// How much brighter its lights are than on the desktop, because the picture of the room is darkened (`tonemap_exposure` in `rooms/space.tscn`).
+const BRIGHTER: f32 = 1.0 / 0.55;
 
 pub struct Figure {
     node: Gd<Node3D>,
+    /// The lights it has on the desktop too. As there, they stay where they are for the user, however Riggy is turned.
+    lights: Gd<Node3D>,
     /// The light that its hologram casts on the room, and how bright it is for the usual hologram.
     light: Gd<OmniLight3D>,
     energy: f32,
@@ -32,10 +36,19 @@ pub struct Figure {
 
 impl Figure {
     /// `light` is as bright as in the scene for the usual hologram.
-    pub fn new(node: Gd<Node3D>, light: Gd<OmniLight3D>, shadow: Gd<Decal>) -> Self {
+    pub fn new(
+        node: Gd<Node3D>,
+        lights: Gd<Node3D>,
+        light: Gd<OmniLight3D>,
+        shadow: Gd<Decal>,
+    ) -> Self {
         put_on_layer(&node.clone().upcast(), LAYER);
+        for light in lights.get_children().iter_shared() {
+            aim_at_layer(light.cast(), LAYER);
+        }
         Self {
             node,
+            lights,
             energy: light.get_param(Param::ENERGY),
             light,
             glow: Glow::default(),
@@ -70,6 +83,8 @@ impl Figure {
         let before = self.facing.unwrap_or(looks);
         let facing = before.slerp(looks, 1.0 - (-FLOAT_RATE * delta).exp());
         self.facing = Some(facing);
+        self.lights
+            .set_global_transform(Transform3D::new(Basis::from_quaternion(facing), position));
         let turned = Basis::from_quaternion(facing) * self.turn.basis();
         let basis = turned * Basis::from_scale(size);
         self.node
@@ -122,6 +137,14 @@ fn hits_ball(from: Vector3, along: Vector3, middle: Vector3, radius: f32) -> boo
     let way = middle - from;
     let ahead = way.dot(along);
     ahead > 0.0 && (way - along * ahead).length() <= radius
+}
+
+/// Lets a light shine on this layer alone, through everything that is on others.
+fn aim_at_layer(mut light: Gd<Light3D>, layer: u32) {
+    light.set_cull_mask(layer);
+    light.set_shadow_caster_mask(layer);
+    let energy = light.get_param(Param::ENERGY);
+    light.set_param(Param::ENERGY, energy * BRIGHTER);
 }
 
 /// Everything that can be seen below `node`.

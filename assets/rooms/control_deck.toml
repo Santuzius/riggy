@@ -7,8 +7,8 @@ monitors = ["back_right", "back_left", "console_right", "console_left"]
 # The monitor for the settings. It is always on.
 settings = "console_middle"
 
-# The light that the walls throw back onto Riggy. Godot also dims the reflections on Riggy where this light is weak.
-ambient = [1.1, 1.0, 0.85]
+# The even light on Riggy, the same as on the desktop (`godot/avatars/studio.tscn`), but brighter because the picture of the room is darkened. Godot also dims the reflections on Riggy where this light is weak.
+ambient = [0.45, 0.47, 0.51]
 
 # Back wall
 [[pieces]]
@@ -148,7 +148,7 @@ at = [1.34, 0.62, 2.28]
 turn = 90
 size = [3.2, 1.8]
 
-# The light comes only from where the kit has lamps: the room is baked with it, and Riggy, whom baked light does not reach, gets live lamps in the same places.
+# The light comes only from where the kit has lamps: the room is baked with it. Riggy has lights of its own.
 # Back wall, left and right
 [[lamps]]
 at = [1.5, 0.74, 3.22]

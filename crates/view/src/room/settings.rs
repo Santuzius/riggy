@@ -26,6 +26,8 @@ impl SettingsPicture {
     pub fn new(panel: &Gd<PackedScene>, format: f32, parent: &mut Gd<Node>) -> Self {
         let mut canvas = SubViewport::new_alloc();
         canvas.set_disable_3d(true);
+        // As in a window; otherwise the picture of Riggy in it would be too dark.
+        canvas.set_use_hdr_2d(true);
         canvas.set_embedding_subwindows(true);
         canvas.set_size_2d_override(Vector2i::new((LINES * format) as i32, LINES as i32));
         canvas.set_size_2d_override_stretch(true);

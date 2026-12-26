@@ -61,6 +61,9 @@ pub struct RoomWindow {
     camera: OnEditor<Gd<Camera3D>>,
     #[export]
     figure: OnEditor<Gd<Node3D>>,
+    /// The lights for Riggy alone.
+    #[export]
+    lights: OnEditor<Gd<Node3D>>,
     /// The light that Riggy's hologram casts on the room, as bright as it is in the scene for the usual hologram.
     #[export]
     hologram_light: OnEditor<Gd<OmniLight3D>>,
@@ -119,6 +122,7 @@ impl INode for RoomWindow {
         self.eye.init(Eye::new(self.camera.clone()));
         self.riggy.init(Figure::new(
             self.figure.clone(),
+            self.lights.clone(),
             self.hologram_light.clone(),
             self.shadow.clone(),
         ));

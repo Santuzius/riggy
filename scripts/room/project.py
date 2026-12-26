@@ -1,6 +1,5 @@
 """Writes the finished room as a small Godot project of its own, which Godot then turns into one pack."""
 import itertools
-import math
 import re
 import shutil
 from pathlib import Path
@@ -9,7 +8,7 @@ import bpy
 import numpy as np
 from furniture import PLAIN
 from kit import Kit
-from layout import Lamp, Layout
+from layout import Layout
 from mathutils import Matrix, Vector
 from model import Monitor
 
@@ -19,8 +18,6 @@ GLOW = 3.0
 METAL = 0.5
 # Blender's axes in Godot's: up is y, and towards the viewer is z.
 AXES = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
-# Riggy is on a layer of its own, so its lamps leave the baked room alone.
-RIGGY_LAYER = 2
 
 # Materials with many small lamps.
 BLINKING = {'HD_Stuff_02_Norm', 'HD_Stuff_04_Norm'}
@@ -321,7 +318,7 @@ class Project:
             f'origin_offset = Vector3({numbers(0, 2 - (low.y + high.y) / 2, 0)})',
             'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)', 'ambient_color_energy = 1.0',
         )
-        for group in ('Cameras', 'Monitors', 'Settings', 'Spots', 'Lamps'):
+        for group in ('Cameras', 'Monitors', 'Settings', 'Spots'):
             node(group, 'Node3D', '.')
         for camera in layout.cameras:
             node(camera.name, 'Camera3D', 'Cameras', f'transform = {placed(camera.at, Vector(camera.to) - Vector(camera.at))}', f'fov = {camera.height}', 'near = 0.05', 'far = 100.0')
@@ -335,25 +332,8 @@ class Project:
                 f'transform = {placed(monitor.middle + monitor.forward * 0.004, -monitor.forward)}',
                 f'mesh = SubResource("{monitor.name}")', 'cast_shadow = 0', 'gi_mode = 0',
             )
-        for number, lamp in enumerate(layout.lamps):
-            node(f'Lamp{number + 1}', 'OmniLight3D', 'Lamps', *live_lamp(lamp))
         text = '\n'.join(['[gd_scene format=3]', '', *self.resources, '', *shapes, '[node name="Room" type="Node3D"]', '', *nodes])
         (self.files / 'room.tscn').write_text(text)
         scene = f'{self.base}/room.tscn'
         (self.folder / 'project.godot').write_text(PROJECT.format(scene=scene))
         (self.folder / 'export_presets.cfg').write_text(PRESET.format(scene=scene))
-
-
-def live_lamp(lamp: Lamp) -> list[str]:
-    """Shines on Riggy as brightly as the lamp shone on the baked room: a white surface at distance d in front of it has the brightness watts / (π² d²)."""
-    return [
-        f'transform = {placed(lamp.at, Vector((0, 1, 0)))}',
-        f'light_color = Color({numbers(*lamp.color)}, 1)',
-        f'light_energy = {lamp.watts / math.pi**2:.3f}',
-        # Hard highlights would look like a spotlight.
-        'light_specular = 0.4',
-        'light_bake_mode = 0',
-        f'light_cull_mask = {RIGGY_LAYER}',
-        'omni_range = 14',
-        'omni_attenuation = 2',
-    ]

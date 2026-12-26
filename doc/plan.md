@@ -254,6 +254,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 11. [ ] **Improvements before the first release**, collected by the user
 	1. [x] App icon with a dark dot on white, like the tray icon on a light panel, instead of a white dot on black
 	2. [x] How strongly Riggy moves in place (floating, swaying, looking around) can be set on the page "Avatar" (formerly "Riggy"), from 0 to 150 %; 70 % of the designed movement by default. The eyelids and the nod at `done` stay as designed.
+	3. [x] Riggy has the same light in the room and on the settings monitor as on the desktop. Its live copies of the room's lamps are gone.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
