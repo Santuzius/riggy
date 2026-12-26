@@ -19,7 +19,7 @@ use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
 
-use self::pages::{EVERYDAY, LOOK, PAGES, SETUP};
+use self::pages::{AVATAR, EVERYDAY, PAGES, SETUP};
 use self::preview::Preview;
 use self::rows::{Page, SharedDesk};
 
@@ -148,7 +148,7 @@ impl SettingsPanel {
             page.node().clone().set_visible(number == chosen);
         }
         self.scroll.set_v_scroll(0);
-        let shows_riggy = PAGES[chosen].0 == LOOK;
+        let shows_riggy = PAGES[chosen].0 == AVATAR;
         self.stand.set_visible(shows_riggy);
         // Riggy is there only while someone sees it, since it needs memory and moves.
         if let Some(mut riggy) = self.riggy.take() {
