@@ -70,6 +70,8 @@ class Layout:
     settings: str
     # The colour of the even light around Riggy.
     ambient: tuple[float, float, float]
+    # How strong all light on Riggy is, compared with a dark desktop.
+    riggy_light: float
     pieces: list[Piece]
     screens: list[Screen]
     lamps: list[Lamp]
@@ -80,4 +82,4 @@ class Layout:
 def read_layout(path: Path) -> Layout:
     text = tomllib.loads(path.read_text(encoding='utf8'))
     kinds = {'pieces': Piece, 'screens': Screen, 'lamps': Lamp, 'cameras': Camera, 'spots': Spot}
-    return Layout(monitors=text['monitors'], settings=text['settings'], ambient=text['ambient'], **{key: [kind(**entry) for entry in text.get(key, [])] for key, kind in kinds.items()})
+    return Layout(monitors=text['monitors'], settings=text['settings'], ambient=text['ambient'], riggy_light=text['riggy_light'], **{key: [kind(**entry) for entry in text.get(key, [])] for key, kind in kinds.items()})

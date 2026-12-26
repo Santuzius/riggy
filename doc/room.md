@@ -36,6 +36,7 @@ The light is kept in `assets/private/build/control_deck/light.npz` and baked aga
 | `[[screens]]` | a large display; `size` is the size of its picture. In another format only the straight parts of its frame get longer |
 | `[[lamps]]` | lit rectangles where the kit has lamps. The room is baked with them. They do not shine on Riggy, which has lights of its own |
 | `ambient` | the even light on Riggy, for the same look as on the desktop; too dark, and Godot also hides the reflections on Riggy |
+| `riggy_light` | how strong all light on Riggy is in this room, also `ambient`: 1 is as on a dark desktop, 2.5 as on a light one |
 | `[[cameras]]` | the views `wide` for windows from 16:9 on and `tall` up to 9:16; the formats between them get something between both |
 | `[[spots]]` | where Riggy floats: `home`, and `home_tall` in a tall window; `second` and `second_tall` are kept for the Riggy of a second agent |
 
@@ -52,6 +53,8 @@ The view knows a room only by the names of its nodes, so any Godot scene with th
 | `Spots/home`, `Spots/home_tall` | `Marker3D` where Riggy floats; `home_tall` is optional |
 | `Light` | `LightmapGI`, if the light is baked |
 
+The room's own node may have the metadata `riggy_light`: how strong Riggy's lights are in it; 1, as on a dark desktop, without it.
+
 A pack `<name>.pck` holds its scene as `res://rooms/<name>/room.tscn`.
 
 ## How the light works
@@ -59,5 +62,5 @@ A pack `<name>.pck` holds its scene as `res://rooms/<name>/room.tscn`.
 - **Metal** shows only reflections, and baked light has none. The room's metal is therefore half as metallic as in the kit.
 - **The kit's lamps stay dark in Godot's Mobile renderer** as they come, because their materials give a brightness in physical units, which the project does not use. The script writes materials of its own.
 - **Lightmap without a size:** Godot drops it as soon as the origin of the room is out of sight, so the view exempts it from this check (`instance_set_ignore_culling`).
-- **On Riggy**, whom baked light does not reach: the three lights it has on the desktop (`godot/avatars/lights.tscn`), so that it looks the same everywhere, and the even light `ambient`. The lights go with it, stay where they are for the user and shine on nothing else. They are brighter than on the desktop because the picture of the room is darkened (`view/src/room/figure.rs`). Godot hides reflections where the even light is dark, so without it Riggy looks as if it stood under a spotlight in front of a photo.
+- **On Riggy**, whom baked light does not reach: the three lights it has on the desktop (`godot/avatars/lights.tscn`), in the strength the room wants (`riggy_light`), and the even light `ambient`. The lights go with it, stay where they are for the user and shine on nothing else. They are brighter than on the desktop because the picture of the room is darkened (`view/src/room/figure.rs`). Godot hides reflections where the even light is dark, so without it Riggy looks as if it stood under a spotlight in front of a photo.
 - **Live:** Riggy's lights and hologram, the blinking lamps of the console and the monitors. A monitor casts as much light, and in the same colour, as its picture has on average.

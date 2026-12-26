@@ -145,3 +145,4 @@ A view first gets the present state and then every change; so does the window wi
 | `RIGGY_VIEW` | the program that shows Riggy, instead of the `riggy-view` next to `riggy` |
 | `RIGGY_SETTINGS` | set by the core: this `riggy-view` shows nothing but the settings |
 | `RIGGY_ROOM` | another [room](room.md): a pack, or a scene inside Riggy (`res://…`), instead of `rooms/control_deck.pck` next to `riggy` |
+| `RIGGY_STILL` | for test pictures: Riggy stands still in its default pose, on the desktop and in the room |

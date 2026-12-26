@@ -316,7 +316,7 @@ class Project:
             f'transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {numbers(*((low + high) / 2))})',
             f'size = Vector3({numbers(*size)})',
             f'origin_offset = Vector3({numbers(0, 2 - (low.y + high.y) / 2, 0)})',
-            'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)', 'ambient_color_energy = 1.0',
+            'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)', f'ambient_color_energy = {layout.riggy_light}',
         )
         for group in ('Cameras', 'Monitors', 'Settings', 'Spots'):
             node(group, 'Node3D', '.')
@@ -332,7 +332,7 @@ class Project:
                 f'transform = {placed(monitor.middle + monitor.forward * 0.004, -monitor.forward)}',
                 f'mesh = SubResource("{monitor.name}")', 'cast_shadow = 0', 'gi_mode = 0',
             )
-        text = '\n'.join(['[gd_scene format=3]', '', *self.resources, '', *shapes, '[node name="Room" type="Node3D"]', '', *nodes])
+        text = '\n'.join(['[gd_scene format=3]', '', *self.resources, '', *shapes, f'[node name="Room" type="Node3D"]\nmetadata/riggy_light = {layout.riggy_light}', '', *nodes])
         (self.files / 'room.tscn').write_text(text)
         scene = f'{self.base}/room.tscn'
         (self.folder / 'project.godot').write_text(PROJECT.format(scene=scene))

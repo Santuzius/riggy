@@ -24,6 +24,13 @@ pub fn core_link() -> Result<Box<dyn CoreLink>, LinkClosed> {
         .map(|link| Box::new(link) as Box<dyn CoreLink>)
 }
 
+/// Makes Riggy stand still in its default pose, so that test pictures can be compared.
+const STILL_VARIABLE: &str = "RIGGY_STILL";
+
+pub fn is_still() -> bool {
+    std::env::var_os(STILL_VARIABLE).is_some()
+}
+
 /// Whether this process shows nothing but the settings.
 pub fn is_for_settings() -> bool {
     std::env::var_os(SETTINGS_VARIABLE).is_some()

@@ -120,18 +120,20 @@ impl INode for RoomWindow {
         self.window().connect("close_requested", &close);
         self.manager.init(start::window_manager());
         self.eye.init(Eye::new(self.camera.clone()));
-        self.riggy.init(Figure::new(
-            self.figure.clone(),
-            self.lights.clone(),
-            self.hologram_light.clone(),
-            self.shadow.clone(),
-        ));
         let mut own = self.to_gd().upcast::<Node>();
         let furnished = {
             // Adding a node calls back into this one.
             let _free = self.base_mut();
             Scene::furnished(own.clone())
         };
+        let light = furnished.as_ref().map_or(1.0, Scene::riggy_light);
+        self.riggy.init(Figure::new(
+            self.figure.clone(),
+            self.lights.clone(),
+            light,
+            self.hologram_light.clone(),
+            self.shadow.clone(),
+        ));
         match furnished {
             Ok(scene) => {
                 let style = Style {

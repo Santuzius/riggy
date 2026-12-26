@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use godot::classes::{
     Camera3D, DisplayServer, INode, InputEvent, InputEventMouseButton, Node3D, RenderingServer,
-    Window,
+    Window, WorldEnvironment,
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -25,7 +25,7 @@ use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::Travel;
+use crate::avatar::{Lights, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
 
@@ -57,6 +57,15 @@ pub struct MascotWindow {
     large_window: OnEditor<Gd<Window>>,
     #[export]
     large_camera: OnEditor<Gd<Camera3D>>,
+    /// The lights on Riggy, and the world with the even light.
+    #[export]
+    lights: OnEditor<Gd<Node3D>>,
+    #[export]
+    world: OnEditor<Gd<WorldEnvironment>>,
+    /// How much stronger they are on a light desktop, where Riggy would look dark otherwise.
+    #[export]
+    #[init(val = 1.0)]
+    light_on_light: f32,
     /// Turned by the user.
     #[export]
     figure: OnEditor<Gd<Node3D>>,
@@ -69,6 +78,8 @@ pub struct MascotWindow {
     reach: f32,
     #[init(val = OnReady::manual())]
     windows: OnReady<Windows>,
+    #[init(val = OnReady::manual())]
+    shining: OnReady<Lights>,
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
@@ -109,6 +120,8 @@ impl INode for MascotWindow {
         };
         self.windows
             .init(Windows::new(usual, large, self.middle, self.reach));
+        self.shining
+            .init(Lights::below(&self.lights, self.world.get_environment()));
         let input = self.to_gd().callable("handle");
         self.large_window.connect("window_input", &input);
         self.figure.set_visible(false);
@@ -409,6 +422,11 @@ impl MascotWindow {
             RenderingServer::singleton().set_render_loop_enabled(!surroundings.locked);
         }
         let moved = surroundings.screens != self.surroundings.screens;
+        self.shining.set_strength(if surroundings.dark {
+            1.0
+        } else {
+            self.light_on_light
+        });
         self.surroundings = surroundings;
         if moved && !self.is_handled() {
             self.arrange();

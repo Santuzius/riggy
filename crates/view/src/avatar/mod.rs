@@ -1,11 +1,14 @@
 //! What every avatar can do, whatever it is and however it is built.
 
 mod drone;
+mod lights;
 mod sway;
 
 use godot::prelude::{Color, Vector2};
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::Look;
+
+pub use self::lights::Lights;
 
 /// How an avatar crosses the screen. Speeds point to the right and up, as the user sees it, in the avatar's own sizes per second.
 #[derive(Clone, Copy, Debug, PartialEq)]

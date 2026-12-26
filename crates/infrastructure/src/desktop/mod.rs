@@ -28,19 +28,23 @@ impl Default for FreeDesktop {
 }
 
 impl Desktop for FreeDesktop {
-    /// The [settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html) answers 1 for dark, 2 for light and 0 for no preference.
     fn dark(&self) -> bool {
-        let scheme = self.bus.as_ref().and_then(|bus| {
-            let answer = bus.call_method(
-                Some("org.freedesktop.portal.Desktop"),
-                "/org/freedesktop/portal/desktop",
-                Some("org.freedesktop.portal.Settings"),
-                "ReadOne",
-                &("org.freedesktop.appearance", "color-scheme"),
-            );
-            let value: OwnedValue = answer.ok()?.body().deserialize().ok()?;
-            u32::try_from(value).ok()
-        });
-        scheme == Some(1)
+        self.bus.as_ref().is_some_and(is_dark)
     }
+}
+
+/// The [settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html) answers 1 for dark, 2 for light and 0 for no preference.
+pub(crate) fn is_dark(bus: &Connection) -> bool {
+    let scheme = || {
+        let answer = bus.call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.Settings"),
+            "ReadOne",
+            &("org.freedesktop.appearance", "color-scheme"),
+        );
+        let value: OwnedValue = answer.ok()?.body().deserialize().ok()?;
+        u32::try_from(value).ok()
+    };
+    scheme() == Some(1)
 }
