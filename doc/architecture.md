@@ -42,7 +42,7 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 
 | Part | Does |
 |---|---|
-| `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, bringing a window to the front, free areas of the screens, screen lock |
+| `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, bringing a window to the front, free areas of the screens, screen lock; and behind `DesktopLight`, the colours around the mascot |
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
 | `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `projection.rs` makes their meshes and light |
@@ -63,7 +63,7 @@ And those of the adapters:
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one |
 | `sound/` | loudspeakers, tempo, loudness |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
-| `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens |
+| `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 
 ## Gaps left open on purpose
 
@@ -108,6 +108,7 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 - **All virtual desktops:** KWin has ignored `_NET_WM_DESKTOP` since 6.7. The view sets `onAllDesktops` with a one-line script that it hands to KWin over D-Bus and unloads right away; nothing is installed. Scripts are run with `start` of `/Scripting`, not by their number: KWin numbers them by how many are loaded, so two can get the same one after another has been unloaded. Other window managers get the standard hint.
 - **Position:** the window moves freely across screens, but KWin pushes it back when a program places it partly outside. The place is kept per screen as the distance from the bottom right corner of its free area, so Riggy follows a panel that appears or goes. Plasma tells this area per screen (`availableScreenRect` of its `StrutManager`); `_NET_WORKAREA` covers all screens at once and is used elsewhere.
 - **Clicks:** the mouse passthrough flag lets clicks through to Wayland windows too. For "only Riggy takes clicks", the outline comes from the picture's transparency (`BitMap`, about 3 ms) twice a second and goes to `window_set_mouse_passthrough`. The left button hands the window to the window manager, which moves it.
+- **Light from the desktop:** a transparent window never learns what lies behind it, and the portal for sharing the screen asks the user and shows a symbol all the time. KWin's `CaptureArea` does neither. From version 5 of its interface on (tried with KWin 6.8.4) it leaves out the windows of the process that asks, so Riggy does not shine on itself. The view asks for the surroundings of the mascot four times a second, takes the average colour on each side and forgets the picture (`infrastructure/src/window_manager/light.rs`). KWin and the view each need 1 to 2 % of a processor core more for it, and the four extra lights raise the mascot's share of an Intel chip from 32 to 38 %. Older versions of KWin refuse programs they do not know; the settings then do not offer it.
 - **Load:** at 20 pictures per second while Riggy floats, the mascot takes about 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
 
 ### Materials and hologram

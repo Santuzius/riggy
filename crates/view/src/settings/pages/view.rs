@@ -3,6 +3,7 @@
 use riggy_domain::settings::{GraphicsCard, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
+use crate::start;
 
 /// Builds for developers may have no room.
 const VIEWS: [(&str, View); 3] = [
@@ -54,6 +55,13 @@ pub fn page(desk: SharedDesk) -> Page {
     page.choice("Graphics card", "On computers with two", &CARDS, |s| {
         &mut s.view.mascot.card
     });
+    if start::desktop_light().is_offered() {
+        page.switch(
+            "Light from the desktop",
+            "Soft light from the sides in the colours next to Riggy on the screen. Riggy keeps no picture of it",
+            |s| &mut s.view.mascot.desktop_light,
+        );
+    }
     let desk = page.desk();
     let mut home = page.button(
         "Place and direction",

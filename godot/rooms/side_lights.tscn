@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[node name="SideLights" type="Node3D"]
+
+[node name="Left" type="AreaLight3D" parent="."]
+transform = Transform3D(0.16896, 0, -0.98562, 0, 1, 0, 0.98562, 0, 0.16896, -3.5, 0, 0.6)
+light_energy = 45.0
+light_specular = 1.0
+area_size = Vector2(3, 3)
+area_range = 40.0
+area_attenuation = 2.0
+
+[node name="Right" type="AreaLight3D" parent="."]
+transform = Transform3D(0.16896, 0, 0.98562, 0, 1, 0, -0.98562, 0, 0.16896, 3.5, 0, 0.6)
+light_energy = 45.0
+light_specular = 1.0
+area_size = Vector2(3, 3)
+area_range = 40.0
+area_attenuation = 2.0
+
+[node name="Above" type="AreaLight3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -0.16896, 0.98562, 0, 0.98562, 0.16896, 0, 3.5, 0.6)
+light_energy = 22.5
+light_specular = 1.0
+area_size = Vector2(3, 3)
+area_range = 40.0
+area_attenuation = 2.0
+
+[node name="Below" type="AreaLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.16896, -0.98562, 0, 0.98562, 0.16896, 0, -3.5, 0.6)
+light_energy = 22.5
+light_specular = 1.0
+area_size = Vector2(3, 3)
+area_range = 40.0
+area_attenuation = 2.0

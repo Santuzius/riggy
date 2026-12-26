@@ -300,7 +300,7 @@ class Project:
             f'lightmap_textures = Array[TextureLayered]([ExtResource("light")])\nuses_spherical_harmonics = true\nuser_data = [{users}]\n_uses_packed_directional = true\n'
         )
 
-    def scene(self, parts: list[bpy.types.Object], layout: Layout, monitors: list[Monitor]) -> None:
+    def scene(self, parts: list[bpy.types.Object], layout: Layout, monitors: list[Monitor], light_at_spots: list[np.ndarray]) -> None:
         """The room with everything Riggy has to know about it: its cameras, monitors and spots are nodes with names."""
         nodes, shapes = [], []
 
@@ -316,14 +316,15 @@ class Project:
             f'transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {numbers(*((low + high) / 2))})',
             f'size = Vector3({numbers(*size)})',
             f'origin_offset = Vector3({numbers(0, 2 - (low.y + high.y) / 2, 0)})',
-            'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)', f'ambient_color_energy = {layout.riggy_light}',
+            'box_projection = true', 'interior = true', 'cull_mask = 1', 'ambient_mode = 2', f'ambient_color = Color({numbers(*layout.ambient)}, 1)',
         )
         for group in ('Cameras', 'Monitors', 'Settings', 'Spots'):
             node(group, 'Node3D', '.')
         for camera in layout.cameras:
             node(camera.name, 'Camera3D', 'Cameras', f'transform = {placed(camera.at, Vector(camera.to) - Vector(camera.at))}', f'fov = {camera.height}', 'near = 0.05', 'far = 100.0')
-        for spot in layout.spots:
-            node(spot.name, 'Marker3D', 'Spots', f'transform = {placed(spot.at, Vector(spot.to) - Vector(spot.at))}')
+        for spot, sides in zip(layout.spots, light_at_spots):
+            colors = numbers(*(value for side in sides for value in (*side * layout.room_light, 1)))
+            node(spot.name, 'Marker3D', 'Spots', f'transform = {placed(spot.at, Vector(spot.to) - Vector(spot.at))}', f'metadata/light = PackedColorArray({colors})')
         for monitor in monitors:
             shapes.append(f'[sub_resource type="QuadMesh" id="{monitor.name}"]\nsize = Vector2({numbers(*monitor.size)})\n')
             # Riggy gives them their glass. A quad looks along +z, and a hair in front of its frame.

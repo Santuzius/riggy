@@ -8,10 +8,13 @@ monitors = ["back_right", "back_left", "console_right", "console_left"]
 settings = "console_middle"
 
 # The even light on Riggy, the same as on the desktop (`godot/avatars/studio.tscn`), but brighter because the picture of the room is darkened. Godot also dims the reflections on Riggy where this light is weak.
-ambient = [0.45, 0.47, 0.51]
+ambient = [0.72, 0.75, 0.82]
 
-# How strong all light on Riggy is: 1 is as on a dark desktop, 2.5 as on a light one (`godot/desktop.tscn`).
-riggy_light = 1.6
+# How strong the three lights are that Riggy brings along: 1 is as on a dark desktop, 2.5 as on a light one (`godot/desktop.tscn`).
+riggy_light = 0.5
+
+# How much of the light of the room reaches Riggy from the sides; 1 is all of it, which washes out its dark paint.
+room_light = 0.45
 
 # Back wall
 [[pieces]]

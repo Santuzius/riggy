@@ -2,6 +2,7 @@
 
 mod focus;
 mod hints;
+mod light;
 mod screens;
 
 use std::error::Error;
@@ -17,6 +18,7 @@ use zbus::blocking::Connection as Bus;
 
 pub use self::focus::open_without_focus;
 use self::hints::{bring_forward, place, set_hints, show_on_all_desktops};
+pub use self::light::KWinLight;
 use self::screens::{is_locked, screens};
 use crate::desktop::is_dark;
 

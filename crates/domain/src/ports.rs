@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::agent::{AgentId, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
+use crate::light::SideLight;
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
@@ -56,6 +57,16 @@ pub trait WindowManager {
     fn bring_forward(&self, window: u32);
     /// As they were at most some seconds ago.
     fn surroundings(&self) -> Surroundings;
+}
+
+/// The light that the desktop around the mascot gives off.
+pub trait DesktopLight {
+    /// Whether this desktop tells it.
+    fn is_offered(&self) -> bool;
+    /// Looks at this area again and again from now on, or at nothing. The windows of this process do not count. Returns at once.
+    fn watch(&self, area: Option<Area>);
+    /// What came from there a moment ago; none before the first look.
+    fn light(&self) -> Option<SideLight>;
 }
 
 /// Whether Riggy starts together with the desktop.
