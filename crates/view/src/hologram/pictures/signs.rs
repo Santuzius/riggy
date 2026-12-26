@@ -28,13 +28,14 @@ pub fn clock() -> Picture {
     picture
 }
 
-/// The sign for a state that always looks the same.
+/// The sign that stands for a state, always the same.
 pub fn of(state: AgentState) -> Option<Picture> {
     match state {
         AgentState::Waiting => Some(clock()),
         AgentState::Question => Some(question()),
         AgentState::Done => Some(tick()),
-        AgentState::Working | AgentState::Plan => None,
+        AgentState::Plan => Some(sheet()),
+        AgentState::Working => None,
     }
 }
 
@@ -84,6 +85,24 @@ pub fn question() -> Picture {
 pub fn tick() -> Picture {
     let points = [at(-0.5, 0.0), at(-0.14, -0.4), at(0.55, 0.45)];
     path(&points, BOLD * 1.15, BRIGHT, (0.0, 1.0))
+}
+
+/// A sheet with a few lines, plain enough to be recognised when it is small.
+pub fn sheet() -> Picture {
+    const WIDTH: f32 = 0.085;
+    let corners = [
+        (-1.0, 1.0),
+        (1.0, 1.0),
+        (1.0, -1.0),
+        (-1.0, -1.0),
+        (-1.0, 1.0),
+    ];
+    let corners = corners.map(|(x, y)| at(0.44 * x, 0.56 * y));
+    let mut picture = path(&corners, WIDTH, BRIGHT, (0.0, 0.6));
+    for (y, end, drawn) in [(0.2, 0.2, (0.6, 0.8)), (-0.16, 0.06, (0.8, 1.0))] {
+        picture.push(stroke(at(-0.2, y), at(end, y), WIDTH, BRIGHT, drawn));
+    }
+    picture
 }
 
 /// A sheet with a list of steps.

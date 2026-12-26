@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_known_question_is_only_hinted_at() {
-        for state in [AgentState::Question, AgentState::Done] {
+        for state in [AgentState::Question, AgentState::Plan, AgentState::Done] {
             let new = mood(state, false);
             assert_eq!((new.act(), new.hint()), (Act::Shows(state), None));
             let old = mood(state, true);

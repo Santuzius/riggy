@@ -105,7 +105,7 @@ impl Work {
 
 #[cfg(test)]
 pub mod tests {
-    use super::signs::{clock, plan, question, ring, small, tick};
+    use super::signs::{clock, plan, question, ring, sheet, small, tick};
     use super::*;
 
     pub fn check(picture: &Picture, name: &str) {
@@ -136,7 +136,7 @@ pub mod tests {
         check(&tick(), "tick");
         check(&ring(), "ring");
         check(&clock(), "clock");
-        for sign in [question(), tick(), clock()] {
+        for sign in [question(), sheet(), tick(), clock()] {
             check(&small(sign), "small tick");
         }
     }

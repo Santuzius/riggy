@@ -78,14 +78,14 @@ fn cell(middle: Vector2, size: f32, grid: (i32, i32), place: (i32, i32)) -> Vect
 
 #[cfg(test)]
 mod tests {
-    use super::super::pictures::signs::{clock, question, small, tick};
+    use super::super::pictures::signs::{clock, question, sheet, small, tick};
     use super::super::pictures::tests::check;
     use super::*;
 
     #[test]
     fn games_stay_in_the_dome_and_leave_the_corner_free() {
         // The lower left corner of all small signs.
-        let signs = [clock(), question(), tick()].map(small);
+        let signs = [clock(), question(), sheet(), tick()].map(small);
         let corner = signs.iter().flatten().fold(at(1.0, 1.0), |corner, sign| {
             let low = |end: Vector2| end - Vector2::ONE * sign.width / 2.0;
             let low = low(sign.from).coord_min(low(sign.to));
