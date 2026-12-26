@@ -1,5 +1,6 @@
 //! The window of the mascot: its place, its size and what the mouse does to it.
 
+mod bubble;
 mod flight;
 mod moves;
 mod outline;
@@ -16,17 +17,18 @@ use godot::classes::{
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
-use riggy_domain::messages::Request;
+use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::DesktopLight;
 use riggy_domain::screens::{Area, Surroundings};
 use riggy_domain::settings::{Change, MascotSettings, View, ViewSettings};
 
+use self::bubble::Bubble;
 use self::flight::Flight;
 use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::{Lights, SideLights, Travel};
+use crate::avatar::{Glow, Lights, SideLights, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
 use crate::start;
@@ -79,6 +81,9 @@ pub struct MascotWindow {
     /// Turned by the user.
     #[export]
     figure: OnEditor<Gd<Node3D>>,
+    /// Shows what an agent has said.
+    #[export]
+    bubble: OnEditor<Gd<Bubble>>,
     /// The middle of the space the figure moves in, as seen from its origin.
     #[export]
     middle: Vector3,
@@ -153,6 +158,7 @@ impl INode for MascotWindow {
         self.enter();
         self.fly(delta as f32);
         self.take_light(delta as f32);
+        self.show_bubble(delta as f32);
         if self.figure.is_visible() {
             self.windows.keep_moves_quiet();
         }
@@ -190,6 +196,8 @@ impl Habitat for MascotWindow {
             }
             self.windows.let_clicks_through(click_through);
         }
+        let has_bubbles = mascot.bubbles && self.windows.exist();
+        self.bubble.bind_mut().switch(has_bubbles);
         if self.exit.take().is_some() {
             self.fly_home();
         }
@@ -299,6 +307,21 @@ impl Habitat for MascotWindow {
         };
         let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
         flight.leave(if to_the_right { speed } else { -speed });
+    }
+
+    fn hear(&mut self, event: &Event) {
+        let mut bubble = self.bubble.bind_mut();
+        match event {
+            Event::Shown(Some(session)) => bubble.say(&session.text),
+            Event::Shown(None) => bubble.fall_silent(),
+            // Several texts may wait for the voice, and some come from no agent.
+            Event::Speaking(Some(spoken)) => bubble.say(&spoken.text),
+            _ => {}
+        }
+    }
+
+    fn light_up(&mut self, glow: Glow) {
+        self.bubble.bind_mut().take_over(glow.colour);
     }
 
     /// What the user has changed, once they are done with it.
@@ -473,6 +496,14 @@ impl MascotWindow {
         let light = area.and_then(|_| self.desktop.light());
         let light = light.unwrap_or_default().vivid(VIVID);
         self.side_shining.fade(light, delta);
+    }
+
+    /// Keeps the bubble at Riggy.
+    fn show_bubble(&mut self, delta: f32) {
+        let seen = self.figure.is_visible() && self.exit.is_none();
+        let riggy = seen.then(|| (self.middle(), self.size));
+        let screens = &self.surroundings.screens;
+        self.bubble.bind_mut().go_on(riggy, screens, delta);
     }
 
     fn press(&mut self, event: &Gd<InputEventMouseButton>) {

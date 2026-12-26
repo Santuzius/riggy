@@ -1,0 +1,335 @@
+//! The text bubble at the mascot with what an agent has said. It has a window of its own, since Riggy's is only a square around it.
+
+use std::time::{Duration, Instant};
+
+use godot::classes::display_server::HandleType;
+use godot::classes::rendering_server::ViewportUpdateMode;
+use godot::classes::{
+    CanvasItem, Control, DisplayServer, IWindow, Label, Node2D, RenderingServer, Window,
+};
+use godot::global::HorizontalAlignment;
+use godot::prelude::*;
+use riggy_domain::ports::WindowManager;
+use riggy_domain::screens::{Area, Screen};
+
+use super::moves::Moves;
+use crate::motion::eased;
+use crate::start;
+
+/// How long a text can be read. An agent's question stays on Riggy for the same time.
+const READING: Duration = Duration::from_secs(30);
+/// How long the window manager gets to know the new window.
+const OPENING: Duration = Duration::from_millis(700);
+/// How fast the bubble appears and vanishes.
+const FADING: f32 = 9.0;
+/// How far the bubble is from Riggy's middle, in sizes of Riggy: it points between the antennae, or at the lower edge.
+const ABOVE: f32 = 0.39;
+const BELOW: f32 = 0.4;
+
+#[derive(GodotClass)]
+#[class(base = Window, init)]
+pub struct Bubble {
+    base: Base<Window>,
+    /// Everything there is to see.
+    #[export]
+    body: OnEditor<Gd<Control>>,
+    /// As large as the text needs, with a margin all around.
+    #[export]
+    panel: OnEditor<Gd<Control>>,
+    #[export]
+    text: OnEditor<Gd<Label>>,
+    /// Points to Riggy from its origin.
+    #[export]
+    tail: OnEditor<Gd<Node2D>>,
+    /// What has the colour of the hologram.
+    #[export]
+    rims: Array<Gd<CanvasItem>>,
+    /// The space between the edge and the text.
+    #[export]
+    margin: Vector2,
+    /// How long the tail is.
+    #[export]
+    tail_length: f32,
+    #[init(val = OnReady::manual())]
+    manager: OnReady<Box<dyn WindowManager>>,
+    /// The window while it is open.
+    opened: Option<Opened>,
+    /// When the present text came.
+    said: Option<Instant>,
+    opacity: f32,
+    colour: Color,
+}
+
+struct Opened {
+    number: u32,
+    since: Instant,
+    moves: Option<Moves>,
+    area: Option<Area>,
+}
+
+#[godot_api]
+impl IWindow for Bubble {
+    fn ready(&mut self) {
+        self.manager.init(start::window_manager());
+        self.body.set_modulate(Color::TRANSPARENT_WHITE);
+    }
+}
+
+impl Bubble {
+    /// Opens or closes the window, in which nothing is seen as long as nobody says anything.
+    pub fn switch(&mut self, on: bool) {
+        if on == self.opened.is_some() {
+            return;
+        }
+        self.opened = None;
+        self.said = None;
+        if on {
+            start::open_without_focus();
+        }
+        self.base_mut().set_visible(on);
+        if !on {
+            return;
+        }
+        let window = self.base().get_window_id();
+        let number = DisplayServer::singleton()
+            .window_get_native_handle_ex(HandleType::WINDOW_HANDLE)
+            .window_id(window)
+            .done();
+        if let Some(number) = u32::try_from(number).ok().filter(|&number| number > 0) {
+            self.manager.keep_as_mascot(number);
+            self.opened = Some(Opened {
+                number,
+                since: Instant::now(),
+                moves: Moves::of(number),
+                area: None,
+            });
+        }
+    }
+
+    pub fn say(&mut self, text: &str) {
+        if self.opened.is_none() || text.is_empty() {
+            return;
+        }
+        self.text.set_text(text);
+        self.said = Some(Instant::now());
+    }
+
+    pub fn fall_silent(&mut self) {
+        self.said = None;
+    }
+
+    pub fn take_over(&mut self, colour: Color) {
+        if colour != self.colour {
+            self.colour = colour;
+            for mut rim in self.rims.iter_shared() {
+                rim.set_self_modulate(colour);
+            }
+        }
+    }
+
+    /// Goes on by one picture, at a Riggy of this size with its middle there. None while Riggy is not seen.
+    pub fn go_on(&mut self, riggy: Option<(Vector2, f32)>, screens: &[Screen], delta: f32) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let knows = opened.since.elapsed() > OPENING;
+        if let (true, Some(moves)) = (knows, &mut opened.moves) {
+            moves.tell(false);
+        }
+        let reads = self.said.is_some_and(|said| said.elapsed() < READING);
+        let shown = riggy.filter(|_| knows && reads);
+        let before = self.opacity;
+        self.opacity = eased(before, f32::from(shown.is_some()), FADING, delta);
+        if shown.is_none() && self.opacity < 0.01 {
+            self.opacity = 0.0;
+        }
+        if self.opacity != before {
+            let opacity = self.opacity;
+            self.body
+                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, opacity));
+        }
+        // An empty window needs no new pictures after the one that has emptied it.
+        if (self.opacity > 0.0) != (before > 0.0) {
+            self.draw_always(self.opacity > 0.0);
+        }
+        if let (Some((middle, size)), true) = (riggy, self.opacity > 0.0) {
+            self.lean_on(middle, size, screens);
+        }
+    }
+
+    fn draw_always(&self, always: bool) {
+        let mode = if always {
+            ViewportUpdateMode::WHEN_VISIBLE
+        } else {
+            ViewportUpdateMode::ONCE
+        };
+        let picture = self.base().get_viewport_rid();
+        RenderingServer::singleton().viewport_set_update_mode(picture, mode);
+    }
+
+    /// Puts the bubble to a Riggy of this size there.
+    fn lean_on(&mut self, middle: Vector2, size: f32, screens: &[Screen]) {
+        let window = self.base().get_size();
+        let panel = self.panel_size(window.x as f32);
+        let height = panel.y + self.tail_length;
+        let space = (window.x, window.y);
+        let Some(spot) = spot((middle.x, middle.y), size, space, height, screens) else {
+            return;
+        };
+        let direction = if spot.is_above { 1.0 } else { -1.0 };
+        let tip = if spot.is_above { window.y as f32 } else { 0.0 };
+        self.tail.set_position(Vector2::new(spot.tip, tip));
+        self.tail.set_scale(Vector2::new(1.0, direction));
+        let left = (spot.tip - panel.x / 2.0).clamp(0.0, window.x as f32 - panel.x);
+        let top = if spot.is_above {
+            tip - height
+        } else {
+            self.tail_length
+        };
+        self.panel.set_position(Vector2::new(left.round(), top));
+        self.panel.set_size(panel);
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        if opened.area != Some(spot.window) {
+            opened.area = Some(spot.window);
+            self.manager.place(opened.number, spot.window);
+        }
+    }
+
+    /// What the text needs, in a window of this width.
+    fn panel_size(&self, window: f32) -> Vector2 {
+        let label = &self.text;
+        let widest = window - 2.0 * self.margin.x;
+        let Some(font) = label.get_theme_font("font") else {
+            return Vector2::new(window, 0.0);
+        };
+        let size = label.get_theme_font_size("font_size");
+        let line = font.get_height_ex().font_size(size).done();
+        let between = label.get_theme_constant("line_spacing") as f32;
+        let needed = font
+            .get_multiline_string_size_ex(&label.get_text())
+            .alignment(HorizontalAlignment::LEFT)
+            .width(widest)
+            .font_size(size)
+            .done();
+        let lines = (needed.y / line)
+            .round()
+            .clamp(1.0, label.get_max_lines_visible() as f32);
+        // A little more, so that rounding breaks no line.
+        let width = (needed.x.ceil() + 2.0).min(widest);
+        let height = (lines * (line + between)).ceil();
+        Vector2::new(width, height) + self.margin * 2.0
+    }
+}
+
+/// Where the window of a bubble goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spot {
+    window: Area,
+    /// Where it points to Riggy, from the left side of the window.
+    tip: f32,
+    is_above: bool,
+}
+
+/// The place for a window of this size at a Riggy with its middle there, of which the bubble fills only `height`. It is above Riggy, or below if there is no space, and stays on the screen at the sides. None without a screen.
+fn spot(
+    middle: (f32, f32),
+    riggy: f32,
+    (width, height): (i32, i32),
+    needed: f32,
+    screens: &[Screen],
+) -> Option<Spot> {
+    let point = (middle.0.round() as i32, middle.1.round() as i32);
+    let distance = |area: Area| {
+        let (x, y) = area.closest(point);
+        (x - point.0).pow(2) + (y - point.1).pow(2)
+    };
+    let screen = screens.iter().min_by_key(|screen| distance(screen.area))?;
+    let free = screen.free;
+    let above = (middle.1 - ABOVE * riggy).round() as i32;
+    let below = (middle.1 + BELOW * riggy).round() as i32;
+    let needed = needed.ceil() as i32;
+    let is_above = above - needed >= free.y || below + needed > free.bottom();
+    // Without space on either side it covers a part of Riggy.
+    let y = if is_above {
+        above.max(free.y + needed) - height
+    } else {
+        below
+    };
+    let x = (point.0 - width / 2).clamp(free.x, (free.right() - width).max(free.x));
+    // The tail needs some of the edge.
+    let edge = TAIL_SPACE.min(width as f32 / 2.0);
+    Some(Spot {
+        window: Area {
+            x,
+            y,
+            width,
+            height,
+        },
+        tip: (middle.0.round() - x as f32).clamp(edge, width as f32 - edge),
+        is_above,
+    })
+}
+
+/// How far the tail stays away from the round corners.
+const TAIL_SPACE: f32 = 30.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WINDOW: (i32, i32) = (400, 240);
+
+    fn screens() -> Vec<Screen> {
+        let area = Area {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let free = Area {
+            height: 1040,
+            ..area
+        };
+        vec![Screen {
+            name: "eDP-1".into(),
+            area,
+            free,
+        }]
+    }
+
+    #[test]
+    fn the_bubble_is_above_riggy_and_points_at_it() {
+        let spot = spot((1000.0, 800.0), 400.0, WINDOW, 100.0, &screens()).unwrap();
+        assert!(spot.is_above);
+        assert_eq!(spot.window.bottom(), 644);
+        assert_eq!((spot.window.x, spot.tip), (800, 200.0));
+    }
+
+    #[test]
+    fn a_small_riggy_in_the_corner_keeps_its_bubble_on_the_screen() {
+        let spot = spot((1860.0, 980.0), 120.0, WINDOW, 100.0, &screens()).unwrap();
+        assert_eq!(spot.window.right(), 1920);
+        assert_eq!(spot.tip, 340.0);
+        // Partly beyond the edge, the bubble still points from within its panel.
+        let spot = self::spot((1915.0, 980.0), 120.0, WINDOW, 100.0, &screens()).unwrap();
+        assert_eq!(spot.tip, 370.0);
+    }
+
+    #[test]
+    fn without_space_above_the_bubble_is_below() {
+        let below = spot((1000.0, 200.0), 400.0, WINDOW, 100.0, &screens()).unwrap();
+        assert!(!below.is_above);
+        assert_eq!(below.window.y, 360);
+        // A Riggy as high as the screen leaves no space at all.
+        let over = spot((1000.0, 540.0), 1080.0, WINDOW, 200.0, &screens()).unwrap();
+        assert!(over.is_above);
+        assert_eq!(over.window.bottom(), 200);
+    }
+
+    #[test]
+    fn without_a_screen_there_is_no_place() {
+        assert_eq!(spot((0.0, 0.0), 400.0, WINDOW, 100.0, &[]), None);
+    }
+}

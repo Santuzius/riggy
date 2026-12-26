@@ -1,0 +1,81 @@
+[gd_scene format=3]
+
+[sub_resource type="StyleBoxFlat" id="rim"]
+bg_color = Color(1, 1, 1, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+corner_detail = 12
+
+[sub_resource type="StyleBoxFlat" id="ground"]
+bg_color = Color(0.06, 0.13, 0.19, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+corner_detail = 12
+
+[node name="Bubble" type="Bubble" node_paths=PackedStringArray("body", "panel", "text", "tail", "rims")]
+title = "Riggy"
+size = Vector2i(400, 250)
+visible = false
+borderless = true
+always_on_top = true
+transparent = true
+transparent_bg = true
+mouse_passthrough = true
+disable_3d = true
+body = NodePath("Body")
+panel = NodePath("Body/Rim")
+text = NodePath("Body/Rim/Text")
+tail = NodePath("Body/Tail")
+rims = [NodePath("Body/Rim"), NodePath("Body/Tail/Rim")]
+margin = Vector2(18, 13)
+tail_length = 16.0
+
+[node name="Body" type="Control" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Rim" type="Panel" parent="Body"]
+offset_right = 200.0
+offset_bottom = 60.0
+theme_override_styles/panel = SubResource("rim")
+
+[node name="Ground" type="Panel" parent="Body/Rim"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = -2.0
+offset_bottom = -2.0
+theme_override_styles/panel = SubResource("ground")
+
+[node name="Text" type="Label" parent="Body/Rim"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_top = 13.0
+offset_right = -18.0
+offset_bottom = -13.0
+theme_override_colors/font_color = Color(0.93, 0.97, 1, 1)
+theme_override_constants/line_spacing = 2
+theme_override_font_sizes/font_size = 17
+autowrap_mode = 3
+text_overrun_behavior = 3
+max_lines_visible = 7
+
+[node name="Tail" type="Node2D" parent="Body"]
+
+[node name="Rim" type="Polygon2D" parent="Body/Tail"]
+antialiased = true
+polygon = PackedVector2Array(0, 0, -11, -17, 11, -17)
+
+[node name="Ground" type="Polygon2D" parent="Body/Tail"]
+color = Color(0.06, 0.13, 0.19, 1)
+antialiased = true
+polygon = PackedVector2Array(0, -3.6, -9.6, -18.4, 9.6, -18.4)

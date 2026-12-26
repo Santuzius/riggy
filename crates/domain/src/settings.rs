@@ -319,6 +319,8 @@ pub struct MascotSettings {
     pub card: GraphicsCard,
     /// It gets light in the colours of what is next to it on the screen, where the desktop tells them.
     pub desktop_light: bool,
+    /// A text bubble shows for a while what an agent has said.
+    pub bubbles: bool,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
     pub places: Vec<Place>,
 }
@@ -341,6 +343,7 @@ impl Default for MascotSettings {
             flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
+            bubbles: true,
             places: Vec::new(),
         }
     }

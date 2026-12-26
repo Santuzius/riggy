@@ -1,4 +1,4 @@
-//! Lets the first window of this process appear without taking the keyboard focus.
+//! Lets the next window of this process appear without taking the keyboard focus.
 
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;

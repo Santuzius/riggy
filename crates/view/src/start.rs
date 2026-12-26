@@ -15,8 +15,13 @@ pub fn before_window() {
         std::env::args().any(|argument| WITHOUT_MASCOT.contains(&argument.as_str()));
     // The user has asked for a room or the settings and wants to use them.
     if !without_mascot && room().is_none() && !is_for_settings() {
-        window_manager::open_without_focus();
+        open_without_focus();
     }
+}
+
+/// Must be called before a window opens that the user has not asked for just now.
+pub fn open_without_focus() {
+    window_manager::open_without_focus();
 }
 
 pub fn core_link() -> Result<Box<dyn CoreLink>, LinkClosed> {

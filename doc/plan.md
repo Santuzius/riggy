@@ -261,6 +261,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	7. [x] The lamps of the room light Riggy too: Blender measures the light at each of its spots, and Riggy gets it from the sides in the same way (`room_light` in the layout). Its own lights are weaker there in return.
 	8. [x] Agents say what they are going to do right after every message of the user, so that Riggy does not go on showing "done" or "question" while they work. Switch "Report right away" on the page "Agents", on by default, since small models may have trouble with it.
 	9. [x] 30 seconds after `done` or `question` Riggy itself is idle, or shows another agent that still works. The monitor keeps the state and the last message.
+	10. [x] Text bubble above the mascot with what an agent says, for 30 seconds. It follows Riggy, moves below it where there is no space above, and lets clicks through. Switch "Text bubbles" on the page "View", on by default.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
