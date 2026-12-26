@@ -118,6 +118,7 @@ fn core() -> Outcome {
             for _ in 0..4 {
                 std::thread::sleep(SETTINGS_WATCH / 4);
                 watching.look_around();
+                watching.calm_down();
             }
             watching.read_settings();
         }

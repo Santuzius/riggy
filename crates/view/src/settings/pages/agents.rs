@@ -16,6 +16,11 @@ pub fn page(desk: SharedDesk) -> Page {
         |s| &mut s.agents.instructions,
     );
     page.switch(
+        "Report right away",
+        "After each of your messages the agent first says what it is going to do, so Riggy shows at once that it works. Small models may have trouble with it",
+        |s| &mut s.agents.report_at_once,
+    );
+    page.switch(
         "Suggest a thinking level",
         "The agent names another level when the kind of work changes",
         |s| &mut s.agents.suggest_thinking,

@@ -352,6 +352,11 @@ impl Riggy {
         self.change_sessions(|sessions| sessions.try_out(state));
     }
 
+    /// Becomes idle when an agent has finished or asked something a while ago.
+    pub fn calm_down(&self) {
+        self.change_sessions(Sessions::let_rest);
+    }
+
     /// Speaks a text that comes from no agent. The receiver ends when the text has been played.
     pub fn say(&self, text: &str, language: Language) -> (Answer, Receiver<()>) {
         let (waiting, played) = mpsc::channel();

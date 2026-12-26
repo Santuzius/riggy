@@ -1,9 +1,12 @@
-//! The connected agents. Riggy shows the one that spoke last.
+//! The connected agents. Riggy shows the one that spoke last and does not rest.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::monitors::Content;
+
+/// How long Riggy shows that an agent has finished or asks something. Then it is idle.
+const SHOWN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct Sessions {
@@ -19,9 +22,19 @@ struct Connected {
     only_browses: bool,
     /// When the agent told its state.
     said: Instant,
+    /// When its latest message came.
+    heard: Instant,
+    /// Its latest message has been shown long enough. The agent itself still waits, or has finished.
+    rests: bool,
 }
 
 impl Connected {
+    /// Whether there is nothing new to see from it: the user knows by now that it has finished or asks something.
+    fn is_old(&self) -> bool {
+        let passes = matches!(self.session.state, AgentState::Done | AgentState::Question);
+        passes && self.heard.elapsed() >= SHOWN
+    }
+
     /// How many programs lie between the server with the browser tools and the program that started both servers; none if that is not the same agent. With several agents in one program the closest is meant.
     fn distance(&self, browser: &Caller) -> Option<usize> {
         let agent = self.ancestors.first()?;
@@ -115,7 +128,22 @@ impl Sessions {
             ancestors: agent.ancestors.clone(),
             only_browses,
             said,
+            heard: Instant::now(),
+            rests: false,
         });
+    }
+
+    /// Lets the agents rest whose latest message has been shown long enough.
+    pub fn let_rest(&mut self) {
+        for known in &mut self.agents {
+            known.rests = known.is_old();
+        }
+    }
+
+    /// The agents that do not rest, the newest first.
+    fn active(&self) -> impl Iterator<Item = &AgentSession> {
+        let active = self.agents.iter().rev().filter(|known| !known.rests);
+        active.map(|known| &known.session)
     }
 
     pub fn left(&mut self, id: AgentId) {
@@ -140,8 +168,9 @@ impl Sessions {
         let large = shown.map_or(Content::Waiting, |session| {
             Content::Session(session.clone())
         });
-        let others = self.agents.iter().rev().map(|known| &known.session);
-        let others = others.filter(|session| shown.is_none_or(|shown| shown.id != session.id));
+        let others = self
+            .active()
+            .filter(|session| shown.is_none_or(|shown| shown.id != session.id));
         std::iter::once(large)
             .chain(others.map(|session| Content::Session(session.clone())))
             .collect()
@@ -152,15 +181,13 @@ impl Sessions {
         match &self.trial {
             Some(Trial::Idle) => None,
             Some(Trial::State(session)) => Some(session),
-            None => self.agents.last().map(|known| &known.session),
+            None => self.active().next(),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use riggy_domain::agent::PageReason;
     use riggy_domain::language::Language;
 
@@ -288,6 +315,43 @@ mod tests {
         assert_eq!(names(&sessions), ["OpenCode", "Codex", "Claude Code"]);
         sessions.try_out(None);
         assert_eq!(names(&sessions)[..2], ["nobody", "OpenCode"]);
+    }
+
+    #[test]
+    fn a_question_and_an_end_are_shown_for_a_while() {
+        let (claude, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let mut sessions = Sessions::default();
+        /// As if this time had passed since the last message.
+        fn wait(sessions: &mut Sessions, time: Duration) {
+            let known = sessions.agents.last_mut().unwrap();
+            known.heard = Instant::now().checked_sub(time).unwrap();
+            sessions.let_rest();
+        }
+        for (state, passes) in [
+            (AgentState::Working, false),
+            (AgentState::Plan, false),
+            (AgentState::Question, true),
+            (AgentState::Done, true),
+        ] {
+            sessions.spoke(&claude, &message(state));
+            wait(&mut sessions, SHOWN / 2);
+            assert_eq!(sessions.shown().unwrap().state, state);
+            wait(&mut sessions, SHOWN);
+            assert_eq!(sessions.shown().is_none(), passes, "{state}");
+        }
+        assert_eq!(sessions.contents(), [Content::Waiting]);
+        // Its tabs still depend on what it has said.
+        let said = sessions.last_said(&browser(3, "Claude Code", &[101]));
+        assert_eq!(said.unwrap().state, AgentState::Done);
+        // Another agent that still works comes back into view.
+        sessions.spoke(&codex, &message(AgentState::Working));
+        sessions.spoke(&claude, &message(AgentState::Question));
+        assert_eq!(sessions.shown().unwrap().name, "Claude Code");
+        wait(&mut sessions, SHOWN);
+        assert_eq!(sessions.shown().unwrap().name, "Codex");
+        assert_eq!(sessions.contents().len(), 1);
+        sessions.spoke(&claude, &message(AgentState::Working));
+        assert_eq!(sessions.shown().unwrap().name, "Claude Code");
     }
 
     #[test]

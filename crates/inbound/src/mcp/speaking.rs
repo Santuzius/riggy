@@ -14,6 +14,7 @@ use super::{Connect, Core, Present, Tools, codes, language, text};
 
 /// When and how an agent speaks.
 const SPEAKING: &str = include_str!("instructions.md");
+const REPORTING: &str = include_str!("reporting.md");
 const COMPACTING: &str = include_str!("compacting.md");
 const THINKING: &str = include_str!("thinking.md");
 /// How long the core may take for an answer.
@@ -102,6 +103,7 @@ fn speak_tool(languages: &[Language]) -> Value {
 fn instructions(agents: &AgentSettings) -> Option<String> {
     let parts = [
         (agents.instructions, SPEAKING),
+        (agents.report_at_once, REPORTING),
         (agents.compacting == Compacting::Suggest, COMPACTING),
         (agents.suggest_thinking, THINKING),
     ];
@@ -152,6 +154,9 @@ mod tests {
 
     use super::super::{MODERN_VERSION, UNSUPPORTED_VERSION, serve};
     use super::*;
+
+    /// [Claude Code](https://code.claude.com/docs/en/mcp) cuts off what is longer.
+    const LONGEST: usize = 4096;
 
     /// A core that answers everything with "speaking" and keeps what it was sent.
     struct FakeLink(Arc<Mutex<Vec<Request>>>);
@@ -281,13 +286,24 @@ mod tests {
         let mut agents = AgentSettings::default();
         assert_eq!(
             instructions(&agents).unwrap(),
-            [SPEAKING, COMPACTING, THINKING].join("\n")
+            [SPEAKING, REPORTING, COMPACTING, THINKING].join("\n")
         );
         agents.instructions = false;
+        assert_eq!(
+            instructions(&agents).unwrap(),
+            [REPORTING, COMPACTING, THINKING].join("\n")
+        );
+        agents.report_at_once = false;
         agents.compacting = Compacting::Off;
         assert_eq!(instructions(&agents).unwrap(), THINKING);
         assert!(help(&agents).contains(SPEAKING));
         agents.suggest_thinking = false;
         assert_eq!(instructions(&agents), None);
+    }
+
+    #[test]
+    fn no_agent_gets_only_a_part_of_the_instructions() {
+        let all = instructions(&AgentSettings::default()).unwrap();
+        assert!(all.chars().count() < LONGEST);
     }
 }

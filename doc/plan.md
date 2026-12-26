@@ -259,6 +259,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [x] `RIGGY_STILL` lets Riggy stand still in its default pose, for test pictures that can be compared.
 	6. [x] Option "Light from the desktop" on the page "View", off by default: Riggy also gets soft light from the sides in the colours of what is next to it on the screen, as behind some TVs. On Plasma through KWin's `CaptureArea` (no dialog, no symbol for screen sharing), hidden on desktops without it. Only average colours are used, no picture is kept.
 	7. [x] The lamps of the room light Riggy too: Blender measures the light at each of its spots, and Riggy gets it from the sides in the same way (`room_light` in the layout). Its own lights are weaker there in return.
+	8. [x] Agents say what they are going to do right after every message of the user, so that Riggy does not go on showing "done" or "question" while they work. Switch "Report right away" on the page "Agents", on by default, since small models may have trouble with it.
+	9. [x] 30 seconds after `done` or `question` Riggy is idle, or shows another agent that still works.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
@@ -324,7 +326,7 @@ Priority still open:
 
 | State | Set by | Riggy | Linked monitor |
 |---|---|---|---|
-| Idle | Riggy, some minutes after `done` or without an agent | floats, looks around | Riggy's ring |
+| Idle | Riggy, 30 seconds after `done` or `question`, or without an agent | floats, looks around | Riggy's ring |
 | Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice | the state and the last message |
 | `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram | the state and the last message |
 | `question` | agent | turns to the user and waits | the state and the last message |
