@@ -25,6 +25,8 @@ const FADING: f32 = 9.0;
 /// How far the bubble is from Riggy's middle, in sizes of Riggy: it points between the antennae, or at the lower edge.
 const ABOVE: f32 = 0.39;
 const BELOW: f32 = 0.4;
+/// Lets the user see the size of the letters before anybody has said anything.
+const SAMPLE: &str = "This is how large my texts are.";
 
 #[derive(GodotClass)]
 #[class(base = Window, init)]
@@ -52,6 +54,11 @@ pub struct Bubble {
     tail_length: f32,
     #[init(val = OnReady::manual())]
     manager: OnReady<Box<dyn WindowManager>>,
+    /// The size of the letters and of the window in the scene.
+    #[init(val = OnReady::manual())]
+    designed: OnReady<(i32, Vector2i)>,
+    /// The size the window has to have for its letters.
+    space: Vector2i,
     /// The window while it is open.
     opened: Option<Opened>,
     /// When the present text came.
@@ -67,11 +74,21 @@ struct Opened {
     area: Option<Area>,
 }
 
+impl Opened {
+    /// The window manager has had the time to get to know the window.
+    fn is_known(&self) -> bool {
+        self.since.elapsed() > OPENING
+    }
+}
+
 #[godot_api]
 impl IWindow for Bubble {
     fn ready(&mut self) {
         self.manager.init(start::window_manager());
         self.body.set_modulate(Color::TRANSPARENT_WHITE);
+        self.space = self.base().get_size();
+        let letters = self.text.get_theme_font_size("font_size");
+        self.designed.init((letters, self.space));
     }
 }
 
@@ -106,6 +123,21 @@ impl Bubble {
         }
     }
 
+    /// Writes in letters of this size. If that is a new one, the bubble shows it.
+    pub fn write_in(&mut self, letters: i32) {
+        if letters == self.text.get_theme_font_size("font_size") {
+            return;
+        }
+        self.text.add_theme_font_size_override("font_size", letters);
+        let (usual, space) = *self.designed;
+        self.space = space * letters / usual;
+        // The first settings come before there is anybody to see.
+        if self.opened.as_ref().is_some_and(Opened::is_known) {
+            let last = self.text.get_text().to_string();
+            self.say(if last.is_empty() { SAMPLE } else { &last });
+        }
+    }
+
     pub fn say(&mut self, text: &str) {
         if self.opened.is_none() || text.is_empty() {
             return;
@@ -129,12 +161,13 @@ impl Bubble {
 
     /// Goes on by one picture, at a Riggy of this size with its middle there. None while Riggy is not seen.
     pub fn go_on(&mut self, riggy: Option<(Vector2, f32)>, screens: &[Screen], delta: f32) {
+        let is_sized = self.base().get_size() == self.space;
         let Some(opened) = &mut self.opened else {
             return;
         };
-        let knows = opened.since.elapsed() > OPENING;
+        let knows = opened.is_known();
         if let (true, Some(moves)) = (knows, &mut opened.moves) {
-            moves.tell(false);
+            moves.tell(!is_sized);
         }
         let reads = self.said.is_some_and(|said| said.elapsed() < READING);
         let shown = riggy.filter(|_| knows && reads);
@@ -169,7 +202,7 @@ impl Bubble {
 
     /// Puts the bubble to a Riggy of this size there.
     fn lean_on(&mut self, middle: Vector2, size: f32, screens: &[Screen]) {
-        let window = self.base().get_size();
+        let window = self.space;
         let panel = self.panel_size(window.x as f32);
         let height = panel.y + self.tail_length;
         let space = (window.x, window.y);

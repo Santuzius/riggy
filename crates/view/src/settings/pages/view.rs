@@ -60,6 +60,19 @@ pub fn page(desk: SharedDesk) -> Page {
         "What an agent says can also be read above Riggy, for half a minute",
         |s| &mut s.view.mascot.bubbles,
     );
+    let text = Scale {
+        from: MascotSettings::BUBBLE_TEXTS.0 as f32,
+        to: MascotSettings::BUBBLE_TEXTS.1 as f32,
+        step: 1.0,
+        written: |value| format!("{value:.0} px"),
+    };
+    page.slider_for(
+        "Text size",
+        "In the bubbles; Riggy shows how it looks",
+        text,
+        |settings| settings.view.mascot.bubble_text as f32,
+        |settings, value| settings.view.mascot.bubble_text = value as u32,
+    );
     if start::desktop_light().is_offered() {
         page.switch(
             "Light from the desktop",

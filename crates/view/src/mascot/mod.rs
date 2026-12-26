@@ -197,7 +197,10 @@ impl Habitat for MascotWindow {
             self.windows.let_clicks_through(click_through);
         }
         let has_bubbles = mascot.bubbles && self.windows.exist();
-        self.bubble.bind_mut().switch(has_bubbles);
+        let mut bubble = self.bubble.bind_mut();
+        bubble.switch(has_bubbles);
+        bubble.write_in(mascot.bubble_text as i32);
+        drop(bubble);
         if self.exit.take().is_some() {
             self.fly_home();
         }
