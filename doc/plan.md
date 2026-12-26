@@ -263,6 +263,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	9. [x] 30 seconds after `done` or `question` Riggy itself is idle, or shows another agent that still works. The monitor keeps the state and the last message.
 	10. [x] Text bubble above the mascot with what an agent says, for 30 seconds. It follows Riggy, moves below it where there is no space above, and lets clicks through. Switch "Text bubbles", on by default, and slider "Text size" on the page "View".
 	11. [x] "Good moments to compact" on the page "Agents" has a third choice, "Write and say it": the agent mentions the good moment in the spoken text of its message too, which is also what the bubble shows.
+	12. [x] State `waiting`: the agent has started something that takes longer (a script, a build, another agent) and has nothing to do until it ends. Riggy shows a clock for 20 to 30 seconds, then it is idle for 15 to 30 seconds with a small clock in the top right corner, and then it plays with itself: ball, snake and falling blocks take turns, and it follows them with its eye. The monitor shows "Waiting for a task".
+	13. [x] When Riggy is idle again after `question` or `done`, a small question mark or tick stays in the same corner.
+	14. [x] No hologram reaches beyond the glass dome in front of the camera; a test checks all of them.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
@@ -329,9 +332,10 @@ Priority still open:
 
 | State | Set by | Riggy | Linked monitor |
 |---|---|---|---|
-| Idle | Riggy, 30 seconds after `done` or `question`, or without an agent | floats, looks around | the state and the last message, without an agent Riggy's ring |
+| Idle | Riggy, 30 seconds after `done` or `question`, or without an agent | floats, looks around; a small tick or question mark stays in the corner of its hologram | the state and the last message, without an agent Riggy's ring |
 | Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice | the state and the last message |
 | `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram | the state and the last message |
+| `waiting` | agent | shows a clock, then is idle with a small clock, then plays with itself | the state and the last message |
 | `question` | agent | turns to the user and waits | the state and the last message |
 | `plan` | agent | as with `question` | the state and the last message |
 | `done` | agent | short nod, then as idle | the state and the last message |

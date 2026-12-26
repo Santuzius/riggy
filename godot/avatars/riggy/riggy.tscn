@@ -346,7 +346,7 @@ _data = {
 &"done": SubResource("done")
 }
 
-[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "floating", "body", "left_wing", "right_wing", "picture", "rays", "projector")]
+[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "floating", "body", "left_wing", "right_wing", "picture", "rays", "projector", "hint", "hint_rays")]
 moods = NodePath("Moods")
 floating = NodePath("Floating")
 body = NodePath("Pose/Body")
@@ -355,6 +355,8 @@ right_wing = NodePath("Pose/Body/Model/riggy/wing_right")
 picture = NodePath("Pose/Body/Picture")
 rays = NodePath("Pose/Body/Picture/Rays")
 projector = NodePath("Pose/Body/Projector")
+hint = NodePath("Pose/Body/Hint")
+hint_rays = NodePath("Pose/Body/Hint/Rays")
 
 [node name="Pose" type="Node3D" parent="."]
 
@@ -367,6 +369,14 @@ transform = Transform3D(0.36, 0, 0, 0, 0.36, 0, 0, 0, 0.36, 0, 0, 0.56)
 material_override = ExtResource("picture")
 
 [node name="Rays" type="MeshInstance3D" parent="Pose/Body/Picture"]
+material_override = ExtResource("rays")
+
+[node name="Hint" type="MeshInstance3D" parent="Pose/Body"]
+transform = Transform3D(0.36, 0, 0, 0, 0.36, 0, 0, 0, 0.36, 0, 0, 0.56)
+visible = false
+material_override = ExtResource("picture")
+
+[node name="Rays" type="MeshInstance3D" parent="Pose/Body/Hint"]
 material_override = ExtResource("rays")
 
 [node name="Projector" type="Node3D" parent="Pose/Body"]

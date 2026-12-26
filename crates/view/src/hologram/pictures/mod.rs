@@ -6,15 +6,14 @@ mod dialog;
 mod flow;
 mod network;
 pub mod signs;
-mod strokes;
+pub mod strokes;
 mod tree;
 
 use fastrand::Rng;
 use godot::prelude::Vector2;
 
-/// How far a picture reaches from its middle to the sides, up and down.
-#[cfg(test)]
-pub const REACH: Vector2 = Vector2::new(1.0, 0.75);
+/// How far a picture reaches from its middle at most, so that it stays inside the glass dome in front of the camera. The dome of `riggy.glb` has a radius of 0.392; seen from the front that is 1.06 in the units of the pictures. The rest is for Riggy when it turns, since the pictures are a little in front of the edge of the dome.
+pub const DOME: f32 = 0.95;
 
 /// A straight line with round ends; without a length it is a dot.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +31,33 @@ pub struct Stroke {
     pub joined: (Option<f32>, Option<f32>),
 }
 
+impl Stroke {
+    /// How far it reaches from the middle of the picture.
+    fn reach(&self) -> f32 {
+        self.from.length().max(self.to.length()) + self.width / 2.0
+    }
+
+    /// The same stroke in a smaller or larger picture.
+    fn scaled(self, scale: f32) -> Self {
+        Self {
+            from: self.from * scale,
+            to: self.to * scale,
+            width: self.width * scale,
+            ..self
+        }
+    }
+}
+
 pub type Picture = Vec<Stroke>;
+
+/// The picture, made smaller if it would reach beyond the dome.
+fn fitted(picture: Picture) -> Picture {
+    let reach = picture.iter().map(Stroke::reach).fold(DOME, f32::max);
+    picture
+        .into_iter()
+        .map(|stroke| stroke.scaled(DOME / reach))
+        .collect()
+}
 
 /// What Riggy projects while an agent works.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,32 +92,30 @@ impl Work {
     }
 
     pub fn picture(self, rng: &mut Rng) -> Picture {
-        match self {
+        fitted(match self {
             Self::Code => code::picture(rng),
             Self::Tree => tree::picture(rng),
             Self::Network => network::picture(rng),
             Self::Flow => flow::picture(rng),
             Self::Dialog => dialog::picture(rng),
             Self::Chart => chart::picture(rng),
-        }
+        })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::signs::{plan, question, ring, tick};
+pub mod tests {
+    use super::signs::{clock, plan, question, ring, small, tick};
     use super::*;
 
-    fn check(picture: &Picture, name: &str) {
+    pub fn check(picture: &Picture, name: &str) {
         assert!(
-            (3..220).contains(&picture.len()) || name == "tick",
+            (3..220).contains(&picture.len()) || name.ends_with("tick"),
             "{name}"
         );
         for stroke in picture {
-            for end in [stroke.from, stroke.to] {
-                let inside = end.x.abs() <= REACH.x && end.y.abs() <= REACH.y;
-                assert!(inside, "{name} reaches {end}");
-            }
+            let reach = stroke.reach();
+            assert!(reach < DOME + 1e-4, "{name} reaches {reach}");
             let (start, end) = stroke.drawn;
             let in_time = 0.0 <= start && start <= end && end <= 1.001;
             assert!(in_time, "{name} is drawn from {start} to {end}");
@@ -101,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn every_picture_stays_in_its_space_and_time() {
+    fn every_picture_stays_in_the_dome_and_in_time() {
         let mut rng = Rng::with_seed(7);
         for _ in 0..300 {
             for work in Work::DIAGRAMS.into_iter().chain([Work::Code]) {
@@ -112,6 +135,10 @@ mod tests {
         check(&question(), "question");
         check(&tick(), "tick");
         check(&ring(), "ring");
+        check(&clock(), "clock");
+        for sign in [question(), tick(), clock()] {
+            check(&small(sign), "small tick");
+        }
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
+use riggy_domain::agent::{
+    AgentId, AgentSession, AgentState, Caller, Message, Page, Present, Said,
+};
 use riggy_domain::monitors::Content;
 
 /// How long Riggy itself shows that an agent has finished or asks something. Then it is idle.
@@ -29,6 +31,25 @@ struct Connected {
 }
 
 impl Connected {
+    /// An agent whose latest message comes now.
+    fn new(session: AgentSession, said: Instant) -> Self {
+        Self {
+            session,
+            ancestors: Vec::new(),
+            only_browses: false,
+            said,
+            heard: Instant::now(),
+            rests: false,
+        }
+    }
+
+    fn present(&self) -> Present {
+        Present {
+            session: self.session.clone(),
+            rests: self.rests,
+        }
+    }
+
     /// Whether there is nothing new to see from it: the user knows by now that it has finished or asks something.
     fn is_old(&self) -> bool {
         let passes = matches!(self.session.state, AgentState::Done | AgentState::Question);
@@ -49,7 +70,8 @@ impl Connected {
 /// What the user tries out. It hides the agents until one of them speaks.
 enum Trial {
     Idle,
-    State(AgentSession),
+    /// As if an agent had said so.
+    State(Connected),
 }
 
 impl Sessions {
@@ -118,24 +140,26 @@ impl Sessions {
     ) {
         self.left(agent.id);
         self.trial = None;
+        let session = AgentSession {
+            id: agent.id,
+            name: agent.name.clone(),
+            state,
+            text: text.into(),
+        };
         self.agents.push(Connected {
-            session: AgentSession {
-                id: agent.id,
-                name: agent.name.clone(),
-                state,
-                text: text.into(),
-            },
             ancestors: agent.ancestors.clone(),
             only_browses,
-            said,
-            heard: Instant::now(),
-            rests: false,
+            ..Connected::new(session, said)
         });
     }
 
     /// Lets the agents rest whose latest message has been shown long enough.
     pub fn let_rest(&mut self) {
-        for known in &mut self.agents {
+        let trial = match &mut self.trial {
+            Some(Trial::State(known)) => Some(known),
+            Some(Trial::Idle) | None => None,
+        };
+        for known in self.agents.iter_mut().chain(trial) {
             known.rests = known.is_old();
         }
     }
@@ -147,43 +171,38 @@ impl Sessions {
     /// Shows a state, or idleness, that comes from no agent.
     pub fn try_out(&mut self, state: Option<AgentState>) {
         self.trial = Some(state.map_or(Trial::Idle, |state| {
-            Trial::State(AgentSession {
+            let session = AgentSession {
                 id: AgentId::NOBODY,
                 name: "riggy show".into(),
                 state,
                 text: String::new(),
-            })
+            };
+            Trial::State(Connected::new(session, Instant::now()))
         }));
     }
 
     /// What the monitors show: the present session on the large one, then the others, the newest first. They keep what a resting agent has said.
     pub fn contents(&self) -> Vec<Content> {
-        let present = self.present();
-        let large = present.map_or(Content::Waiting, |session| {
-            Content::Session(session.clone())
-        });
+        let present = self.present().map(|present| present.session);
+        let large = present.clone().map_or(Content::Nobody, Content::Session);
         let others = self.agents.iter().rev().map(|known| &known.session);
-        let others =
-            others.filter(|session| present.is_none_or(|present| present.id != session.id));
+        let others = others.filter(|session| {
+            let present = present.as_ref();
+            present.is_none_or(|present| present.id != session.id)
+        });
         std::iter::once(large)
             .chain(others.map(|session| Content::Session(session.clone())))
             .collect()
     }
 
-    /// The session Riggy shows, or else the newest of the agents that rest.
-    pub fn present(&self) -> Option<&AgentSession> {
-        let newest = self.agents.last().filter(|_| self.trial.is_none());
-        self.shown().or(newest.map(|known| &known.session))
-    }
-
-    /// The session Riggy itself shows; none while it is idle.
-    pub fn shown(&self) -> Option<&AgentSession> {
+    /// The agent Riggy works for now: the newest one that does not rest, or else the newest of all.
+    pub fn present(&self) -> Option<Present> {
         match &self.trial {
             Some(Trial::Idle) => None,
-            Some(Trial::State(session)) => Some(session),
+            Some(Trial::State(known)) => Some(known.present()),
             None => {
                 let active = self.agents.iter().rev().find(|known| !known.rests);
-                active.map(|known| &known.session)
+                active.or(self.agents.last()).map(Connected::present)
             }
         }
     }
@@ -195,6 +214,14 @@ mod tests {
     use riggy_domain::language::Language;
 
     use super::*;
+
+    impl Sessions {
+        /// The session Riggy itself shows; none while it is idle.
+        fn shown(&self) -> Option<AgentSession> {
+            let active = self.present().filter(|present| !present.rests);
+            active.map(|present| present.session)
+        }
+    }
 
     fn message(state: AgentState) -> Message {
         Message {
@@ -306,7 +333,7 @@ mod tests {
             let contents = sessions.contents().into_iter();
             contents
                 .map(|content| match content {
-                    Content::Waiting => "nobody".into(),
+                    Content::Nobody => "nobody".into(),
                     Content::Session(session) => session.name,
                 })
                 .collect()
@@ -332,6 +359,7 @@ mod tests {
         }
         for (state, passes) in [
             (AgentState::Working, false),
+            (AgentState::Waiting, false),
             (AgentState::Plan, false),
             (AgentState::Question, true),
             (AgentState::Done, true),
@@ -340,7 +368,8 @@ mod tests {
             wait(&mut sessions, SHOWN / 2);
             assert_eq!(sessions.shown().unwrap().state, state);
             wait(&mut sessions, SHOWN);
-            assert_eq!(sessions.shown().is_none(), passes, "{state}");
+            let present = sessions.present().unwrap();
+            assert_eq!((present.session.state, present.rests), (state, passes));
         }
         // The monitor goes on showing how far it is.
         let on_monitor = Content::Session(sessions.agents[0].session.clone());
@@ -354,7 +383,6 @@ mod tests {
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
         wait(&mut sessions, SHOWN);
         assert_eq!(sessions.shown().unwrap().name, "Codex");
-        assert_eq!(sessions.present(), sessions.shown());
         assert_eq!(sessions.contents().len(), 2);
         sessions.spoke(&claude, &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");

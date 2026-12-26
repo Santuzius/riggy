@@ -2,13 +2,15 @@
 
 mod drone;
 mod lights;
+mod mood;
 mod sway;
 
 use godot::prelude::{Color, Vector2};
-use riggy_domain::agent::AgentState;
+use riggy_domain::agent::Present;
 use riggy_domain::look::Look;
 
 pub use self::lights::{Lights, SideLights};
+pub use self::mood::Act;
 
 /// How an avatar crosses the screen. Speeds point to the right and up, as the user sees it, in the avatar's own sizes per second.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,8 +45,10 @@ pub struct Glow {
 
 pub trait AvatarRig {
     /// Behaves as fits what the agent does; `None` without an agent.
-    fn show_mood(&mut self, mood: Option<AgentState>);
-    /// Riggy starts or ends to speak. This lies on top of the mood.
+    fn work_for(&mut self, agent: Option<&Present>);
+    /// Whether there is more to see than its usual floating, so that it needs more pictures per second.
+    fn is_lively(&self) -> bool;
+    /// Riggy starts or ends to speak. This lies on top of what the agent does.
     fn speak(&mut self, speaking: bool);
     /// The voice is this loud from now on, from 0 to 1.
     fn hear_voice(&mut self, level: f32);

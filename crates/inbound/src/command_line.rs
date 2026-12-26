@@ -13,7 +13,7 @@ Usage:
   riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
-  riggy show STATE                     show Riggy as it is while an agent is at STATE (working, question, plan or done) or while it is idle, until an agent speaks again
+  riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
   riggy show speaking [--language CODE] [TEXT]
                                        the same as say, with a text of its own if there is none
   riggy mcp                            MCP server (stdio) for an AI agent, also available as riggy-mcp

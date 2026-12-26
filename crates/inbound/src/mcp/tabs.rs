@@ -90,7 +90,7 @@ fn is_needed(idle: Duration, said: Option<Said>) -> bool {
         Some((AgentState::Done, ago)) => ago < DONE,
         // The user may think for as long as they like, for example about a form that the agent has filled in.
         Some((AgentState::Question | AgentState::Plan, _)) => true,
-        Some((AgentState::Working, _)) | None => idle < UNUSED,
+        Some((AgentState::Working | AgentState::Waiting, _)) | None => idle < UNUSED,
     }
 }
 

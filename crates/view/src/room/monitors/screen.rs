@@ -138,7 +138,7 @@ impl Screen {
             // The last picture fades away.
             None => {}
             Some(Shown::Agent { content, colour }) => match content {
-                Content::Waiting => {
+                Content::Nobody => {
                     self.cover(self.fitted(&style.waiting), Color::BLACK);
                     self.wait_in(colour.unwrap_or(Color::BLACK));
                 }

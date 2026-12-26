@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentSession, AgentState, Message, Page, Said};
+use crate::agent::{AgentState, Message, Page, Present, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::language::Language;
 use crate::monitors::Content;
@@ -85,8 +85,8 @@ pub enum Event {
     Played,
     /// The state of [`Request::Try`] is shown.
     Trying,
-    /// The agent Riggy works for now; none while it is idle.
-    Shown(Option<AgentSession>),
+    /// The agent Riggy shows, if there is one.
+    Shown(Option<Present>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
     Monitors(Vec<Content>),
     /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.

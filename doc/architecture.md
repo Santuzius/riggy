@@ -44,8 +44,8 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 |---|---|
 | `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, bringing a window to the front, free areas of the screens, screen lock; and behind `DesktopLight`, the colours around the mascot |
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
-| `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself |
-| `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `projection.rs` makes their meshes and light |
+| `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself, and `mood.rs`, what it does while its agent is at a state |
+| `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `games/` one per game, `projection.rs` makes their meshes and light |
 | `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
 | `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors, `settings.rs` the settings as a picture to click and type into |
@@ -87,7 +87,8 @@ Each gap is a trait or a manifest without unused code behind it:
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
 | How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks, its wings, the light of its voice (`view/src/avatar/drone.rs`) |
-| Another hologram | a file in `view/src/hologram/pictures/` with a function that returns glowing strokes; when it is shown is decided in `hologram/mod.rs` |
+| Another hologram | a file in `view/src/hologram/pictures/` with a function that returns glowing strokes; when it is shown is decided in `hologram/mod.rs`. It has to stay inside the glass dome (`DOME` in `pictures/mod.rs`), which a test checks |
+| Another game for Riggy | a file in `view/src/hologram/games/` with a type that implements `Game`, and an entry in `Kind` |
 
 ## Findings
 

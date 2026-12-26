@@ -4,20 +4,60 @@ use std::f32::consts::{PI, TAU};
 
 use fastrand::Rng;
 use godot::prelude::Vector2;
+use riggy_domain::agent::AgentState;
 
-use super::Picture;
 use super::strokes::{BOLD, BRIGHT, NORMAL, TEXT, at, between, dot, frame, path, stroke, words};
+use super::{Picture, Stroke};
+
+/// Where the small signs are: at the top right, as the user sees it, and low enough for the upper lid not to cover them.
+const CORNER: Vector2 = Vector2::new(0.665, 0.42);
+/// How large they are, and how thick their strokes, compared with the large ones.
+const SMALL: f32 = 0.19;
+const SMALL_STROKES: f32 = 0.42;
 
 /// The ring that Riggy shows when there is nothing to tell.
 pub fn ring() -> Picture {
+    circle(0.36, (0.0, 1.0))
+}
+
+/// A clock.
+pub fn clock() -> Picture {
+    let mut picture = circle(0.6, (0.0, 0.7));
+    let hands = [at(0.0, 0.4), Vector2::ZERO, at(0.33, -0.15)];
+    picture.extend(path(&hands, BOLD, BRIGHT, (0.75, 1.0)));
+    picture
+}
+
+/// The sign for a state that always looks the same.
+pub fn of(state: AgentState) -> Option<Picture> {
+    match state {
+        AgentState::Waiting => Some(clock()),
+        AgentState::Question => Some(question()),
+        AgentState::Done => Some(tick()),
+        AgentState::Working | AgentState::Plan => None,
+    }
+}
+
+/// The small form of a sign, for the corner.
+pub fn small(sign: Picture) -> Picture {
+    let small = |stroke: Stroke| Stroke {
+        from: CORNER + stroke.from * SMALL,
+        to: CORNER + stroke.to * SMALL,
+        width: stroke.width * SMALL_STROKES,
+        ..stroke
+    };
+    sign.into_iter().map(small).collect()
+}
+
+fn circle(radius: f32, drawn: (f32, f32)) -> Picture {
     const STROKES: u8 = 40;
     let points: Vec<Vector2> = (0..=STROKES)
         .map(|step| {
             let angle = f32::from(step) / f32::from(STROKES) * TAU;
-            at(angle.sin(), angle.cos()) * 0.36
+            at(angle.sin(), angle.cos()) * radius
         })
         .collect();
-    let mut picture = path(&points, BOLD, BRIGHT, (0.0, 1.0));
+    let mut picture = path(&points, BOLD, BRIGHT, drawn);
     // The end goes on where it began.
     let bend = -TAU / f32::from(STROKES);
     picture[0].joined.0 = Some(bend);

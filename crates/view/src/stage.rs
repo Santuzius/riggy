@@ -6,7 +6,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use godot::classes::{INode, INode3D, Node, Node3D, PackedScene};
 use godot::obj::DynGd;
 use godot::prelude::*;
-use riggy_domain::agent::AgentState;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
 use riggy_domain::speech::Loudness;
@@ -26,7 +25,6 @@ struct Stage {
     habitat: OnEditor<DynGd<Node, dyn Habitat>>,
     /// How loud the voice will be; the core knows it a little before it is heard.
     voice: VecDeque<Loudness>,
-    mood: Option<AgentState>,
     speaking: bool,
     /// For test pictures: Riggy does not move by itself.
     #[init(val = start::is_still())]
@@ -55,10 +53,9 @@ impl INode3D for Stage {
             return;
         }
         self.pass_on_voice();
-        let lively = self.speaking || self.mood.is_some_and(|mood| mood != AgentState::Done);
         let mut habitat = self.habitat.dyn_bind_mut();
         let mut avatar = self.avatar.dyn_bind_mut();
-        habitat.set_lively(lively);
+        habitat.set_lively(avatar.is_lively());
         avatar.hold_still(self.still || habitat.is_turned());
         avatar.travel(habitat.travel());
         if avatar.is_on_course() {
@@ -81,10 +78,7 @@ impl Stage {
     fn show(&mut self, event: Event) {
         self.habitat.dyn_bind_mut().hear(&event);
         match event {
-            Event::Shown(session) => {
-                self.mood = session.map(|session| session.state);
-                self.avatar.dyn_bind_mut().show_mood(self.mood);
-            }
+            Event::Shown(present) => self.avatar.dyn_bind_mut().work_for(present.as_ref()),
             Event::Settings(settings) => {
                 let mut settings = settings.view;
                 if self.still {

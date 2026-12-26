@@ -26,6 +26,8 @@ pub struct SessionPicture {
     #[export]
     working: Color,
     #[export]
+    waiting: Color,
+    #[export]
     question: Color,
     #[export]
     plan: Color,
@@ -40,6 +42,7 @@ impl SessionPicture {
     pub fn describe(&mut self, session: &AgentSession, riggy: Option<Color>) {
         let (state, colour) = match session.state {
             AgentState::Working => ("Working", self.working),
+            AgentState::Waiting => ("Waiting for a task", self.waiting),
             AgentState::Question => ("Has a question", self.question),
             AgentState::Plan => ("Plan ready", self.plan),
             AgentState::Done => ("Done", self.done),

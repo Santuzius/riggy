@@ -5,28 +5,30 @@ use std::f32::consts::FRAC_PI_2;
 use fastrand::Rng;
 use godot::classes::{AnimationPlayer, INode3D, MeshInstance3D, Node3D};
 use godot::prelude::*;
-use riggy_domain::agent::AgentState;
+use riggy_domain::agent::{AgentState, Present};
 use riggy_domain::look::{Look, Rgb};
 
+use crate::avatar::mood::Mood;
 use crate::avatar::sway::Sway;
-use crate::avatar::{AvatarRig, Glow, Travel};
+use crate::avatar::{Act, AvatarRig, Glow, Travel};
+use crate::hologram::pictures::{Picture, signs};
 use crate::hologram::projection;
 use crate::hologram::{Hologram, Shown};
 use crate::motion::{Glide, eased};
 
-/// The animations besides those that are called like the agent's states.
+/// The animations besides those that are called like the states of the agent.
 const IDLE: &str = "idle";
 const SPEAKING: &str = "speaking";
 const STILL: &str = "still";
-
-/// Seconds after which a finished agent is forgotten and Riggy is idle.
-const DONE_FOR: f64 = 120.0;
 
 /// Seconds between two glances, at least and at most.
 const GLANCES: (f32, f32) = (3.0, 9.0);
 /// How far it glances to the side and up or down, in radians, while it is idle and while it works.
 const GLANCE: Vector2 = Vector2::new(0.45, 0.16);
 const WORKING_GLANCE: Vector2 = Vector2::new(0.2, 0.08);
+/// How far it turns after what happens at the edge of its game, and how often it looks at the user instead, from 0 to 1.
+const WATCHING: Vector2 = Vector2::new(0.2, 0.14);
+const LOOKS_UP: f32 = 0.25;
 /// How fast it turns by itself, and when the user wants it to look straight ahead.
 const TURN_RATE: f32 = 3.5;
 const STILL_RATE: f32 = 7.0;
@@ -40,6 +42,9 @@ const DIVE: f32 = 0.45;
 /// How fast it turns to where it flies, and the part of the turn after which it sets off.
 const COURSE_RATE: f32 = 7.0;
 const ON_COURSE: f32 = 0.6;
+
+/// How long it takes to draw the small sign, in seconds.
+const HINT_DRAWN: f32 = 0.6;
 
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
@@ -59,7 +64,7 @@ const WINGS_FALL: f32 = 3.0;
 #[class(base = Node3D, init)]
 pub struct Drone {
     base: Base<Node3D>,
-    /// Has one animation per state of the agent, `idle`, `speaking` and `still`.
+    /// Has one animation per state of the agent, except for waiting, `idle`, `speaking` and `still`.
     #[export]
     moods: OnEditor<Gd<AnimationPlayer>>,
     /// Lets it float, whatever its mood is.
@@ -80,14 +85,20 @@ pub struct Drone {
     rays: OnEditor<Gd<MeshInstance3D>>,
     #[export]
     projector: OnEditor<Gd<Node3D>>,
+    /// The small sign in the corner of the main hologram, and its light on the way there.
+    #[export]
+    hint: OnEditor<Gd<MeshInstance3D>>,
+    #[export]
+    hint_rays: OnEditor<Gd<MeshInstance3D>>,
     meshes: Vec<Gd<MeshInstance3D>>,
     look: Look,
     sway: Sway,
     #[init(val = Rng::new())]
     rng: Rng,
-    mood: Option<AgentState>,
-    /// Seconds until a finished agent is forgotten.
-    done_for: f64,
+    mood: Mood,
+    /// What the small sign tells, and how much of it is drawn, from 0 to 1.
+    hinted: Option<AgentState>,
+    hint_drawn: f32,
     speaking: bool,
     still: bool,
     travel: Travel,
@@ -130,25 +141,26 @@ impl INode3D for Drone {
     }
 
     fn process(&mut self, delta: f64) {
-        if self.mood == Some(AgentState::Done) {
-            self.done_for -= delta;
-            if self.done_for < 0.0 {
-                self.mood = None;
-            }
-        }
         let delta = delta as f32;
+        if !self.speaking {
+            self.mood.go_on(delta);
+        }
         self.animate();
         self.turn(delta);
         self.spread_wings(delta);
         self.project(delta);
+        self.give_hint(delta);
     }
 }
 
 #[godot_dyn]
 impl AvatarRig for Drone {
-    fn show_mood(&mut self, mood: Option<AgentState>) {
-        self.mood = mood;
-        self.done_for = DONE_FOR;
+    fn work_for(&mut self, agent: Option<&Present>) {
+        self.mood = Mood::of(agent, &mut self.rng);
+    }
+
+    fn is_lively(&self) -> bool {
+        self.speaking || self.mood.act().is_lively()
     }
 
     fn speak(&mut self, speaking: bool) {
@@ -219,7 +231,11 @@ impl Drone {
         } else if self.speaking {
             SPEAKING
         } else {
-            self.mood.map_or(IDLE, AgentState::name)
+            match self.mood.act() {
+                // Whoever waits or plays is as relaxed as without work.
+                Act::Idle | Act::Plays | Act::Shows(AgentState::Waiting) => IDLE,
+                Act::Shows(state) => state.name(),
+            }
         };
         if name != self.playing {
             self.playing = name;
@@ -229,11 +245,13 @@ impl Drone {
 
     /// Turns to where it looks. The user has turned it so that it sees them when it looks straight ahead.
     fn turn(&mut self, delta: f32) {
-        let reach = match self.mood {
-            _ if self.still || self.speaking || self.travel != Travel::default() => Vector2::ZERO,
-            Some(AgentState::Question | AgentState::Plan) => Vector2::ZERO,
-            Some(AgentState::Working) => WORKING_GLANCE,
-            Some(AgentState::Done) | None => GLANCE,
+        let is_held = self.still || self.speaking || self.travel != Travel::default();
+        let reach = match self.mood.act() {
+            _ if is_held => Vector2::ZERO,
+            Act::Shows(AgentState::Question | AgentState::Plan) => Vector2::ZERO,
+            Act::Shows(AgentState::Working | AgentState::Waiting) => WORKING_GLANCE,
+            Act::Shows(AgentState::Done) | Act::Idle => GLANCE,
+            Act::Plays => WATCHING,
         };
         self.next_glance -= delta;
         if self.next_glance < 0.0 {
@@ -241,7 +259,13 @@ impl Drone {
             self.next_glance = GLANCES.0 + (GLANCES.1 - GLANCES.0) * random();
             self.glance = Vector2::new(2.0 * random() - 1.0, 2.0 * random() - 1.0);
         }
-        let goal = self.glance * reach * self.look.movement;
+        let looks_at = match self.hologram.focus() {
+            // The game is in front of it, with its left on the right of the user.
+            Some(focus) if self.glance.x < 1.0 - 2.0 * LOOKS_UP => Vector2::new(focus.x, -focus.y),
+            Some(_) => Vector2::ZERO,
+            None => self.glance,
+        };
+        let goal = looks_at * reach * self.look.movement;
         let rate = if self.still { STILL_RATE } else { TURN_RATE };
         self.to_the_left = self.to_the_left.towards(goal.x, rate, delta);
         self.down = self.down.towards(goal.y, rate, delta);
@@ -285,15 +309,12 @@ impl Drone {
         self.right_wing.set_rotation(Vector3::new(0.0, -right, 0.0));
     }
 
-    /// Lets the main hologram show what belongs to the mood, and follow the voice.
+    /// Lets the main hologram show what belongs to what Riggy does, and follow the voice.
     fn project(&mut self, delta: f32) {
-        self.hologram.show(self.mood, self.speaking);
+        self.hologram.show(self.mood.act(), self.speaking);
         if let Some(picture) = self.hologram.after(delta) {
             let projector = self.projector.get_global_position();
-            let projector = self.picture.to_local(projector);
-            self.picture.set_mesh(&projection::picture(&picture));
-            self.rays.set_mesh(&projection::rays(&picture, projector));
-            self.rays.set_position(projector);
+            projected(&picture, &mut self.picture, &mut self.rays, projector);
         }
         let now = self.lights;
         let rate = if self.voice_goal > now.voice {
@@ -320,6 +341,29 @@ impl Drone {
         if lights != now {
             self.lights = lights;
             self.shine();
+        }
+    }
+
+    /// Lets the small sign appear and disappear. Its light is constant.
+    fn give_hint(&mut self, delta: f32) {
+        let hint = self.mood.hint();
+        if hint != self.hinted {
+            self.hinted = hint;
+            self.hint_drawn = 0.0;
+            let sign = hint.and_then(signs::of);
+            self.hint.set_visible(sign.is_some());
+            if let Some(sign) = sign {
+                let projector = self.projector.get_global_position();
+                let sign = signs::small(sign);
+                projected(&sign, &mut self.hint, &mut self.hint_rays, projector);
+            }
+        } else if self.hint_drawn >= 1.0 {
+            return;
+        }
+        self.hint_drawn = (self.hint_drawn + delta / HINT_DRAWN).min(1.0);
+        let drawn = self.hint_drawn.to_variant();
+        for mesh in [&mut self.hint, &mut self.hint_rays] {
+            mesh.set_instance_shader_parameter("drawn", &drawn);
         }
     }
 
@@ -351,6 +395,19 @@ impl Drone {
             mesh.set_instance_shader_parameter(name, value);
         }
     }
+}
+
+/// Shows a picture, and the light on its way there from the projector at this place in the world.
+fn projected(
+    picture: &Picture,
+    on: &mut Gd<MeshInstance3D>,
+    rays: &mut Gd<MeshInstance3D>,
+    projector: Vector3,
+) {
+    let projector = on.to_local(projector);
+    on.set_mesh(&projection::picture(picture));
+    rays.set_mesh(&projection::rays(picture, projector));
+    rays.set_position(projector);
 }
 
 /// Its attitude while it flies forward to the side at this speed, as the user sees it: in profile, with its nose lowered.

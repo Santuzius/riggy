@@ -8,7 +8,7 @@ use crate::agent::AgentSession;
 #[serde(rename_all = "snake_case")]
 pub enum Content {
     /// Nobody has anything to show there.
-    Waiting,
+    Nobody,
     /// What this agent does and has said last.
     Session(AgentSession),
 }
