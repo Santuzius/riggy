@@ -251,7 +251,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- Left out: the user's present profile, since agents would reach everything they are signed in to
 		- [x] Chrome, Edge and Brave tested one by one on Linux with throwaway profiles: installation of the extensions, the click on "Allow", an agent that opens and clicks, start minimised, coming to the front when shown. Edge and Brave need no click for the extensions, Chrome two for each on its store page, after Google's question about cookies.
 		- [x] Found by this and corrected: the page by which Riggy recognises the agent browser brought the window of Chrome, Edge and Brave to the front. It now opens in the background.
-11. [ ] **Shipping**
+11. [ ] **Improvements before the first release**, collected by the user
+	1. [x] App icon with a dark dot on white, like the tray icon on a light panel, instead of a white dot on black
+12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
 		- [x] Core, view and speech server
