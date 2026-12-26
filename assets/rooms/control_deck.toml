@@ -10,6 +10,9 @@ settings = "console_middle"
 # The even light on Riggy, the same as on the desktop (`godot/avatars/studio.tscn`), but brighter because the picture of the room is darkened. Godot also dims the reflections on Riggy where this light is weak.
 ambient = [0.45, 0.47, 0.51]
 
+# How strong all light on Riggy is: 1 is as on a dark desktop, 2.5 as on a light one (`godot/desktop.tscn`).
+riggy_light = 1.6
+
 # Back wall
 [[pieces]]
 piece = "Wall_Simple_01_Long"

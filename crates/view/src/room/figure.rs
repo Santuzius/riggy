@@ -1,10 +1,10 @@
 //! A Riggy in the room: where it floats, where it looks and the light it casts. The avatar itself knows nothing of the room.
 
 use godot::classes::light_3d::Param;
-use godot::classes::{Decal, Light3D, Node3D, OmniLight3D, VisualInstance3D};
+use godot::classes::{Decal, Node3D, OmniLight3D, VisualInstance3D};
 use godot::prelude::*;
 
-use crate::avatar::{Glow, Travel};
+use crate::avatar::{Glow, Lights, Travel};
 use crate::motion::{Glide, Turn};
 
 /// How fast it floats to another spot and turns to the user.
@@ -35,17 +35,18 @@ pub struct Figure {
 }
 
 impl Figure {
-    /// `light` is as bright as in the scene for the usual hologram.
+    /// `strength` is how strong its lights are in this room, compared with a dark desktop. `light` is as bright as in the scene for the usual hologram.
     pub fn new(
         node: Gd<Node3D>,
         lights: Gd<Node3D>,
+        strength: f32,
         light: Gd<OmniLight3D>,
         shadow: Gd<Decal>,
     ) -> Self {
         put_on_layer(&node.clone().upcast(), LAYER);
-        for light in lights.get_children().iter_shared() {
-            aim_at_layer(light.cast(), LAYER);
-        }
+        let mut own = Lights::below(&lights, None);
+        own.aim_at_layer(LAYER);
+        own.set_strength(strength * BRIGHTER);
         Self {
             node,
             lights,
@@ -137,14 +138,6 @@ fn hits_ball(from: Vector3, along: Vector3, middle: Vector3, radius: f32) -> boo
     let way = middle - from;
     let ahead = way.dot(along);
     ahead > 0.0 && (way - along * ahead).length() <= radius
-}
-
-/// Lets a light shine on this layer alone, through everything that is on others.
-fn aim_at_layer(mut light: Gd<Light3D>, layer: u32) {
-    light.set_cull_mask(layer);
-    light.set_shadow_caster_mask(layer);
-    let energy = light.get_param(Param::ENERGY);
-    light.set_param(Param::ENERGY, energy * BRIGHTER);
 }
 
 /// Everything that can be seen below `node`.

@@ -18,6 +18,7 @@ use zbus::blocking::Connection as Bus;
 pub use self::focus::open_without_focus;
 use self::hints::{bring_forward, place, set_hints, show_on_all_desktops};
 use self::screens::{is_locked, screens};
+use crate::desktop::is_dark;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
@@ -53,6 +54,7 @@ impl X11Desktop {
                         .and_then(|(x11, screen)| screens(x11, *screen, bus.as_ref()).ok())
                         .unwrap_or_default(),
                     locked: bus.as_ref().is_some_and(is_locked),
+                    dark: bus.as_ref().is_some_and(is_dark),
                 };
                 *seen.lock().unwrap() = now;
                 drop(seen);

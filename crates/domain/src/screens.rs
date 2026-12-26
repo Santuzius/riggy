@@ -67,4 +67,6 @@ pub struct Surroundings {
     /// The main screen first; empty while they are not known.
     pub screens: Vec<Screen>,
     pub locked: bool,
+    /// Its colours are dark; false if it does not say.
+    pub dark: bool,
 }

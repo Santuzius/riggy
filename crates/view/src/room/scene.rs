@@ -8,6 +8,9 @@ use godot::prelude::*;
 use super::ride::Pose;
 use crate::start;
 
+/// Metadata of the room: how strong Riggy's lights are in it, compared with a dark desktop.
+const RIGGY_LIGHT: &str = "riggy_light";
+
 /// The scene of a room.
 pub struct Scene(Gd<Node3D>);
 
@@ -21,6 +24,14 @@ impl Scene {
             RenderingServer::singleton().instance_set_ignore_culling(light.get_instance(), true);
         }
         Ok(Self(room))
+    }
+
+    /// How strong Riggy's lights are here; 1 is as on a dark desktop.
+    pub fn riggy_light(&self) -> f32 {
+        if !self.0.has_meta(RIGGY_LIGHT) {
+            return 1.0;
+        }
+        self.0.get_meta(RIGGY_LIGHT).try_to_relaxed().unwrap_or(1.0)
     }
 
     /// The monitors for agents, the large one first.

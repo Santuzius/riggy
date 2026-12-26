@@ -15,10 +15,13 @@ fov = 24.0
 
 [node name="Riggy" parent="." instance=ExtResource("riggy")]
 
-[node name="Mascot" type="MascotWindow" parent="." node_paths=PackedStringArray("camera", "large_window", "large_camera", "figure")]
+[node name="Mascot" type="MascotWindow" parent="." node_paths=PackedStringArray("camera", "large_window", "large_camera", "lights", "world", "figure")]
 camera = NodePath("../Camera")
 large_window = NodePath("../LargeWindow")
 large_camera = NodePath("../LargeWindow/Camera")
+lights = NodePath("../Studio/Lights")
+world = NodePath("../Studio/World")
+light_on_light = 2.5
 figure = NodePath("../Riggy")
 middle = Vector3(0, 0.1, 0)
 reach = 1.25

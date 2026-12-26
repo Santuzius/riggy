@@ -28,6 +28,9 @@ struct Stage {
     voice: VecDeque<Loudness>,
     mood: Option<AgentState>,
     speaking: bool,
+    /// For test pictures: Riggy does not move by itself.
+    #[init(val = start::is_still())]
+    still: bool,
 }
 
 #[godot_api]
@@ -56,7 +59,7 @@ impl INode3D for Stage {
         let mut habitat = self.habitat.dyn_bind_mut();
         let mut avatar = self.avatar.dyn_bind_mut();
         habitat.set_lively(lively);
-        avatar.hold_still(habitat.is_turned());
+        avatar.hold_still(self.still || habitat.is_turned());
         avatar.travel(habitat.travel());
         if avatar.is_on_course() {
             habitat.set_off();
@@ -83,11 +86,14 @@ impl Stage {
                 self.avatar.dyn_bind_mut().show_mood(self.mood);
             }
             Event::Settings(settings) => {
-                let settings = &settings.view;
+                let mut settings = settings.view;
+                if self.still {
+                    settings.look.movement = 0.0;
+                }
                 let mut habitat = self.habitat.dyn_bind_mut();
                 if habitat.suits(settings.shown) {
                     self.avatar.dyn_bind_mut().dress(&settings.look);
-                    habitat.show(settings);
+                    habitat.show(&settings);
                 } else {
                     habitat.leave();
                 }
