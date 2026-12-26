@@ -3,8 +3,10 @@
 use godot::classes::light_3d::Param;
 use godot::classes::{Decal, Node3D, OmniLight3D, VisualInstance3D};
 use godot::prelude::*;
+use riggy_domain::light::SideLight;
 
-use crate::avatar::{Glow, Lights, Travel};
+use super::scene::Spot;
+use crate::avatar::{Glow, Lights, SideLights, Travel};
 use crate::motion::{Glide, Turn};
 
 /// How fast it floats to another spot and turns to the user.
@@ -21,6 +23,9 @@ pub struct Figure {
     node: Gd<Node3D>,
     /// The lights it has on the desktop too. As there, they stay where they are for the user, however Riggy is turned.
     lights: Gd<Node3D>,
+    /// The light of the room at the place where it is.
+    side_lights: Gd<Node3D>,
+    side_shining: SideLights,
     /// The light that its hologram casts on the room, and how bright it is for the usual hologram.
     light: Gd<OmniLight3D>,
     energy: f32,
@@ -40,6 +45,7 @@ impl Figure {
         node: Gd<Node3D>,
         lights: Gd<Node3D>,
         strength: f32,
+        side_lights: Gd<Node3D>,
         light: Gd<OmniLight3D>,
         shadow: Gd<Decal>,
     ) -> Self {
@@ -47,9 +53,13 @@ impl Figure {
         let mut own = Lights::below(&lights, None);
         own.aim_at_layer(LAYER);
         own.set_strength(strength * BRIGHTER);
+        let mut side_shining = SideLights::below(&side_lights);
+        side_shining.aim_at_layer(LAYER);
         Self {
             node,
             lights,
+            side_lights,
+            side_shining,
             energy: light.get_param(Param::ENERGY),
             light,
             glow: Glow::default(),
@@ -61,8 +71,8 @@ impl Figure {
     }
 
     /// Lets it float to its spot and look at the user, whose eye is there.
-    pub fn go_on(&mut self, goal: Vector3, eye: Vector3, delta: f32) {
-        let goal = goal.to_array();
+    pub fn go_on(&mut self, home: Spot, eye: Vector3, delta: f32) {
+        let goal = home.place.to_array();
         let spot = self.spot.get_or_insert_with(|| goal.map(Glide::at));
         for (glide, goal) in spot.iter_mut().zip(goal) {
             *glide = glide.towards(goal, FLOAT_RATE, delta);
@@ -84,8 +94,17 @@ impl Figure {
         let before = self.facing.unwrap_or(looks);
         let facing = before.slerp(looks, 1.0 - (-FLOAT_RATE * delta).exp());
         self.facing = Some(facing);
-        self.lights
-            .set_global_transform(Transform3D::new(Basis::from_quaternion(facing), position));
+        let upright = Transform3D::new(Basis::from_quaternion(facing), position);
+        self.lights.set_global_transform(upright);
+        self.side_lights.set_global_transform(upright);
+        let from = |side: Vector3| home.light.from((facing * side).to_array());
+        let light = SideLight {
+            left: from(Vector3::LEFT),
+            right: from(Vector3::RIGHT),
+            above: from(Vector3::UP),
+            below: from(Vector3::DOWN),
+        };
+        self.side_shining.fade(light, delta);
         let turned = Basis::from_quaternion(facing) * self.turn.basis();
         let basis = turned * Basis::from_scale(size);
         self.node

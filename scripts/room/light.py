@@ -109,14 +109,55 @@ def use_graphics_card() -> None:
     bpy.context.scene.cycles.device = 'GPU'
 
 
-def baked(room: bpy.types.Object, texels: int, samples: int) -> np.ndarray:
-    """The light on every texel: an even part and, for x, y and z of Blender, how much brighter it is from that side."""
+def prepare(samples: int) -> None:
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = samples
     scene.cycles.use_adaptive_sampling = False
     scene.cycles.max_bounces = 6
     scene.cycles.sample_clamp_indirect = 5
+
+
+def probed(places: list[Vector]) -> list[np.ndarray]:
+    """The light that reaches each place from its six sides, in the order of Godot's axes: +x, -x, +y, -y, +z, -z. Tiny white cubes measure it."""
+    half = 0.01
+    sides = [Vector(side) for side in ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0), (0, 1, 0))]
+    corners, faces = [], []
+    for place in places:
+        for side in sides:
+            across = side.orthogonal().normalized()
+            along = side.cross(across)
+            faces.append(range(len(corners), len(corners) + 4))
+            corners += [place + half * (side + right * across + up * along) for right, up in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    mesh = bpy.data.meshes.new('probes')
+    mesh.from_pydata(corners, [], faces)
+    white = bpy.data.materials.new('probe')
+    white.use_nodes = True
+    nodes = white.node_tree.nodes
+    nodes.clear()
+    matt = nodes.new('ShaderNodeBsdfDiffuse')
+    matt.inputs['Color'].default_value = (1, 1, 1, 1)
+    white.node_tree.links.new(matt.outputs[0], nodes.new('ShaderNodeOutputMaterial').inputs['Surface'])
+    mesh.materials.append(white)
+    mesh.color_attributes.active_color = mesh.color_attributes.new('light', 'FLOAT_COLOR', 'CORNER')
+    cubes = bpy.data.objects.new('probes', mesh)
+    bpy.context.scene.collection.objects.link(cubes)
+
+    prepare(samples=2048)
+    bpy.ops.object.select_all(action='DESELECT')
+    cubes.select_set(True)
+    bpy.context.view_layer.objects.active = cubes
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='VERTEX_COLORS')
+    light = np.empty(len(mesh.loops) * 4, np.float32)
+    mesh.color_attributes['light'].data.foreach_get('color', light)
+    bpy.data.objects.remove(cubes)
+    return list(light.reshape(len(places), len(sides), 4, 4)[..., :3].mean(2))
+
+
+def baked(room: bpy.types.Object, texels: int, samples: int) -> np.ndarray:
+    """The light on every texel: an even part and, for x, y and z of Blender, how much brighter it is from that side."""
+    scene = bpy.context.scene
+    prepare(samples)
     scene.render.bake.margin = 8
     scene.render.bake.margin_type = 'EXTEND'
     scene.render.use_persistent_data = True

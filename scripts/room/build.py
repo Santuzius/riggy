@@ -58,6 +58,9 @@ def main() -> None:
     light.hang_up(layout.lamps)
     if options.gpu:
         light.use_graphics_card()
+    light_at_spots = light.probed([Vector(spot.at) for spot in layout.spots])
+    for spot, sides in zip(layout.spots, light_at_spots):
+        print('light at', spot.name, sides.round(3).tolist())
     # Cameras, spots and materials of Godot change without a new bake.
     shapes, kept = shape_key(room, layout, texels, samples), options.target / 'light.npz'
     if kept.exists() and (stored := np.load(kept))['key'] == shapes:
@@ -72,7 +75,7 @@ def main() -> None:
     parts = model.split_by_material(room)
     target.model(kit, parts)
     target.light(parts)
-    target.scene(parts, layout, monitors)
+    target.scene(parts, layout, monitors, light_at_spots)
     print('triangles', sum(len(polygon.vertices) - 2 for part in parts for polygon in part.data.polygons), 'parts', len(parts))
 
 

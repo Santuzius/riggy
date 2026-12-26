@@ -4,12 +4,15 @@ use godot::classes::{
     Camera3D, LightmapGi, MeshInstance3D, Node3D, ProjectSettings, RenderingServer,
 };
 use godot::prelude::*;
+use riggy_domain::light::LightCube;
 
 use super::ride::Pose;
 use crate::start;
 
 /// Metadata of the room: how strong Riggy's lights are in it, compared with a dark desktop.
 const RIGGY_LIGHT: &str = "riggy_light";
+/// Metadata of a spot: the light that reaches it from its six sides, as six colours.
+const LIGHT: &str = "light";
 
 /// The scene of a room.
 pub struct Scene(Gd<Node3D>);
@@ -69,12 +72,43 @@ impl Scene {
     }
 
     /// Where a Riggy floats, also between the places for wide and for tall windows.
-    pub fn spot(&self, name: &str, format: f32) -> Option<Vector3> {
-        let place = |name: &str| Some(self.marked::<Node3D>("Spots", name)?.get_global_position());
-        let wide = place(name)?;
-        let tall = place(&format!("{name}_tall")).unwrap_or(wide);
-        Some(wide.lerp(tall, tallness(format)))
+    pub fn spot(&self, name: &str, format: f32) -> Option<Spot> {
+        let spot = |name: &str| {
+            let node = self.marked::<Node3D>("Spots", name)?;
+            Some(Spot {
+                place: node.get_global_position(),
+                light: light_at(&node),
+            })
+        };
+        let wide = spot(name)?;
+        let tall = spot(&format!("{name}_tall")).unwrap_or(wide);
+        let part = tallness(format);
+        Some(Spot {
+            place: wide.place.lerp(tall.place, part),
+            light: wide.light.towards(tall.light, part),
+        })
     }
+}
+
+/// A place for a Riggy.
+#[derive(Clone, Copy)]
+pub struct Spot {
+    pub place: Vector3,
+    /// What the lamps of the room and everything they light up give there; dark if the room does not say.
+    pub light: LightCube,
+}
+
+fn light_at(node: &Gd<Node3D>) -> LightCube {
+    if !node.has_meta(LIGHT) {
+        return LightCube::default();
+    }
+    let sides = node.get_meta(LIGHT).try_to_relaxed::<PackedColorArray>();
+    let sides = sides.unwrap_or_default();
+    LightCube(std::array::from_fn(|side| {
+        sides
+            .get(side)
+            .map_or([0.0; 3], |light| [light.r, light.g, light.b])
+    }))
 }
 
 /// How much a window of this format, width divided by height, is a tall one: 0 from 16:9 on, 1 up to 9:16.

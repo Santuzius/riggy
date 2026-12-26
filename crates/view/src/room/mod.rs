@@ -28,7 +28,7 @@ use self::camera::{Eye, Sight};
 use self::figure::Figure;
 use self::monitors::{Monitors, Style};
 use self::ride::Pose;
-use self::scene::Scene;
+use self::scene::{Scene, Spot};
 use self::settings::SettingsPicture;
 use self::surface::Surface;
 use crate::avatar::{Glow, Travel};
@@ -64,6 +64,9 @@ pub struct RoomWindow {
     /// The lights for Riggy alone.
     #[export]
     lights: OnEditor<Gd<Node3D>>,
+    /// Those with the light of the room.
+    #[export]
+    side_lights: OnEditor<Gd<Node3D>>,
     /// The light that Riggy's hologram casts on the room, as bright as it is in the scene for the usual hologram.
     #[export]
     hologram_light: OnEditor<Gd<OmniLight3D>>,
@@ -131,6 +134,7 @@ impl INode for RoomWindow {
             self.figure.clone(),
             self.lights.clone(),
             light,
+            self.side_lights.clone(),
             self.hologram_light.clone(),
             self.shadow.clone(),
         ));
@@ -481,7 +485,7 @@ impl RoomWindow {
         self.scene.as_ref()?.overview(self.format())
     }
 
-    fn spot(&self, name: &str) -> Option<Vector3> {
+    fn spot(&self, name: &str) -> Option<Spot> {
         self.scene.as_ref()?.spot(name, self.format())
     }
 
@@ -512,9 +516,9 @@ impl RoomWindow {
         let surfaces = self.surfaces();
         let monitors = surfaces.iter().take(agents).flat_map(Surface::corners);
         let spots = FLOATING.iter().take(agents);
-        let riggies = spots.filter_map(|name| self.spot(name)).flat_map(|middle| {
+        let riggies = spots.filter_map(|name| self.spot(name)).flat_map(|spot| {
             [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
-                .map(|side| middle + side * REACH)
+                .map(|side| spot.place + side * REACH)
         });
         monitors.chain(riggies).collect()
     }

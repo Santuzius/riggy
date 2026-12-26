@@ -17,7 +17,8 @@ use godot::classes::{
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::Request;
-use riggy_domain::screens::Surroundings;
+use riggy_domain::ports::DesktopLight;
+use riggy_domain::screens::{Area, Surroundings};
 use riggy_domain::settings::{Change, MascotSettings, View, ViewSettings};
 
 use self::flight::Flight;
@@ -25,9 +26,10 @@ use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::{Lights, Travel};
+use crate::avatar::{Lights, SideLights, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
+use crate::start;
 
 /// Pictures per second while the user handles Riggy, while something happens and while Riggy only floats.
 const HANDLED_RATE: i32 = 60;
@@ -38,6 +40,11 @@ const CALM_RATE: i32 = 20;
 const ZOOM_RATE: f32 = 12.0;
 /// How far Riggy flies in one `flight_time` when it comes or leaves, in its own sizes.
 const FLYING: f32 = 4.0;
+
+/// How far the desktop shines on Riggy: the side of the square around it that counts, in its own sizes.
+const SHINING: f32 = 1.8;
+/// How much stronger the colours of its light are, which are greyish on average.
+const VIVID: f32 = 1.6;
 
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
@@ -66,6 +73,9 @@ pub struct MascotWindow {
     #[export]
     #[init(val = 1.0)]
     light_on_light: f32,
+    /// Those in the colours of the desktop.
+    #[export]
+    side_lights: OnEditor<Gd<Node3D>>,
     /// Turned by the user.
     #[export]
     figure: OnEditor<Gd<Node3D>>,
@@ -80,6 +90,12 @@ pub struct MascotWindow {
     windows: OnReady<Windows>,
     #[init(val = OnReady::manual())]
     shining: OnReady<Lights>,
+    #[init(val = OnReady::manual())]
+    side_shining: OnReady<SideLights>,
+    #[init(val = OnReady::manual())]
+    desktop: OnReady<Box<dyn DesktopLight>>,
+    /// The part of the desktop that shines on Riggy now.
+    lit_from: Option<Area>,
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
@@ -122,6 +138,8 @@ impl INode for MascotWindow {
             .init(Windows::new(usual, large, self.middle, self.reach));
         self.shining
             .init(Lights::below(&self.lights, self.world.get_environment()));
+        self.side_shining.init(SideLights::below(&self.side_lights));
+        self.desktop.init(start::desktop_light());
         let input = self.to_gd().callable("handle");
         self.large_window.connect("window_input", &input);
         self.figure.set_visible(false);
@@ -134,6 +152,7 @@ impl INode for MascotWindow {
         self.turn();
         self.enter();
         self.fly(delta as f32);
+        self.take_light(delta as f32);
         if self.figure.is_visible() {
             self.windows.keep_moves_quiet();
         }
@@ -433,6 +452,27 @@ impl MascotWindow {
         } else if moved && !self.by_hand && self.exit.is_none() {
             self.fly_home();
         }
+    }
+
+    /// Lets the desktop shine on Riggy, if the user wants that.
+    fn take_light(&mut self, delta: f32) {
+        let is_wanted = self
+            .settings
+            .as_ref()
+            .is_some_and(|kept| kept.desktop_light)
+            && self.figure.is_visible()
+            && !self.surroundings.locked;
+        let area = is_wanted.then(|| {
+            let side = (self.size * SHINING) as i32;
+            Area::around(whole(self.middle()), side)
+        });
+        if area != self.lit_from {
+            self.lit_from = area;
+            self.desktop.watch(area);
+        }
+        let light = area.and_then(|_| self.desktop.light());
+        let light = light.unwrap_or_default().vivid(VIVID);
+        self.side_shining.fade(light, delta);
     }
 
     fn press(&mut self, event: &Gd<InputEventMouseButton>) {

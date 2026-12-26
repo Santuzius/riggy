@@ -67,7 +67,7 @@ fn plasma_area(bus: &Bus, screen: &str, scale: f64) -> Option<Area> {
 }
 
 /// How many pixels X11 programs draw per unit of the desktop.
-fn scale(x11: &RustConnection, root: u32) -> f64 {
+pub(super) fn scale(x11: &RustConnection, root: u32) -> f64 {
     let resources = x11
         .get_property(
             false,

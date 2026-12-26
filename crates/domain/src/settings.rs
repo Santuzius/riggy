@@ -314,6 +314,8 @@ pub struct MascotSettings {
     /// How many seconds it needs to catch up with the mouse that drags it.
     pub flight_time: f32,
     pub card: GraphicsCard,
+    /// It gets light in the colours of what is next to it on the screen, where the desktop tells them.
+    pub desktop_light: bool,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
     pub places: Vec<Place>,
 }
@@ -335,6 +337,7 @@ impl Default for MascotSettings {
             tilt: 0.0,
             flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
+            desktop_light: false,
             places: Vec::new(),
         }
     }

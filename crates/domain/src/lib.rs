@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod agent_browser;
 pub mod language;
+pub mod light;
 pub mod look;
 pub mod messages;
 pub mod monitors;
