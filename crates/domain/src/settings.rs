@@ -74,6 +74,11 @@ impl Settings {
                 1.0
             };
         }
+        look.movement = if look.movement.is_finite() {
+            look.movement.clamp(0.0, Look::MOST_MOVEMENT)
+        } else {
+            Look::default().movement
+        };
         self
     }
 }

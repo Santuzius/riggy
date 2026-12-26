@@ -1,6 +1,7 @@
 //! What every avatar can do, whatever it is and however it is built.
 
 mod drone;
+mod sway;
 
 use godot::prelude::{Color, Vector2};
 use riggy_domain::agent::AgentState;

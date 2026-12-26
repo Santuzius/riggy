@@ -1,4 +1,4 @@
-//! What can be chosen about Riggy's looks. The names are those of the settings in Blender and in Godot's shaders.
+//! What can be chosen about Riggy's looks and movements. The names of colours and lights are those of the settings in Blender and in Godot's shaders.
 
 use std::fmt;
 
@@ -67,6 +67,13 @@ pub struct Look {
     pub arrows_plain: bool,
     pub stripes_plain: bool,
     pub nozzles_plain: bool,
+    /// How strongly it moves while it stays where it is; 1 is as designed.
+    pub movement: f32,
+}
+
+impl Look {
+    /// The strongest movement.
+    pub const MOST_MOVEMENT: f32 = 1.5;
 }
 
 impl Default for Look {
@@ -86,6 +93,7 @@ impl Default for Look {
             arrows_plain: false,
             stripes_plain: false,
             nozzles_plain: false,
+            movement: 0.7,
         }
     }
 }
