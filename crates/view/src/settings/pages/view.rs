@@ -55,6 +55,11 @@ pub fn page(desk: SharedDesk) -> Page {
     page.choice("Graphics card", "On computers with two", &CARDS, |s| {
         &mut s.view.mascot.card
     });
+    page.switch(
+        "Text bubbles",
+        "What an agent says can also be read above Riggy, for half a minute",
+        |s| &mut s.view.mascot.bubbles,
+    );
     if start::desktop_light().is_offered() {
         page.switch(
             "Light from the desktop",

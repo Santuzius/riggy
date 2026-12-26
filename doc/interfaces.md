@@ -73,7 +73,7 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 | drag with the right button | turns Riggy in every direction; this is where it sees the user from now on, so it looks there while it speaks, asks or shows a plan |
 | wheel | changes the size |
 
-The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `[view.look]` holds its colours and strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
+The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `bubbles` (on) shows what Riggy is told to say in a text bubble above it, for 30 seconds. `[view.look]` holds its colours and strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
 
 ## Settings
 "Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.

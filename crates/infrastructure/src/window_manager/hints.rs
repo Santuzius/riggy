@@ -103,20 +103,27 @@ pub(super) fn show_on_all_desktops(file: &Path) -> Outcome<()> {
     );
     file.parent().map_or(Ok(()), std::fs::create_dir_all)?;
     std::fs::write(file, script)?;
-    let name = format!("riggy-view-{}", std::process::id());
+    // Two windows may ask at the same time, each with a file of its own.
     let path = file.to_string_lossy();
+    let name = &path;
     bus.call_method(
         SERVICE,
         "/Scripting",
         SCRIPTING,
         "loadScript",
-        &(path.as_ref(), name.as_str()),
+        &(path.as_ref(), name.as_ref()),
     )?;
     // Runs every loaded script that does not run yet. Not the script's own `run`: KWin numbers scripts by how many are loaded, so after one has been unloaded two can have the same number, and the wrong one would be asked.
     let ran = bus.call_method(SERVICE, "/Scripting", SCRIPTING, "start", &());
     // KWin reads the file after its answer.
     std::thread::sleep(SCRIPT_START);
-    bus.call_method(SERVICE, "/Scripting", SCRIPTING, "unloadScript", &name)?;
+    bus.call_method(
+        SERVICE,
+        "/Scripting",
+        SCRIPTING,
+        "unloadScript",
+        &name.as_ref(),
+    )?;
     std::fs::remove_file(file)?;
     ran?;
     Ok(())

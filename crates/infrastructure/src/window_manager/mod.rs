@@ -34,8 +34,8 @@ fn atom(x11: &RustConnection, name: &str) -> Outcome<u32> {
 /// A desktop after the [window manager hints](https://specifications.freedesktop.org/wm-spec/latest/), with extras for KDE Plasma.
 pub struct X11Desktop {
     surroundings: Arc<Mutex<Surroundings>>,
-    /// Where KWin reads the script from that is run once.
-    script: PathBuf,
+    /// Where KWin reads the scripts from that are run once.
+    scripts: PathBuf,
     /// The connection for messages about windows, with the number of its screen.
     messenger: Option<(RustConnection, usize)>,
 }
@@ -65,7 +65,7 @@ impl X11Desktop {
         });
         Self {
             surroundings,
-            script: runtime.join("all-desktops.js"),
+            scripts: runtime.into(),
             messenger: x11rb::connect(None).ok(),
         }
     }
@@ -73,7 +73,7 @@ impl X11Desktop {
 
 impl WindowManager for X11Desktop {
     fn keep_as_mascot(&self, window: u32) {
-        let script = self.script.clone();
+        let script = self.scripts.join(format!("all-desktops-{window}.js"));
         std::thread::spawn(move || {
             if let Err(err) = set_hints(window) {
                 eprintln!("riggy-view: the window manager gets no hints: {err}");
