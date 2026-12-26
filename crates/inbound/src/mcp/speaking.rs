@@ -16,6 +16,7 @@ use super::{Connect, Core, Present, Tools, codes, language, text};
 const SPEAKING: &str = include_str!("instructions.md");
 const REPORTING: &str = include_str!("reporting.md");
 const COMPACTING: &str = include_str!("compacting.md");
+const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
 const THINKING: &str = include_str!("thinking.md");
 /// How long the core may take for an answer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -104,7 +105,11 @@ fn instructions(agents: &AgentSettings) -> Option<String> {
     let parts = [
         (agents.instructions, SPEAKING),
         (agents.report_at_once, REPORTING),
-        (agents.compacting == Compacting::Suggest, COMPACTING),
+        (agents.compacting != Compacting::Off, COMPACTING),
+        (
+            agents.compacting == Compacting::SuggestAloud,
+            COMPACTING_ALOUD,
+        ),
         (agents.suggest_thinking, THINKING),
     ];
     let wanted: Vec<&str> = parts
@@ -294,6 +299,11 @@ mod tests {
             [REPORTING, COMPACTING, THINKING].join("\n")
         );
         agents.report_at_once = false;
+        agents.compacting = Compacting::SuggestAloud;
+        assert_eq!(
+            instructions(&agents).unwrap(),
+            [COMPACTING, COMPACTING_ALOUD, THINKING].join("\n")
+        );
         agents.compacting = Compacting::Off;
         assert_eq!(instructions(&agents).unwrap(), THINKING);
         assert!(help(&agents).contains(SPEAKING));
@@ -303,7 +313,11 @@ mod tests {
 
     #[test]
     fn no_agent_gets_only_a_part_of_the_instructions() {
-        let all = instructions(&AgentSettings::default()).unwrap();
+        let all = AgentSettings {
+            compacting: Compacting::SuggestAloud,
+            ..AgentSettings::default()
+        };
+        let all = instructions(&all).unwrap();
         assert!(all.chars().count() < LONGEST);
     }
 }

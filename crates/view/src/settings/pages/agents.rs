@@ -4,8 +4,11 @@ use riggy_domain::settings::Compacting;
 
 use crate::settings::rows::{Page, SharedDesk, label};
 
-const COMPACTING: [(&str, Compacting); 2] =
-    [("No", Compacting::Off), ("Tell me", Compacting::Suggest)];
+const COMPACTING: [(&str, Compacting); 3] = [
+    ("No", Compacting::Off),
+    ("Write it", Compacting::Suggest),
+    ("Write and say it", Compacting::SuggestAloud),
+];
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);

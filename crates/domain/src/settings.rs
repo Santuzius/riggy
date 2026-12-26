@@ -255,8 +255,10 @@ fn or_usual(command: &[String], usual: &[&str]) -> Vec<String> {
 #[serde(rename_all = "kebab-case")]
 pub enum Compacting {
     Off,
-    /// It tells the user.
+    /// It tells the user in its message.
     Suggest,
+    /// Riggy says it too.
+    SuggestAloud,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
