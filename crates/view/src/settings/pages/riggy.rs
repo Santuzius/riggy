@@ -1,4 +1,4 @@
-//! Riggy's colours and lights, the same as in Blender.
+//! Riggy's colours and lights, the same as in Blender, and its movements.
 
 use riggy_domain::look::Look;
 
@@ -12,20 +12,28 @@ pub fn page(desk: SharedDesk) -> Page {
         "Also the lights on the body, the tray icon and the marks on the monitor",
         |s| &mut s.view.look.holo_color,
     );
-    let strength = || Scale {
+    let up_to = |to| Scale {
         from: 0.0,
-        to: 3.0,
+        to,
         step: 0.05,
         written: |value| format!("{:.0} %", value * 100.0),
     };
-    page.slider("Brightness of the hologram", "", strength(), |s| {
+    page.slider("Brightness of the hologram", "", up_to(3.0), |s| {
         &mut s.view.look.holo_strength
     });
     page.slider(
         "Brightness of the lights on the body",
         "",
-        strength(),
+        up_to(3.0),
         |s| &mut s.view.look.body_light_strength,
+    );
+
+    page.group("Movement");
+    page.slider(
+        "Movement in place",
+        "How strongly Riggy floats, sways and looks around",
+        up_to(Look::MOST_MOVEMENT),
+        |s| &mut s.view.look.movement,
     );
 
     page.group("Paint");
@@ -49,7 +57,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Start again");
     let desk = page.desk();
     let mut reset = page.button(
-        "Colours as designed",
+        "Back to the default",
         "Takes back everything on this page",
         "Reset",
         move || {

@@ -8,6 +8,7 @@ use godot::prelude::*;
 use riggy_domain::agent::AgentState;
 use riggy_domain::look::{Look, Rgb};
 
+use crate::avatar::sway::Sway;
 use crate::avatar::{AvatarRig, Glow, Travel};
 use crate::hologram::projection;
 use crate::hologram::{Hologram, Shown};
@@ -61,6 +62,9 @@ pub struct Drone {
     /// Has one animation per state of the agent, `idle`, `speaking` and `still`.
     #[export]
     moods: OnEditor<Gd<AnimationPlayer>>,
+    /// Lets it float, whatever its mood is.
+    #[export]
+    floating: OnEditor<Gd<AnimationPlayer>>,
     /// The whole drone, which turns where it looks.
     #[export]
     body: OnEditor<Gd<Node3D>>,
@@ -78,6 +82,7 @@ pub struct Drone {
     projector: OnEditor<Gd<Node3D>>,
     meshes: Vec<Gd<MeshInstance3D>>,
     look: Look,
+    sway: Sway,
     #[init(val = Rng::new())]
     rng: Rng,
     mood: Option<AgentState>,
@@ -120,6 +125,7 @@ impl INode3D for Drone {
     fn ready(&mut self) {
         let body = self.body.clone();
         self.meshes = meshes(&body.upcast());
+        self.sway = Sway::of(&mut [self.moods.clone(), self.floating.clone()]);
         self.dress(&Look::default());
     }
 
@@ -167,6 +173,7 @@ impl AvatarRig for Drone {
 
     fn dress(&mut self, look: &Look) {
         self.look = look.clone();
+        self.sway.set_strength(look.movement);
         let colours = [
             ("holo_color", look.holo_color),
             ("paint_primary", look.paint_primary),
@@ -234,7 +241,7 @@ impl Drone {
             self.next_glance = GLANCES.0 + (GLANCES.1 - GLANCES.0) * random();
             self.glance = Vector2::new(2.0 * random() - 1.0, 2.0 * random() - 1.0);
         }
-        let goal = self.glance * reach;
+        let goal = self.glance * reach * self.look.movement;
         let rate = if self.still { STILL_RATE } else { TURN_RATE };
         self.to_the_left = self.to_the_left.towards(goal.x, rate, delta);
         self.down = self.down.towards(goal.y, rate, delta);

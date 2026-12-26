@@ -346,8 +346,9 @@ _data = {
 &"done": SubResource("done")
 }
 
-[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "body", "left_wing", "right_wing", "picture", "rays", "projector")]
+[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "floating", "body", "left_wing", "right_wing", "picture", "rays", "projector")]
 moods = NodePath("Moods")
+floating = NodePath("Floating")
 body = NodePath("Pose/Body")
 left_wing = NodePath("Pose/Body/Model/riggy/wing_left")
 right_wing = NodePath("Pose/Body/Model/riggy/wing_right")
