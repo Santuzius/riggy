@@ -76,7 +76,7 @@ impl RiggyTray {
         };
         let agent = self
             .riggy
-            .shown()
+            .present()
             .map(|session| format!("{}: {}", session.name, session.state));
         std::iter::once(speech).chain(agent).collect()
     }
