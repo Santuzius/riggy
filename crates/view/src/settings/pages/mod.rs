@@ -2,8 +2,8 @@
 
 mod about;
 mod agents;
+mod avatar;
 mod browser;
-mod riggy;
 mod setup;
 mod speech;
 mod start;
@@ -20,14 +20,14 @@ pub const PAGES: [(&str, Builder); 9] = [
     ("Setup", setup::page),
     ("Speech", speech::page),
     ("Word list", words::page),
-    (LOOK, riggy::page),
+    (AVATAR, avatar::page),
     ("View", view::page),
     ("Agents", agents::page),
     ("Browser", browser::page),
     ("Start", start::page),
     ("About", about::page),
 ];
-pub const LOOK: &str = "Riggy";
+pub const AVATAR: &str = "Avatar";
 /// The number of the page for the first start, and of the one that opens later.
 pub const SETUP: usize = 0;
 pub const EVERYDAY: usize = 1;
