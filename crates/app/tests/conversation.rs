@@ -143,7 +143,8 @@ fn an_agent_works_asks_and_finishes() {
     // The core notices on a thread of its own that the agent has left, possibly after the last text.
     while (said.len() < 4 || shown.len() < 5) && Instant::now() < deadline {
         match view.event(Duration::from_millis(100)).unwrap() {
-            Some(Event::Shown(session)) => {
+            Some(Event::Shown(present)) => {
+                let session = present.map(|present| present.session);
                 shown.push(session.map(|s| format!("{}: {}", s.name, s.state)));
             }
             Some(Event::Speaking(Some(spoken))) => said.push(spoken.text),

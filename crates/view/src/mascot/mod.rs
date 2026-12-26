@@ -315,8 +315,8 @@ impl Habitat for MascotWindow {
     fn hear(&mut self, event: &Event) {
         let mut bubble = self.bubble.bind_mut();
         match event {
-            Event::Shown(Some(session)) => bubble.say(&session.text),
-            Event::Shown(None) => bubble.fall_silent(),
+            Event::Shown(Some(present)) if !present.rests => bubble.say(&present.session.text),
+            Event::Shown(_) => bubble.fall_silent(),
             // Several texts may wait for the voice, and some come from no agent.
             Event::Speaking(Some(spoken)) => bubble.say(&spoken.text),
             _ => {}

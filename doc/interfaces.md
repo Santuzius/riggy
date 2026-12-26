@@ -9,9 +9,9 @@ How agents, users and other programs reach Riggy.
 |---|---|
 | `text` | what Riggy says; Riggy itself takes care of Markdown, numbers and abbreviations |
 | `language` | the code of a language that is switched on in the settings, at first `en` and `de` |
-| `state` | what the agent does from now on: `working`, `question`, `plan` or `done` |
+| `state` | what the agent does from now on: `working`, `waiting` (for something it has started, not for the user), `question`, `plan` or `done` |
 
-It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question` or `done` Riggy shows another agent that still works or waits with a plan, and without one it is idle, while the monitor and the tray keep the state and the last message; `working` and `plan` stay until the agent says something else.
+It returns at once with "Speaking." or with the reason why nothing is spoken. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question` or `done` Riggy shows another agent that still works or waits with a plan, and without one it is idle, with a small question mark or tick in the corner of its hologram, while the monitor and the tray keep the state and the last message; `working`, `waiting` and `plan` stay until the agent says something else. While an agent waits, Riggy shows a clock for 20 to 30 seconds, is idle with a small clock for 15 to 30 seconds, and then plays games with itself.
 
 The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), [to report right after every message of the user](../crates/inbound/src/mcp/reporting.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), and [which thinking level fits](../crates/inbound/src/mcp/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
 
@@ -59,7 +59,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
-| `riggy show STATE` | shows Riggy as it is at `working`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
+| `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp`, `riggy-mcp` | the MCP server with the voice; it starts the core if `with_agent` is set |
 | `riggy mcp browser`, `riggy-browser` | the MCP server for web pages; the same applies |

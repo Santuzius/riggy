@@ -14,6 +14,8 @@ use crate::language::Language;
 pub enum AgentState {
     /// It works and needs nothing.
     Working,
+    /// Something it has started runs, such as a script or another agent, and it has nothing to do until that ends.
+    Waiting,
     /// It waits for an answer of the user.
     Question,
     /// It waits for the user to approve a plan.
@@ -23,11 +25,18 @@ pub enum AgentState {
 }
 
 impl AgentState {
-    pub const ALL: [Self; 4] = [Self::Working, Self::Question, Self::Plan, Self::Done];
+    pub const ALL: [Self; 5] = [
+        Self::Working,
+        Self::Waiting,
+        Self::Question,
+        Self::Plan,
+        Self::Done,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Working => "working",
+            Self::Waiting => "waiting",
             Self::Question => "question",
             Self::Plan => "plan",
             Self::Done => "done",
@@ -80,6 +89,14 @@ pub struct AgentSession {
     pub state: AgentState,
     /// Its latest message.
     pub text: String,
+}
+
+/// The agent Riggy works for now, or worked for last.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Present {
+    pub session: AgentSession,
+    /// The user has seen for a while that it has finished or asks something. Riggy itself is idle and only hints at it.
+    pub rests: bool,
 }
 
 /// What an agent tells the user, and what it is doing meanwhile.

@@ -3,6 +3,7 @@ Speak to the user with the `speak` tool: every message you (the main agent, not 
 - One sentence, two at most. First and in-between messages: what happens next. Final message: the result, and what the user has to do or decide.
 - `state` is what you are doing from now on, and Riggy shows it:
   - `working`: you go on by yourself.
+  - `waiting`: something that you have started takes longer, such as a script, a build or another agent, and you have nothing else to do until it ends. Call `speak` before you wait, and with `working` when you go on.
   - `question`: you need an answer before you can go on. Call `speak` before the tool that asks.
   - `plan`: a plan waits for the user's approval. Call `speak` before the tool that presents it.
   - `done`: you have finished and need nothing.

@@ -141,7 +141,7 @@ impl Riggy {
             Event::Settings(Box::new(settings.clone())),
             Event::Words(self.store.words()),
             Event::Offer(self.offer.lock().unwrap().clone()),
-            Event::Shown(sessions.shown().cloned()),
+            Event::Shown(sessions.present()),
             Event::Monitors(sessions.contents()),
         ];
         present.extend(more);
@@ -228,7 +228,8 @@ impl Riggy {
 
     /// The agent Riggy works for now, or worked for last.
     pub fn present(&self) -> Option<AgentSession> {
-        self.sessions.lock().unwrap().present().cloned()
+        let present = self.sessions.lock().unwrap().present();
+        present.map(|present| present.session)
     }
 
     pub fn settings(&self) -> Settings {
@@ -400,11 +401,11 @@ impl Riggy {
     /// Changes the sessions and tells the views what has changed for them.
     fn change_sessions(&self, change: impl FnOnce(&mut Sessions)) {
         let mut sessions = self.sessions.lock().unwrap();
-        let before = (sessions.shown().cloned(), sessions.contents());
+        let before = (sessions.present(), sessions.contents());
         change(&mut sessions);
-        let (shown, contents) = (sessions.shown().cloned(), sessions.contents());
-        if shown != before.0 {
-            self.audience.tell(&Event::Shown(shown));
+        let (present, contents) = (sessions.present(), sessions.contents());
+        if present != before.0 {
+            self.audience.tell(&Event::Shown(present));
         }
         if contents != before.1 {
             self.audience.tell(&Event::Monitors(contents));
@@ -638,10 +639,7 @@ mod tests {
             riggy.spoke(&codex(), third),
             Answer::Silent("Speech is switched off.".into())
         );
-        assert_eq!(
-            riggy.sessions.lock().unwrap().shown().unwrap().state,
-            AgentState::Done
-        );
+        assert_eq!(riggy.present().unwrap().state, AgentState::Done);
     }
 
     #[test]
