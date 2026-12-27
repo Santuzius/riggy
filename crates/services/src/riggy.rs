@@ -1,5 +1,6 @@
 //! The core: takes what the agents say, speaks it and tells the views what to show.
 
+use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -21,8 +22,8 @@ use crate::pronunciation::spoken_text;
 use crate::sessions::Sessions;
 use crate::speech::{Speech, SpeechQueue};
 
-/// How long a room may take to start and still ride to the settings that were asked for before.
-const ROOM_START: Duration = Duration::from_secs(20);
+/// How long a view may take to start. Until then it still shows what came before.
+const VIEW_START: Duration = Duration::from_secs(20);
 
 /// What Riggy works with, chosen where it starts.
 pub struct Ports {
@@ -50,6 +51,8 @@ pub struct Riggy {
     offer: Mutex<Offer>,
     /// The number of views that are connected.
     views: AtomicUsize,
+    /// When a view was started, or asked for again.
+    view_asked: Mutex<Option<Instant>>,
     /// The place of the view that came last.
     last_stage: Mutex<Option<Stage>>,
     /// What a click on the tray icon brings back.
@@ -76,7 +79,6 @@ impl Riggy {
         if let Err(err) = ports.autostart.set(settings.start.at_login) {
             eprintln!("riggy: {err}");
         }
-        ports.view.run(settings.view.stage());
         let set_up = settings.set_up;
         let offer = Mutex::new(Offer {
             server: ports.server.state(),
@@ -107,6 +109,7 @@ impl Riggy {
             stored,
             offer,
             views: AtomicUsize::new(0),
+            view_asked: Mutex::default(),
             last_stage: Mutex::default(),
             last_view,
             settings_asked: Mutex::default(),
@@ -114,6 +117,7 @@ impl Riggy {
             audience,
             speech,
         });
+        riggy.run_view(riggy.settings().view.stage());
         if !set_up {
             riggy.open_settings();
         }
@@ -129,7 +133,7 @@ impl Riggy {
         *self.last_stage.lock().unwrap() = self.settings().view.stage();
         self.change_sessions(Sessions::appear);
         let asked = self.settings_asked.lock().unwrap().take();
-        let is_late = asked.is_some_and(|since| since.elapsed() < ROOM_START);
+        let is_late = asked.is_some_and(|since| since.elapsed() < VIEW_START);
         self.joined(is_late.then_some(Event::OpenSettings))
     }
 
@@ -170,10 +174,21 @@ impl Riggy {
         self.seen() && *self.last_stage.lock().unwrap() == stage
     }
 
+    /// Whether the user can see Riggy now or in a moment.
+    fn is_coming_in_sight(&self) -> bool {
+        let asked = *self.view_asked.lock().unwrap();
+        self.is_in_sight() || asked.is_some_and(|since| since.elapsed() < VIEW_START)
+    }
+
     /// Shows Riggy there, also if its view has crashed meanwhile.
     pub fn show(&self, view: View) {
         self.change_settings(|settings| settings.view.shown = view);
-        self.view.run(self.settings().view.stage());
+        self.run_view(self.settings().view.stage());
+    }
+
+    fn run_view(&self, stage: Option<Stage>) {
+        *self.view_asked.lock().unwrap() = stage.map(|_| Instant::now());
+        self.view.run(stage);
     }
 
     /// Closes the view, or opens the last one again.
@@ -195,7 +210,7 @@ impl Riggy {
         if view.shown.is_room() {
             *self.settings_asked.lock().unwrap() = Some(Instant::now());
             // It may have crashed meanwhile.
-            self.view.run(view.stage());
+            self.run_view(view.stage());
         } else {
             self.view.open_settings();
         }
@@ -346,7 +361,7 @@ impl Riggy {
             };
         }
         if settings.view.stage() != before.view.stage() {
-            self.view.run(settings.view.stage());
+            self.run_view(settings.view.stage());
         }
         if settings.start.at_login != before.start.at_login
             && let Err(err) = self.autostart.set(settings.start.at_login)
@@ -370,9 +385,26 @@ impl Riggy {
     }
 
     /// Speaks a text that comes from no agent. The receiver ends when the text has been played.
-    pub fn say(&self, text: &str, language: Language) -> (Answer, Receiver<()>) {
+    pub fn say(&self, text: &str, language: Language) -> Result<Receiver<()>, Silence> {
         let (waiting, played) = mpsc::channel();
-        (self.speak(None, text, language, Some(waiting)), played)
+        self.speak(None, text, language, Some(waiting))?;
+        Ok(played)
+    }
+
+    /// Speaks what an agent says, and tells whether the user gets it, in whatever way.
+    fn deliver(&self, agent: AgentId, text: &str, language: Language) -> Answer {
+        let silence = match self.speak(Some(agent), text, language, None) {
+            Ok(()) => return Answer::Delivered,
+            Err(silence) => silence,
+        };
+        if self.settings().show_texts(&self.server.state()) && self.is_coming_in_sight() {
+            return Answer::Delivered;
+        }
+        Answer::NotDelivered(match silence {
+            Silence::NoWord => Some(silence.to_string()),
+            // That is up to the user.
+            Silence::Off | Silence::NoVoice(_) => None,
+        })
     }
 
     fn speak(
@@ -381,18 +413,18 @@ impl Riggy {
         text: &str,
         language: Language,
         waiting: Option<mpsc::Sender<()>>,
-    ) -> Answer {
+    ) -> Result<(), Silence> {
         let speech = self.settings.lock().unwrap().speech.clone();
         if !speech.on {
-            return Answer::Silent("Speech is switched off.".into());
+            return Err(Silence::Off);
         }
         if let ServerState::Failed(reason) = self.server.state() {
-            return Answer::Silent(format!("Riggy has no voice: {reason}."));
+            return Err(Silence::NoVoice(reason));
         }
         let words = self.store.words().remove(&language).unwrap_or_default();
         let spoken = spoken_text(text, language, &words);
         if spoken.is_empty() {
-            return Answer::Silent("There is no word in the text.".into());
+            return Err(Silence::NoWord);
         }
         self.speech.add(Speech {
             spoken: Spoken {
@@ -406,7 +438,7 @@ impl Riggy {
             },
             waiting,
         });
-        Answer::Speaking
+        Ok(())
     }
 
     /// Changes the sessions and tells the views what has changed for them.
@@ -424,6 +456,27 @@ impl Riggy {
         }
         if contents != before.1 {
             self.audience.tell(&Event::Monitors(contents));
+        }
+    }
+}
+
+/// Why a text is not spoken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// The user wants no speech.
+    Off,
+    /// And why.
+    NoVoice(String),
+    /// Nothing in the text can be spoken.
+    NoWord,
+}
+
+impl fmt::Display for Silence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("Speech is switched off."),
+            Self::NoVoice(reason) => write!(f, "Riggy has no voice: {reason}."),
+            Self::NoWord => f.write_str("There is no word in the text."),
         }
     }
 }
@@ -447,7 +500,7 @@ fn shown_or_mascot(view: View) -> View {
 impl AgentEvents for Riggy {
     fn spoke(&self, agent: &Caller, message: Message) -> Answer {
         self.change_sessions(|sessions| sessions.spoke(agent, &message));
-        self.speak(Some(agent.id), &message.text, message.language, None)
+        self.deliver(agent.id, &message.text, message.language)
     }
 
     fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String> {
@@ -455,7 +508,7 @@ impl AgentEvents for Riggy {
             .show(&self.settings().browser, Some(&page.url))?;
         let mut id = agent.id;
         self.change_sessions(|sessions| id = sessions.showed(agent, &page));
-        Ok(self.speak(Some(id), &page.text, page.language, None))
+        Ok(self.deliver(id, &page.text, page.language))
     }
 
     fn last_said(&self, agent: &Caller) -> Option<Said> {
@@ -473,6 +526,7 @@ mod tests {
 
     use riggy_domain::agent::PageReason;
     use riggy_domain::agent_browser::InstalledBrowser;
+    use riggy_domain::settings::Bubbles;
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
@@ -556,7 +610,7 @@ mod tests {
         assert_eq!(broken, Err("the browser is broken".into()));
         assert_eq!(scene.riggy.present(), None);
         let answer = scene.riggy.shows(&codex(), page("https://example.org"));
-        assert_eq!(answer, Ok(Answer::Speaking));
+        assert_eq!(answer, Ok(Answer::Delivered));
         assert_eq!(*scene.browser.0.lock().unwrap(), ["https://example.org"]);
         assert_eq!(scene.riggy.present().unwrap().state, AgentState::Question);
     }
@@ -608,10 +662,9 @@ mod tests {
         let events = riggy.view_joined();
         assert_eq!(
             riggy.spoke(&codex(), message("`GIF` v1.0")),
-            Answer::Speaking
+            Answer::Delivered
         );
-        let (answer, played) = riggy.say("Second", Language::German);
-        assert_eq!(answer, Answer::Speaking);
+        let played = riggy.say("Second", Language::German).unwrap();
         assert!(played.recv_timeout(Duration::from_secs(5)).is_err());
 
         let first = speaking(&events).unwrap();
@@ -650,25 +703,61 @@ mod tests {
         assert_eq!(server.said.lock().unwrap().len(), 1);
         let mut third = message("Third");
         third.state = AgentState::Done;
-        assert_eq!(
-            riggy.spoke(&codex(), third),
-            Answer::Silent("Speech is switched off.".into())
-        );
+        riggy.spoke(&codex(), third);
         assert_eq!(riggy.present().unwrap().state, AgentState::Done);
     }
 
     #[test]
-    fn an_agent_hears_why_nothing_is_spoken() {
+    fn the_user_hears_why_nothing_is_spoken() {
         let Scene { riggy, server, .. } = scene(false);
-        assert_eq!(
-            riggy.say("🎉", Language::English).0,
-            Answer::Silent("There is no word in the text.".into())
-        );
+        let silence = |text: &str| riggy.say(text, Language::English).unwrap_err().to_string();
+        assert_eq!(silence("🎉"), "There is no word in the text.");
         *server.state.lock().unwrap() = ServerState::Failed("the model is missing".into());
-        assert_eq!(
-            riggy.say("Hi", Language::English).0,
-            Answer::Silent("Riggy has no voice: the model is missing.".into())
-        );
+        assert_eq!(silence("Hi"), "Riggy has no voice: the model is missing.");
+        riggy.change_settings(|settings| settings.speech.on = false);
+        assert_eq!(silence("Hi"), "Speech is switched off.");
+    }
+
+    #[test]
+    fn an_agent_hears_whether_the_user_gets_its_text() {
+        let Scene { riggy, server, .. } = scene(false);
+        let answer = |text: &str| riggy.spoke(&codex(), message(text));
+        let choose = |shown, bubbles| {
+            riggy.show(shown);
+            riggy.change_settings(|settings| settings.view.mascot.bubbles = bubbles);
+        };
+        let wordless = Answer::NotDelivered(Some("There is no word in the text.".into()));
+        // Heard.
+        choose(View::Off, Bubbles::Never);
+        assert_eq!(answer("Hi"), Answer::Delivered);
+        assert_eq!(answer("🎉"), wordless);
+        // Read, also where the view still starts.
+        choose(View::Mascot, Bubbles::WithoutVoice);
+        assert_eq!(answer("🎉"), wordless);
+        *server.state.lock().unwrap() = ServerState::Failed("the model is missing".into());
+        assert_eq!(answer("Hi"), Answer::Delivered);
+        riggy.change_settings(|settings| settings.speech.on = false);
+        assert_eq!(answer("Hi"), Answer::Delivered);
+        choose(View::Window, Bubbles::Never);
+        assert_eq!(answer("Hi"), Answer::Delivered);
+        // Neither.
+        choose(View::Mascot, Bubbles::Never);
+        assert_eq!(answer("Hi"), Answer::NotDelivered(None));
+        choose(View::Off, Bubbles::Always);
+        assert_eq!(answer("Hi"), Answer::NotDelivered(None));
+    }
+
+    #[test]
+    fn nobody_reads_what_a_crashed_view_would_show() {
+        let Scene { riggy, .. } = scene(false);
+        riggy.change_settings(|settings| settings.speech.on = false);
+        let _events = riggy.view_joined();
+        let long_ago = Instant::now().checked_sub(VIEW_START);
+        *riggy.view_asked.lock().unwrap() = long_ago;
+        assert_eq!(riggy.spoke(&codex(), message("Hi")), Answer::Delivered);
+        riggy.view_left();
+        let answer = riggy.spoke(&codex(), message("Hi"));
+        assert_eq!(answer, Answer::NotDelivered(None));
     }
 
     #[test]
@@ -798,7 +887,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(words.last().unwrap()[&Language::English].len(), 2);
-        let (_, played) = riggy.say("nginx", Language::English);
+        let played = riggy.say("nginx", Language::English).unwrap();
         let _ = played.recv_timeout(Duration::from_secs(5));
         assert_eq!(server.said.lock().unwrap()[0].text, "engine X.");
     }

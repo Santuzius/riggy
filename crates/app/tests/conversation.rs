@@ -127,10 +127,10 @@ fn an_agent_works_asks_and_finishes() {
     assert_eq!(
         answers,
         [
-            "Speaking.",
-            "Speaking.",
-            "Error: unknown state \"dancing\". Nothing was spoken.",
-            "Speaking."
+            "Delivered.",
+            "Delivered.",
+            "Not delivered. Error: unknown state \"dancing\".",
+            "Delivered."
         ]
     );
 

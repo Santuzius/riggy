@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
 use riggy_domain::agent::{AgentId, Caller};
-use riggy_domain::messages::{Answer, Client, Event, PROTOCOL, Request};
+use riggy_domain::messages::{Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
 use riggy_services::Riggy;
 
@@ -132,13 +132,14 @@ fn serve_terminal(
     while let Some(request) = next_request(&mut requests)? {
         match request {
             Request::Say { text, language } => {
-                let (answer, played) = riggy.say(&text, language);
-                let speaking = answer == Answer::Speaking;
-                send(stream, &Event::Answer(answer))?;
-                if speaking {
-                    // It ends without a message.
-                    let _ = played.recv();
-                    send(stream, &Event::Played)?;
+                match riggy.say(&text, language) {
+                    Ok(played) => {
+                        send(stream, &Event::Saying)?;
+                        // It ends without a message.
+                        let _ = played.recv();
+                        send(stream, &Event::Played)?;
+                    }
+                    Err(silence) => send(stream, &Event::Trouble(silence.to_string()))?,
                 }
             }
             Request::OpenSettings => {
@@ -178,8 +179,8 @@ fn serve_view(
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),
             Request::Say { text, language } => {
-                if let (Answer::Silent(reason), _) = riggy.say(&text, language) {
-                    riggy.complain(reason);
+                if let Err(silence) = riggy.say(&text, language) {
+                    riggy.complain(silence.to_string());
                 }
             }
             _ => {}

@@ -222,10 +222,11 @@ impl<'a> Browsing<'a> {
                     },
                 );
         let told = match answer {
-            Ok(Ok(Answer::Speaking)) => "The page is open and the user has been told.".to_owned(),
-            Ok(Ok(Answer::Silent(reason))) => format!(
-                "The page is open, but nothing was spoken: {reason} Tell the user in your message."
-            ),
+            Ok(Ok(Answer::Delivered)) => "The page is open and the user has been told.".to_owned(),
+            Ok(Ok(Answer::NotDelivered(_))) => {
+                "The page is open, but the user has not been told. Tell them in your message."
+                    .to_owned()
+            }
             Ok(Err(reason)) | Err(LinkClosed(reason)) => {
                 return failed(format!(
                     "The page is not open: {reason}. Give the user its address in your message."
@@ -614,7 +615,7 @@ mod tests {
             self.0 = Some(if page.url.contains("broken") {
                 Event::Trouble("no".into())
             } else {
-                Event::PageShown(Answer::Speaking)
+                Event::PageShown(Answer::Delivered)
             });
             Ok(())
         }

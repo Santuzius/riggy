@@ -119,6 +119,18 @@ impl Change {
 }
 
 impl Settings {
+    /// Whether the user can read what an agent says where Riggy is shown: on a monitor of the room, or in a bubble while the speech server is in this state.
+    pub fn show_texts(&self, server: &ServerState) -> bool {
+        match self.view.shown {
+            View::Off => false,
+            View::Mascot => {
+                let has_voice = self.speech.have_voice(server);
+                self.view.mascot.bubbles.are_shown(has_voice)
+            }
+            View::Window => true,
+        }
+    }
+
     /// What turns `before` into these settings.
     pub fn changes_since(&self, before: &Self) -> Vec<Change> {
         fn part<T: Clone + PartialEq>(

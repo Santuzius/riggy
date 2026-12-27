@@ -10,7 +10,7 @@ use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
 /// Grows with every change that an agent's MCP server would misread, because that one keeps running while Riggy is updated. The core refuses clients of another version.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +81,8 @@ pub enum Event {
     PageShown(Answer),
     /// What the agent of [`Request::LastSaid`] has said last; none if it has said nothing yet.
     LastSaid(Option<Said>),
+    /// The text of [`Request::Say`] will be spoken. If not, [`Event::Trouble`] comes instead.
+    Saying,
     /// The text of [`Request::Say`] has been played.
     Played,
     /// The state of [`Request::Try`] is shown.
@@ -128,13 +130,14 @@ pub struct Servers {
     pub browsing: Vec<String>,
 }
 
-/// What became of a text to speak.
+/// What became of an agent's text. How the user gets it is their choice and nothing the agent needs to know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
-    Speaking,
-    /// Nothing is spoken, and why, as a sentence.
-    Silent(String),
+    /// The user can hear or read it.
+    Delivered,
+    /// And why, as a sentence, if the agent can do something about it.
+    NotDelivered(Option<String>),
 }
 
 #[cfg(test)]
@@ -155,9 +158,9 @@ mod tests {
 
     #[test]
     fn clients_from_before_the_ancestors_are_understood() {
-        let line = r#"{"hello":{"protocol":2,"client":{"agent":"Codex"}}}"#;
+        let line = r#"{"hello":{"protocol":3,"client":{"agent":"Codex"}}}"#;
         let hello = Request::Hello {
-            protocol: 2,
+            protocol: 3,
             client: Client::Agent("Codex".into()),
             ancestors: Vec::new(),
         };

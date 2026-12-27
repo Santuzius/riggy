@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Event, Request};
+use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
 
 pub const USAGE: &str = "\
@@ -130,8 +130,8 @@ pub fn speak(link: &mut dyn CoreLink, text: String, language: Language) -> Resul
     let mut speaking = false;
     loop {
         match link.event(PATIENCE)? {
-            Some(Event::Answer(Answer::Speaking)) => speaking = true,
-            Some(Event::Answer(Answer::Silent(reason))) => return Err(LinkClosed(reason)),
+            Some(Event::Saying) => speaking = true,
+            Some(Event::Trouble(reason)) => return Err(LinkClosed(reason)),
             Some(Event::Played) => return Ok(()),
             // Other texts may be spoken first, so only the answer has a time limit.
             None if !speaking => return Err(LinkClosed("Riggy does not answer".into())),

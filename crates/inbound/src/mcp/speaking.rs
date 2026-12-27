@@ -40,7 +40,7 @@ impl<'a> Speaking<'a> {
     fn speak(&self, arguments: &Value) -> String {
         let message = match message(arguments, &(self.settings)().speech.languages) {
             Ok(message) => message,
-            Err(reason) => return format!("{reason} Nothing was spoken."),
+            Err(reason) => return format!("Not delivered. {reason}"),
         };
         let client = Client::Agent(self.agent.lock().unwrap().clone());
         let answer = self.core.lock().unwrap().answer(
@@ -53,9 +53,10 @@ impl<'a> Speaking<'a> {
             },
         );
         match answer {
-            Ok(Answer::Speaking) => "Speaking.".into(),
-            Ok(Answer::Silent(reason)) => format!("{reason} Nothing was spoken."),
-            Err(LinkClosed(reason)) => format!("{reason}. Nothing was spoken."),
+            Ok(Answer::Delivered) => "Delivered.".into(),
+            Ok(Answer::NotDelivered(None)) => "Not delivered.".into(),
+            Ok(Answer::NotDelivered(Some(reason))) => format!("Not delivered. {reason}"),
+            Err(LinkClosed(reason)) => format!("Not delivered. {reason}."),
         }
     }
 }
@@ -87,7 +88,7 @@ impl Tools for Speaking<'_> {
 fn speak_tool(languages: &[Language]) -> Value {
     json!({
         "name": "speak",
-        "description": "Read a very short spoken summary of your message aloud on the user's speakers and show what you are doing. Returns immediately.",
+        "description": "Tell the user a very short spoken summary of your message and show what you are doing. Returns at once whether it reaches them.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -126,7 +127,7 @@ pub fn help(agents: &AgentSettings) -> String {
         ..agents.clone()
     };
     format!(
-        "riggy-mcp: MCP server (stdio) with the tool `speak(text, language, state)`, which reads a short text aloud through Riggy and shows what the agent is doing.\n\nUsage: riggy-mcp [--help]\n\n# Instructions for the agent\n\n{}",
+        "riggy-mcp: MCP server (stdio) with the tool `speak(text, language, state)`, which tells the user a short text through Riggy and shows what the agent is doing.\n\nUsage: riggy-mcp [--help]\n\n# Instructions for the agent\n\n{}",
         instructions(&shown).unwrap_or_default()
     )
 }
@@ -163,7 +164,7 @@ mod tests {
     /// [Claude Code](https://code.claude.com/docs/en/mcp) cuts off what is longer.
     const LONGEST: usize = 4096;
 
-    /// A core that answers everything with "speaking" and keeps what it was sent.
+    /// A core that delivers everything and keeps what it was sent.
     struct FakeLink(Arc<Mutex<Vec<Request>>>);
 
     impl CoreLink for FakeLink {
@@ -173,7 +174,7 @@ mod tests {
         }
 
         fn event(&mut self, _: Duration) -> Result<Option<Event>, LinkClosed> {
-            Ok(Some(Event::Answer(Answer::Speaking)))
+            Ok(Some(Event::Answer(Answer::Delivered)))
         }
     }
 
@@ -215,7 +216,7 @@ mod tests {
         assert!(replies[0]["result"]["instructions"].is_string());
         assert_eq!(
             replies[1]["result"],
-            json!({ "content": [{ "type": "text", "text": "Speaking." }] })
+            json!({ "content": [{ "type": "text", "text": "Delivered." }] })
         );
         assert_eq!(clients, [Client::Agent("Claude Code".into())]);
         let message = Message {
