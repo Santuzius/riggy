@@ -91,6 +91,23 @@ def attach(child: str, parent: str) -> None:
     child.matrix_basis = parent.matrix_world.inverted() @ place
 
 
+def joined(handle: str) -> None:
+    """Makes one object of all meshes below the empty object `handle`, since they move together. Empty objects below it stay: they mark places."""
+    handle = bpy.data.objects[handle]
+    meshes = [child for child in handle.children_recursive if child.type == 'MESH']
+    for mesh in meshes:
+        # Vertices keep their places in the space of the handle.
+        mesh.data = mesh.data.copy()
+        mesh.data.transform(handle.matrix_world.inverted() @ mesh.matrix_world)
+        mesh.parent = handle
+        mesh.matrix_parent_inverse.identity()
+        mesh.matrix_basis.identity()
+    bpy.context.view_layer.update()
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes):
+        bpy.ops.object.join()
+    meshes[0].name = meshes[0].data.name = f'{handle.name}_parts'
+
+
 for antenna in split('antennas', antenna_part):
     if antenna.name != 'antenna_mounts':
         positions = corners(antenna.data)
@@ -103,12 +120,23 @@ bpy.context.view_layer.update()
 # The eyelids turn around the middle of the body, where their origin already is, and take their hinges along.
 attach('hinge_upper', 'lid_upper')
 attach('hinge_lower', 'lid_lower')
-# The bowl behind the face stays where it is when the face turns, or there would be a gap at its edge.
-attach('face_cup', ROOT)
 
-# Godot draws the main hologram itself, for every picture anew.
-for drawn in ('holo_ring', 'holo_haze', 'holo_beam'):
-    bpy.data.objects.remove(bpy.data.objects[drawn])
+# The camera in the middle of its way. Godot moves it.
+bpy.context.scene['focus'] = 0.5
+for moving in ('camera_ring', 'camera_tube'):
+    bpy.data.objects[moving].animation_data_clear()
+bpy.data.objects['camera_ring'].rotation_euler.y = 0
+bpy.context.view_layer.update()
+for moving in ('camera_ring', 'camera_tube', 'camera_fixed'):
+    joined(moving)
+# Of each projector only the place is left from which its light comes.
+for number in range(3):
+    holder, source = (bpy.data.objects[f'{name}_{number}'] for name in ('projector', 'light_source'))
+    attach(source.name, 'camera_ring')
+    bpy.data.objects.remove(holder)
+    source.name = f'projector_{number}'
+    source.rotation_mode = 'XYZ'
+    source.rotation_euler = (0, 0, 0)
 
 for exported in bpy.data.objects:
     exported.select_set(exported.name == ROOT or exported in bpy.data.objects[ROOT].children_recursive)

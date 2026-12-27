@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bw4u6ir8onvnp"
-path.s3tc="res://.godot/imported/holo_arcs.png-1812794712b69ad3848cee08441aea52.s3tc.ctex"
+uid="uid://150hdkfcb1uo"
+path.s3tc="res://.godot/imported/projector_lens.png-a6948541b03a029d4e7b5735f3227482.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://avatars/riggy/textures/dsev_drone/holo_arcs.png"
-dest_files=["res://.godot/imported/holo_arcs.png-1812794712b69ad3848cee08441aea52.s3tc.ctex"]
+source_file="res://avatars/riggy/textures/riggy/projector_lens.png"
+dest_files=["res://.godot/imported/projector_lens.png-a6948541b03a029d4e7b5735f3227482.s3tc.ctex"]
 
 [params]
 

@@ -15,14 +15,14 @@ const CORNER: Vector2 = Vector2::new(0.665, 0.42);
 const SMALL: f32 = 0.19;
 const SMALL_STROKES: f32 = 0.42;
 
-/// The ring that Riggy shows when there is nothing to tell.
+/// The ring that Riggy shows when there is nothing to tell. It leaves the camera free.
 pub fn ring() -> Picture {
-    circle(0.36, (0.0, 1.0))
+    circle(0.62, BOLD * 0.7, (0.0, 1.0))
 }
 
 /// A clock.
 pub fn clock() -> Picture {
-    let mut picture = circle(0.6, (0.0, 0.7));
+    let mut picture = circle(0.6, BOLD, (0.0, 0.7));
     let hands = [at(0.0, 0.4), Vector2::ZERO, at(0.33, -0.15)];
     picture.extend(path(&hands, BOLD, BRIGHT, (0.75, 1.0)));
     picture
@@ -50,7 +50,7 @@ pub fn small(sign: Picture) -> Picture {
     sign.into_iter().map(small).collect()
 }
 
-fn circle(radius: f32, drawn: (f32, f32)) -> Picture {
+fn circle(radius: f32, width: f32, drawn: (f32, f32)) -> Picture {
     const STROKES: u8 = 40;
     let points: Vec<Vector2> = (0..=STROKES)
         .map(|step| {
@@ -58,7 +58,7 @@ fn circle(radius: f32, drawn: (f32, f32)) -> Picture {
             at(angle.sin(), angle.cos()) * radius
         })
         .collect();
-    let mut picture = path(&points, BOLD, BRIGHT, drawn);
+    let mut picture = path(&points, width, BRIGHT, drawn);
     // The end goes on where it began.
     let bend = -TAU / f32::from(STROKES);
     picture[0].joined.0 = Some(bend);

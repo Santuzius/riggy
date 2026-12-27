@@ -16,7 +16,7 @@ The Godot editor opens the folder `godot/`. It loads the extension from `target/
 ## Change Riggy's model
 The model is `assets/avatars/riggy/riggy.blend` (Blender 5.2), its textures lie next to it; Godot reads them through the link `godot/avatars/riggy/textures`.
 
-1. After a change in Blender: `blender -b assets/avatars/riggy/riggy.blend --python scripts/export_riggy.py`. It writes `riggy.glb` with every moving part as an object of its own: eyelids, face, antennas, wings and valve.
+1. After a change in Blender: `blender -b assets/avatars/riggy/riggy.blend --python scripts/export_riggy.py`. It writes `riggy.glb` with every moving part as an object of its own: eyelids, the ring and the barrel of the camera, antennas, wings and valve. The parts of the camera are separate in Blender and become one object each; the slider "Focus" on the tab "Riggy" moves it there.
 2. Godot does not take over Blender's materials. Its own have the same names (`materials/`) and the same settings (`shaders/look.gdshaderinc`); a new material is also entered in the import settings of `riggy.glb`.
 3. `avatars/riggy/comparison.tscn` shows the model with the camera and the light of the blend file, to compare it with a picture from Blender.
 

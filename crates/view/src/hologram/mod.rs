@@ -3,6 +3,7 @@
 mod games;
 pub mod pictures;
 pub mod projection;
+mod shares;
 
 use fastrand::Rng;
 use godot::prelude::Vector2;

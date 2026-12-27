@@ -3,17 +3,19 @@
 use std::f32::consts::FRAC_PI_2;
 
 use fastrand::Rng;
+use godot::classes::mesh::ArrayType;
 use godot::classes::{AnimationPlayer, INode3D, MeshInstance3D, Node3D};
 use godot::prelude::*;
 use riggy_domain::agent::{AgentState, Present};
 use riggy_domain::look::{Look, Rgb};
 
+use crate::avatar::camera::{self, Focus, eye_in_front};
+use crate::avatar::lids::{self, Lid};
 use crate::avatar::mood::Mood;
 use crate::avatar::sway::Sway;
 use crate::avatar::{Act, AvatarRig, Glow, Travel};
 use crate::hologram::pictures::{Picture, signs};
-use crate::hologram::projection;
-use crate::hologram::{Hologram, Shown};
+use crate::hologram::{Hologram, Shown, projection};
 use crate::motion::{Glide, eased};
 
 /// The animations besides those that are called like the states of the agent.
@@ -29,6 +31,12 @@ const WORKING_GLANCE: Vector2 = Vector2::new(0.2, 0.08);
 /// How far it turns after what happens at the edge of its game, and how often it looks at the user instead, from 0 to 1.
 const WATCHING: Vector2 = Vector2::new(0.2, 0.14);
 const LOOKS_UP: f32 = 0.25;
+/// How far away is what it looks at while it is idle, in metres, at least and at most.
+const IDLE_SIGHTS: (f32, f32) = (0.5, camera::FAR);
+/// How much smaller the ring is when the camera looks as far as it can: the further away something is, the less of it the camera sees.
+const RING_SHRINKS: f32 = 0.3;
+/// How large it is beside a small sign, compared with its usual size.
+const RING_BESIDE_HINT: f32 = 0.85;
 /// How fast it turns by itself, and when the user wants it to look straight ahead.
 const TURN_RATE: f32 = 3.5;
 const STILL_RATE: f32 = 7.0;
@@ -45,6 +53,10 @@ const ON_COURSE: f32 = 0.6;
 
 /// How long it takes to draw the small sign, in seconds.
 const HINT_DRAWN: f32 = 0.6;
+
+/// How fast the limits of the eyelids follow another picture, and how far up or down Riggy may be seen from for them, in radians.
+const LIDS_RATE: f32 = 9.0;
+const LIDS_SEEN_FROM: f32 = 0.35;
 
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
@@ -80,11 +92,19 @@ pub struct Drone {
     /// The main hologram: the ring or a picture.
     #[export]
     picture: OnEditor<Gd<MeshInstance3D>>,
-    /// The light on its way from the projector to the picture, in the space of the picture.
+    /// The light on its way from the projectors to the picture.
     #[export]
     rays: OnEditor<Gd<MeshInstance3D>>,
+    /// The ring that turns when the camera focuses. Has a child `projector_0` to `projector_2` where the light of each projector comes from.
     #[export]
-    projector: OnEditor<Gd<Node3D>>,
+    ring: OnEditor<Gd<Node3D>>,
+    /// The barrel of the camera, which slides in and out.
+    #[export]
+    barrel: OnEditor<Gd<Node3D>>,
+    #[export]
+    upper_lid: OnEditor<Gd<MeshInstance3D>>,
+    #[export]
+    lower_lid: OnEditor<Gd<MeshInstance3D>>,
     /// The small sign in the corner of the main hologram, and its light on the way there.
     #[export]
     hint: OnEditor<Gd<MeshInstance3D>>,
@@ -112,6 +132,20 @@ pub struct Drone {
     to_the_left: Glide,
     down: Glide,
     next_glance: f32,
+    /// How far away is what it looks at, in metres: while it is idle, and at this moment.
+    #[init(val = camera::USER)]
+    idle_sight: f32,
+    #[init(val = camera::USER)]
+    sight: f32,
+    focus: Focus,
+    optics: Option<Optics>,
+    /// The upper and the lower eyelid.
+    lids: [Lid; 2],
+    /// What they must not cover: the main picture and the small sign.
+    seen: [Picture; 2],
+    lid_limits: Option<[f32; 2]>,
+    /// The same if it is seen straight from the front.
+    lid_goals: [f32; 2],
     /// Where it pointed in the last picture.
     attitude: Option<Quaternion>,
     wings: Vector2,
@@ -131,12 +165,26 @@ struct Lights {
     turning: bool,
 }
 
+/// What the shaders need to know to draw the hologram on the glass.
+#[derive(Clone, Copy, PartialEq)]
+struct Optics {
+    /// Where the user is while Riggy looks straight ahead.
+    eye: Vector3,
+    focus: f32,
+    /// How large the main hologram is.
+    size: f32,
+}
+
 #[godot_api]
 impl INode3D for Drone {
     fn ready(&mut self) {
         let body = self.body.clone();
         self.meshes = meshes(&body.upcast());
         self.sway = Sway::of(&mut [self.moods.clone(), self.floating.clone()]);
+        self.lids = [
+            Lid::of(&corners(&self.upper_lid, 1.0)),
+            Lid::of(&corners(&self.lower_lid, -1.0)),
+        ];
         self.dress(&Look::default());
     }
 
@@ -150,6 +198,8 @@ impl INode3D for Drone {
         self.spread_wings(delta);
         self.project(delta);
         self.give_hint(delta);
+        self.focus(delta);
+        self.hold_lids(delta);
     }
 }
 
@@ -258,12 +308,26 @@ impl Drone {
             let mut random = || self.rng.f32();
             self.next_glance = GLANCES.0 + (GLANCES.1 - GLANCES.0) * random();
             self.glance = Vector2::new(2.0 * random() - 1.0, 2.0 * random() - 1.0);
+            let (closest, furthest) = IDLE_SIGHTS;
+            self.idle_sight = closest * (furthest / closest).powf(random());
         }
-        let looks_at = match self.hologram.focus() {
+        let (looks_at, sight) = match self.hologram.focus() {
             // The game is in front of it, with its left on the right of the user.
-            Some(focus) if self.glance.x < 1.0 - 2.0 * LOOKS_UP => Vector2::new(focus.x, -focus.y),
-            Some(_) => Vector2::ZERO,
-            None => self.glance,
+            Some(focus) if self.glance.x < 1.0 - 2.0 * LOOKS_UP => {
+                (Vector2::new(focus.x, -focus.y), camera::PICTURE)
+            }
+            Some(_) => (Vector2::ZERO, camera::USER),
+            None if self.hologram.shown() != Shown::Ring => (self.glance, camera::PICTURE),
+            // The less it is to move, the closer it stays to the user with its eye, too.
+            None => {
+                let away = (self.idle_sight / camera::USER).powf(self.look.movement.min(1.0));
+                (self.glance, camera::USER * away)
+            }
+        };
+        self.sight = match self.travel {
+            Travel::Flying { .. } => camera::FAR,
+            _ if is_held && sight != camera::PICTURE => camera::USER,
+            _ => sight,
         };
         let goal = looks_at * reach * self.look.movement;
         let rate = if self.still { STILL_RATE } else { TURN_RATE };
@@ -313,8 +377,9 @@ impl Drone {
     fn project(&mut self, delta: f32) {
         self.hologram.show(self.mood.act(), self.speaking);
         if let Some(picture) = self.hologram.after(delta) {
-            let projector = self.projector.get_global_position();
-            projected(&picture, &mut self.picture, &mut self.rays, projector);
+            let projectors = projectors(&self.ring);
+            projected(&picture, &mut self.picture, &mut self.rays, projectors);
+            self.see(0, picture);
         }
         let now = self.lights;
         let rate = if self.voice_goal > now.voice {
@@ -352,11 +417,12 @@ impl Drone {
             self.hint_drawn = 0.0;
             let sign = hint.and_then(signs::of);
             self.hint.set_visible(sign.is_some());
-            if let Some(sign) = sign {
-                let projector = self.projector.get_global_position();
-                let sign = signs::small(sign);
-                projected(&sign, &mut self.hint, &mut self.hint_rays, projector);
+            let sign = sign.map(signs::small).unwrap_or_default();
+            if !sign.is_empty() {
+                let projectors = projectors(&self.ring);
+                projected(&sign, &mut self.hint, &mut self.hint_rays, projectors);
             }
+            self.see(1, sign);
         } else if self.hint_drawn >= 1.0 {
             return;
         }
@@ -364,6 +430,85 @@ impl Drone {
         let drawn = self.hint_drawn.to_variant();
         for mesh in [&mut self.hint, &mut self.hint_rays] {
             mesh.set_instance_shader_parameter("drawn", &drawn);
+        }
+    }
+
+    /// Moves the camera to where it sees best what Riggy looks at, and draws the hologram for the user on the glass.
+    fn focus(&mut self, delta: f32) {
+        self.focus = self.focus.towards(self.sight, delta);
+        let user = self.user().map(|user| self.base().to_local(user));
+        let eye = eye_in_front(user.unwrap_or(Vector3::BACK));
+        let size = match (self.hologram.shown(), self.hinted) {
+            (Shown::Picture, _) => 1.0,
+            (_, None) => 1.0 - RING_SHRINKS * self.focus.place,
+            (_, Some(_)) => RING_BESIDE_HINT * (1.0 - RING_SHRINKS * self.focus.place),
+        };
+        let now = Optics {
+            eye,
+            focus: self.focus.place,
+            size,
+        };
+        if self.optics.replace(now) == Some(now) {
+            return;
+        }
+        let turned = Vector3::new(0.0, 0.0, self.focus.turn());
+        self.ring.set_rotation(turned);
+        self.barrel
+            .set_position(Vector3::new(0.0, 0.0, self.focus.front()));
+        for mesh in [&mut self.picture, &mut self.rays] {
+            mesh.set_instance_shader_parameter("size", &now.size.to_variant());
+        }
+        for mesh in [&mut self.rays, &mut self.hint_rays] {
+            mesh.set_instance_shader_parameter("focus", &now.focus.to_variant());
+        }
+        for mesh in [
+            &mut self.picture,
+            &mut self.rays,
+            &mut self.hint,
+            &mut self.hint_rays,
+        ] {
+            mesh.set_instance_shader_parameter("eye", &now.eye.to_variant());
+        }
+    }
+
+    /// Where the camera of the scene is, through which the user sees it.
+    fn user(&self) -> Option<Vector3> {
+        let camera = self.base().get_viewport()?.get_camera_3d()?;
+        Some(camera.get_global_position())
+    }
+
+    /// The hologram shows something else from now on.
+    fn see(&mut self, number: usize, picture: Picture) {
+        self.seen[number] = picture;
+        for (goal, (lid, is_upper)) in self
+            .lid_goals
+            .iter_mut()
+            .zip(self.lids.iter().zip([true, false]))
+        {
+            let limits = self.seen.iter().map(|seen| lid.limit(seen, is_upper));
+            *goal = limits.fold(f32::INFINITY, f32::min);
+        }
+    }
+
+    /// Stops the eyelids before they cover the hologram. Runs after their animations (`process_priority` in `riggy.tscn`).
+    fn hold_lids(&mut self, delta: f32) {
+        let user = self.user().map(|user| self.body.to_local(user));
+        let user = user.unwrap_or(Vector3::BACK);
+        let seen_from = user.y.atan2(user.z).clamp(-LIDS_SEEN_FROM, LIDS_SEEN_FROM);
+        let before = self.lid_limits.unwrap_or(self.lid_goals);
+        let mut limits = before;
+        for (limit, goal) in limits.iter_mut().zip(self.lid_goals) {
+            *limit = eased(*limit, goal, LIDS_RATE, delta);
+        }
+        self.lid_limits = Some(limits);
+        let lids = [(&mut self.upper_lid, 1.0), (&mut self.lower_lid, -1.0)];
+        for ((lid, side), limit) in lids.into_iter().zip(limits) {
+            let limit = lids::seen_from(limit, side * seen_from);
+            let mut rotation = lid.get_rotation();
+            if side * rotation.x > limit {
+                rotation.x = side * limit;
+                lid.set_rotation(rotation);
+            }
         }
     }
 
@@ -397,17 +542,37 @@ impl Drone {
     }
 }
 
-/// Shows a picture, and the light on its way there from the projector at this place in the world.
+/// Shows a picture, and the light on its way there.
 fn projected(
     picture: &Picture,
     on: &mut Gd<MeshInstance3D>,
     rays: &mut Gd<MeshInstance3D>,
-    projector: Vector3,
+    projectors: [Vector3; 3],
 ) {
-    let projector = on.to_local(projector);
     on.set_mesh(&projection::picture(picture));
-    rays.set_mesh(&projection::rays(picture, projector));
-    rays.set_position(projector);
+    rays.set_mesh(&projection::rays(picture, projectors));
+}
+
+/// Where the light of the projectors comes from while their ring is in the middle of its way.
+fn projectors(ring: &Gd<Node3D>) -> [Vector3; 3] {
+    ["projector_0", "projector_1", "projector_2"]
+        .map(|name| ring.get_node_as::<Node3D>(name).get_position())
+}
+
+/// All corners of a mesh in the space of its origin, turned upside down if `side` is negative.
+fn corners(mesh: &Gd<MeshInstance3D>, side: f32) -> Vec<Vector3> {
+    let Some(mesh) = mesh.get_mesh() else {
+        return Vec::new();
+    };
+    let surfaces = 0..mesh.get_surface_count();
+    let corners = surfaces.flat_map(|surface| {
+        let arrays = mesh.surface_get_arrays(surface);
+        let corners = arrays.at(ArrayType::VERTEX.ord() as usize);
+        corners.to::<PackedVector3Array>().to_vec()
+    });
+    corners
+        .map(|corner| Vector3::new(corner.x, side * corner.y, corner.z))
+        .collect()
 }
 
 /// Its attitude while it flies forward to the side at this speed, as the user sees it: in profile, with its nose lowered.

@@ -1,6 +1,8 @@
 //! What every avatar can do, whatever it is and however it is built.
 
+pub mod camera;
 mod drone;
+mod lids;
 mod lights;
 mod mood;
 mod sway;

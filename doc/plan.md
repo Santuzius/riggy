@@ -266,6 +266,14 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	12. [x] State `waiting`: the agent has started something that takes longer (a script, a build, another agent) and has nothing to do until it ends. Riggy shows a clock for 20 to 30 seconds, then it is idle for 15 to 30 seconds with a small clock in the top right corner, and then it plays with itself: ball, snake and falling blocks take turns, and it follows them with its eye. The monitor shows "Waiting for a task".
 	13. [x] When Riggy is idle again after `question`, `plan` or `done`, a small question mark, sheet or tick stays in the same corner.
 	14. [x] No hologram reaches beyond the glass dome in front of the camera; a test checks all of them.
+	15. [x] A camera with a mechanism that could work, built from scratch:
+		- [x] A ring with three projectors turns by a quarter. Slanted slots in its sleeve push the camera in and out, three rails keep the camera from turning. The small lenses and the projector at the side are gone, and with them the last parts of the D.S.E.V. Drone and its credit.
+		- [x] Surfaces like inside a real lens, all drawn by a script: satin black with fine lathe lines, a matte black stepped funnel, bare steel for pins, rails, screws and teeth.
+		- [x] The camera focuses: on its own pictures it is all the way in, on the user in the middle, on something 5 m away all the way out.
+		- [x] Pictures lie on the glass dome, distorted so that they look straight for the user in front of Riggy and bend with the glass from the side.
+		- [x] Each projector draws a third of the picture. The picture stands still; when the ring turns, the projectors hand its pieces over to each other.
+		- [x] The eyelids stop before the circle or the picture. Their animations stay as they are.
+		- [x] The hologram has the colour that is chosen, without a white core, with soft edges, and the camera shines through it.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

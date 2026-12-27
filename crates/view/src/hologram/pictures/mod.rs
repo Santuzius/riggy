@@ -12,7 +12,7 @@ mod tree;
 use fastrand::Rng;
 use godot::prelude::Vector2;
 
-/// How far a picture reaches from its middle at most, so that it stays inside the glass dome in front of the camera. The dome of `riggy.glb` has a radius of 0.392; seen from the front that is 1.06 in the units of the pictures. The rest is for Riggy when it turns, since the pictures are a little in front of the edge of the dome.
+/// How far a picture reaches from its middle at most, so that it stays on the glass dome in front of the camera. The dome of `riggy.glb` has a radius of 0.392; seen from the front that is 1.06 in the units of the pictures. The rest is for users who are a little beside the middle, since the pictures are drawn on the glass for them (`dome.gdshaderinc`).
 pub const DOME: f32 = 0.95;
 
 /// A straight line with round ends; without a length it is a dot.

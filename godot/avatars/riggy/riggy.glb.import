@@ -46,35 +46,40 @@ _subresources={
 "use_external/fallback_path": "res://avatars/riggy/materials/attachments.tres",
 "use_external/path": "res://avatars/riggy/materials/attachments.tres"
 },
-"face_frame": {
+"camera_body": {
 "use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/face_frame.tres",
-"use_external/path": "res://avatars/riggy/materials/face_frame.tres"
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_body.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_body.tres"
 },
-"face_plate": {
+"camera_dark": {
 "use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/face_plate.tres",
-"use_external/path": "res://avatars/riggy/materials/face_plate.tres"
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_dark.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_dark.tres"
 },
-"face_socket": {
+"camera_edge": {
 "use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/face_socket.tres",
-"use_external/path": "res://avatars/riggy/materials/face_socket.tres"
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_edge.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_edge.tres"
+},
+"camera_glow": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_glow.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_glow.tres"
+},
+"camera_paint": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_paint.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_paint.tres"
+},
+"camera_steel": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/camera_steel.tres",
+"use_external/path": "res://avatars/riggy/materials/camera_steel.tres"
 },
 "glass": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://avatars/riggy/materials/glass.tres",
 "use_external/path": "res://avatars/riggy/materials/glass.tres"
-},
-"holo_arcs": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/holo_arcs.tres",
-"use_external/path": "res://avatars/riggy/materials/holo_arcs.tres"
-},
-"holo_marks": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/holo_marks.tres",
-"use_external/path": "res://avatars/riggy/materials/holo_marks.tres"
 },
 "lids": {
 "use_external/enabled": true,
@@ -91,6 +96,11 @@ _subresources={
 "use_external/fallback_path": "res://avatars/riggy/materials/nozzles.tres",
 "use_external/path": "res://avatars/riggy/materials/nozzles.tres"
 },
+"projector_lens": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://avatars/riggy/materials/projector_lens.tres",
+"use_external/path": "res://avatars/riggy/materials/projector_lens.tres"
+},
 "rings": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://avatars/riggy/materials/rings.tres",
@@ -101,20 +111,10 @@ _subresources={
 "use_external/fallback_path": "res://avatars/riggy/materials/shell.tres",
 "use_external/path": "res://avatars/riggy/materials/shell.tres"
 },
-"small_lens": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/small_lens.tres",
-"use_external/path": "res://avatars/riggy/materials/small_lens.tres"
-},
 "stripes": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://avatars/riggy/materials/stripes.tres",
 "use_external/path": "res://avatars/riggy/materials/stripes.tres"
-},
-"target_lens": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://avatars/riggy/materials/target_lens.tres",
-"use_external/path": "res://avatars/riggy/materials/target_lens.tres"
 },
 "valve_cap": {
 "use_external/enabled": true,

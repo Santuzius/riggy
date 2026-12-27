@@ -2,5 +2,7 @@
 
 [ext_resource type="Shader" path="res://avatars/riggy/shaders/rays.gdshader" id="shader"]
 
+; In front of the glass, whatever is closer to the camera.
 [resource]
+render_priority = 1
 shader = ExtResource("shader")
