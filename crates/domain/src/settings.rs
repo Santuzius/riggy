@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::language::Language;
 use crate::look::Look;
+use crate::speech::ServerState;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -182,6 +183,13 @@ impl Default for SpeechSettings {
     }
 }
 
+impl SpeechSettings {
+    /// Whether texts are heard, with the speech server in this state. One that still starts speaks them later.
+    pub fn have_voice(&self, server: &ServerState) -> bool {
+        self.on && !matches!(server, ServerState::Failed(_))
+    }
+}
+
 /// How finely the voice model is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -323,8 +331,9 @@ pub struct MascotSettings {
     pub card: GraphicsCard,
     /// It gets light in the colours of what is next to it on the screen, where the desktop tells them.
     pub desktop_light: bool,
-    /// A text bubble shows for a while what an agent has said.
-    pub bubbles: bool,
+    /// When a text bubble shows for a while what an agent has said.
+    #[serde(deserialize_with = "bubbles")]
+    pub bubbles: Bubbles,
     /// The size of its letters in pixels.
     pub bubble_text: u32,
     /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
@@ -351,11 +360,46 @@ impl Default for MascotSettings {
             flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
-            bubbles: true,
+            bubbles: Bubbles::Always,
             bubble_text: 17,
             places: Vec::new(),
         }
     }
+}
+
+/// When there are text bubbles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Bubbles {
+    Always,
+    /// Only while no voice is heard.
+    WithoutVoice,
+    Never,
+}
+
+impl Bubbles {
+    pub fn are_shown(self, has_voice: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::WithoutVoice => !has_voice,
+            Self::Never => false,
+        }
+    }
+}
+
+/// Up to version 0.9 bubbles were only on or off.
+fn bubbles<'de, D: Deserializer<'de>>(written: D) -> Result<Bubbles, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        Switch(bool),
+        Choice(Bubbles),
+    }
+    Ok(match Written::deserialize(written)? {
+        Written::Switch(true) => Bubbles::Always,
+        Written::Switch(false) => Bubbles::Never,
+        Written::Choice(bubbles) => bubbles,
+    })
 }
 
 /// The window of the room as the user has left it.
@@ -469,5 +513,18 @@ mod tests {
         assert_eq!(present.view.shown, View::Off);
         assert_ne!(present.view.click_through, before.view.click_through);
         assert_eq!(now.changes_since(&now), []);
+    }
+
+    #[test]
+    fn bubbles_stand_in_for_a_missing_voice() {
+        let mut speech = SpeechSettings::default();
+        let shown = |speech: &SpeechSettings, server| {
+            Bubbles::WithoutVoice.are_shown(speech.have_voice(&server))
+        };
+        assert!(!shown(&speech, ServerState::Ready));
+        assert!(!shown(&speech, ServerState::Starting));
+        assert!(shown(&speech, ServerState::Failed("no model".into())));
+        speech.on = false;
+        assert!(shown(&speech, ServerState::Off));
     }
 }

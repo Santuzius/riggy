@@ -131,7 +131,7 @@ fn replace(file: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use riggy_domain::language::Language;
-    use riggy_domain::settings::View;
+    use riggy_domain::settings::{Bubbles, View};
 
     use super::*;
 
@@ -178,6 +178,18 @@ mod tests {
         assert!(settings.start.at_login);
         assert!(!settings.speech.on);
         assert_eq!(settings.view, Settings::default().view);
+    }
+
+    #[test]
+    fn bubbles_were_only_on_or_off_once() {
+        let bubbles = |written: &str| {
+            let text = format!("[view.mascot]\nbubbles = {written}\n");
+            stored_settings(&text, false).map(|settings| settings.view.mascot.bubbles)
+        };
+        assert_eq!(bubbles("true").unwrap(), Bubbles::Always);
+        assert_eq!(bubbles("false").unwrap(), Bubbles::Never);
+        assert_eq!(bubbles("\"without-voice\"").unwrap(), Bubbles::WithoutVoice);
+        assert!(bubbles("\"sometimes\"").is_err());
     }
 
     #[test]

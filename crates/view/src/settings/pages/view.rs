@@ -1,6 +1,6 @@
 //! Where Riggy is seen.
 
-use riggy_domain::settings::{GraphicsCard, MascotSettings, View};
+use riggy_domain::settings::{Bubbles, GraphicsCard, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 use crate::start;
@@ -14,6 +14,11 @@ const VIEWS: [(&str, View); 3] = [
 const CARDS: [(&str, GraphicsCard); 2] = [
     ("The power-saving one", GraphicsCard::PowerSaving),
     ("The strongest one", GraphicsCard::Strongest),
+];
+const BUBBLES: [(&str, Bubbles); 3] = [
+    ("Always", Bubbles::Always),
+    ("Only when speech is off", Bubbles::WithoutVoice),
+    ("Never", Bubbles::Never),
 ];
 /// The largest mascot of the slider, so that it does not cover the settings; the wheel goes further.
 const LARGEST: f32 = 800.0;
@@ -55,9 +60,10 @@ pub fn page(desk: SharedDesk) -> Page {
     page.choice("Graphics card", "On computers with two", &CARDS, |s| {
         &mut s.view.mascot.card
     });
-    page.switch(
+    page.choice(
         "Text bubbles",
-        "What an agent says can also be read above Riggy, for half a minute",
+        "What an agent says can be read above Riggy, for half a minute",
+        &BUBBLES,
         |s| &mut s.view.mascot.bubbles,
     );
     let text = Scale {

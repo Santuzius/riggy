@@ -20,7 +20,8 @@ use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::DesktopLight;
 use riggy_domain::screens::{Area, Surroundings};
-use riggy_domain::settings::{Change, MascotSettings, View, ViewSettings};
+use riggy_domain::settings::{Bubbles, Change, MascotSettings, SpeechSettings, View, ViewSettings};
+use riggy_domain::speech::ServerState;
 
 use self::bubble::Bubble;
 use self::flight::Flight;
@@ -106,6 +107,9 @@ pub struct MascotWindow {
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
+    speech: SpeechSettings,
+    #[init(val = ServerState::Off)]
+    server: ServerState,
     click_through: bool,
     /// Where the mouse was when it turned Riggy last. None while the user does not turn it.
     turning: Option<Vector2>,
@@ -198,11 +202,9 @@ impl Habitat for MascotWindow {
             }
             self.windows.let_clicks_through(click_through);
         }
-        let has_bubbles = mascot.bubbles && self.windows.exist();
-        let mut bubble = self.bubble.bind_mut();
-        bubble.switch(has_bubbles);
-        bubble.write_in(mascot.bubble_text as i32);
-        drop(bubble);
+        self.switch_bubbles(mascot.bubbles);
+        let letters = mascot.bubble_text as i32;
+        self.bubble.bind_mut().write_in(letters);
         if self.exit.take().is_some() {
             self.fly_home();
         }
@@ -324,6 +326,16 @@ impl Habitat for MascotWindow {
     }
 
     fn hear(&mut self, event: &Event) {
+        match event {
+            Event::Settings(settings) => self.speech = settings.speech.clone(),
+            Event::Offer(offer) if offer.server != self.server => {
+                self.server = offer.server.clone();
+                if let Some(mascot) = &self.settings {
+                    self.switch_bubbles(mascot.bubbles);
+                }
+            }
+            _ => {}
+        }
         let mut bubble = self.bubble.bind_mut();
         match event {
             Event::Shown(Some(present)) if !present.known => bubble.say(&present.session.text),
@@ -510,6 +522,12 @@ impl MascotWindow {
         let light = area.and_then(|_| self.desktop.light());
         let light = light.unwrap_or_default().vivid(VIVID);
         self.side_shining.fade(light, delta);
+    }
+
+    fn switch_bubbles(&mut self, bubbles: Bubbles) {
+        let are_shown = bubbles.are_shown(self.speech.have_voice(&self.server));
+        let on = are_shown && self.windows.exist();
+        self.bubble.bind_mut().switch(on);
     }
 
     /// Keeps the bubble at Riggy.
