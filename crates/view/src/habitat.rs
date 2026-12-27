@@ -1,5 +1,6 @@
 //! Where an avatar lives: on the desktop or in a room.
 
+use godot::builtin::Vector2;
 use godot::classes::display_server::HandleType;
 use godot::classes::{DisplayServer, Engine};
 use godot::obj::Singleton;
@@ -27,6 +28,10 @@ pub trait Habitat {
     fn is_turned(&self) -> bool;
     /// How Riggy moves at this moment.
     fn travel(&self) -> Travel;
+    /// Where something is that catches its eye if it has nothing else to do: to the right and up, as the user sees it, in its own sizes.
+    fn noticed(&self) -> Option<Vector2> {
+        None
+    }
     /// How much light is around Riggy; 1 is that of a white screen.
     fn brightness(&self) -> f32;
     /// Riggy looks to where it flies, so it can go there now.

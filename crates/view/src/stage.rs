@@ -63,6 +63,7 @@ impl INode3D for Stage {
         habitat.set_lively(avatar.is_lively());
         avatar.hold_still(self.still || habitat.is_turned());
         avatar.travel(habitat.travel());
+        avatar.notice(habitat.noticed());
         avatar.see_light(habitat.brightness());
         if avatar.is_on_course() {
             habitat.set_off();

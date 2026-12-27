@@ -64,6 +64,8 @@ pub trait AvatarRig {
     fn hold_still(&mut self, still: bool);
     /// Is carried over the screen like this.
     fn travel(&mut self, travel: Travel);
+    /// Something is there that catches its eye while it is idle: to the right and up, as the user sees it, in the avatar's own sizes.
+    fn notice(&mut self, place: Option<Vector2>);
     /// Whether it has turned far enough to where it flies to set off.
     fn is_on_course(&self) -> bool;
     fn dress(&mut self, look: &Look);

@@ -11,12 +11,11 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use zbus::blocking::Connection as Bus;
 
+use super::scripts::KWinScript;
 use super::{Outcome, atom};
 
 /// How long a window manager may take to show a new window.
 const WINDOW_START: Duration = Duration::from_secs(20);
-/// How long KWin gets to read and run a script.
-const SCRIPT_START: Duration = Duration::from_millis(500);
 
 /// The mask of messages to the window manager.
 fn to_manager() -> EventMask {
@@ -92,39 +91,13 @@ pub(super) fn set_hints(window: u32) -> Outcome<()> {
     Ok(())
 }
 
-/// KWin ignores the desktop a window asks for, so it gets a script that sets it, runs once and is not installed.
+/// KWin ignores the desktop a window asks for, so it gets a script that sets it and runs once.
 pub(super) fn show_on_all_desktops(file: &Path) -> Outcome<()> {
-    const SERVICE: Option<&str> = Some("org.kde.KWin");
-    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
     let bus = Bus::session()?;
     let script = format!(
         "for (const window of workspace.windowList()) if (window.pid === {}) window.onAllDesktops = true;",
         std::process::id()
     );
-    file.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-    std::fs::write(file, script)?;
     // Two windows may ask at the same time, each with a file of its own.
-    let path = file.to_string_lossy();
-    let name = &path;
-    bus.call_method(
-        SERVICE,
-        "/Scripting",
-        SCRIPTING,
-        "loadScript",
-        &(path.as_ref(), name.as_ref()),
-    )?;
-    // Runs every loaded script that does not run yet. Not the script's own `run`: KWin numbers scripts by how many are loaded, so after one has been unloaded two can have the same number, and the wrong one would be asked.
-    let ran = bus.call_method(SERVICE, "/Scripting", SCRIPTING, "start", &());
-    // KWin reads the file after its answer.
-    std::thread::sleep(SCRIPT_START);
-    bus.call_method(
-        SERVICE,
-        "/Scripting",
-        SCRIPTING,
-        "unloadScript",
-        &name.as_ref(),
-    )?;
-    std::fs::remove_file(file)?;
-    ran?;
-    Ok(())
+    KWinScript::run(&bus, file, &script).map(drop)
 }

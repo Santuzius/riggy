@@ -32,6 +32,13 @@ const WORKING_GLANCE: Vector2 = Vector2::new(0.2, 0.08);
 /// How far it turns after what happens at the edge of its game, and how often it looks at the user instead, from 0 to 1.
 const WATCHING: Vector2 = Vector2::new(0.2, 0.14);
 const LOOKS_UP: f32 = 0.25;
+/// How far it turns at most after what catches its eye, to the side and up or down, in radians, and how far away that is when it does half of it, in its own sizes.
+const NOTICING: Vector2 = Vector2::new(0.95, 0.6);
+const NOTICED: f32 = 0.4;
+/// How far that may be from where the user has turned it.
+const NOTICING_LIMIT: Vector2 = Vector2::new(1.3, 0.8);
+/// How far the camera looks then, in metres, for something right in front of it and for each of its own sizes beside.
+const NOTICED_SIGHT: (f32, f32) = (0.2, 0.2);
 /// How far away is what it looks at while it is idle, in metres, at least and at most.
 const IDLE_SIGHTS: (f32, f32) = (0.5, camera::FAR);
 /// How much smaller the ring is when the camera looks as far as it can: the further away something is, the less of it the camera sees.
@@ -41,6 +48,8 @@ const RING_BESIDE_HINT: f32 = 0.85;
 /// How fast it turns by itself, and when the user wants it to look straight ahead.
 const TURN_RATE: f32 = 3.5;
 const STILL_RATE: f32 = 7.0;
+/// The same while it follows what catches its eye.
+const NOTICING_RATE: f32 = 5.0;
 
 /// How far it looks up or down, turns and leans to where it flies, in radians, when it is very fast.
 const FLIGHT: Vector3 = Vector3::new(0.35, 0.7, 0.4);
@@ -129,6 +138,8 @@ pub struct Drone {
     speaking: bool,
     still: bool,
     travel: Travel,
+    /// Where something is that it would look at if it were idle: to the right and up.
+    noticed: Option<Vector2>,
     /// How far it has turned to where it flies, from 0 to 1, and which side that is.
     course: Glide,
     to_the_right: bool,
@@ -226,7 +237,7 @@ impl AvatarRig for Drone {
     }
 
     fn is_lively(&self) -> bool {
-        self.speaking || self.mood.act().is_lively()
+        self.speaking || self.mood.act().is_lively() || self.follows().is_some()
     }
 
     fn speak(&mut self, speaking: bool) {
@@ -243,6 +254,16 @@ impl AvatarRig for Drone {
 
     fn travel(&mut self, travel: Travel) {
         self.travel = travel;
+    }
+
+    fn notice(&mut self, place: Option<Vector2>) {
+        if self.follows().is_some() && place.is_none() {
+            // Looks at the user again before it glances anywhere else.
+            self.glance = Vector2::ZERO;
+            self.idle_sight = camera::USER;
+            self.next_glance = GLANCES.0;
+        }
+        self.noticed = place;
     }
 
     fn is_on_course(&self) -> bool {
@@ -309,6 +330,17 @@ impl Drone {
         }
     }
 
+    /// Whether it may not look anywhere but at the user.
+    fn is_held(&self) -> bool {
+        self.still || self.speaking || self.travel != Travel::default()
+    }
+
+    /// What catches its eye, if it has time for it.
+    fn follows(&self) -> Option<Vector2> {
+        let is_free = self.act() == Act::Idle && !self.is_held();
+        self.noticed.filter(|_| is_free)
+    }
+
     /// Whether it flies, or turns to where it will. Before it leaves, its hologram becomes the ring.
     fn flies(&self) -> bool {
         let is_flying = matches!(self.travel, Travel::Flying { .. });
@@ -337,7 +369,7 @@ impl Drone {
 
     /// Turns to where it looks. The user has turned it so that it sees them when it looks straight ahead.
     fn turn(&mut self, delta: f32) {
-        let is_held = self.still || self.speaking || self.travel != Travel::default();
+        let is_held = self.is_held();
         let reach = match self.act() {
             _ if is_held => Vector2::ZERO,
             Act::Shows(AgentState::Question | AgentState::Plan) => Vector2::ZERO,
@@ -374,14 +406,21 @@ impl Drone {
         } else {
             sight
         };
-        let goal = looks_at * reach * self.look.movement;
-        let rate = if self.still { STILL_RATE } else { TURN_RATE };
+        let turned = self.base().get_global_basis().orthonormalized();
+        let mut goal = looks_at * reach * self.look.movement;
+        let mut rate = if self.still { STILL_RATE } else { TURN_RATE };
+        if let Some(place) = self.follows() {
+            let (closest, further) = NOTICED_SIGHT;
+            self.sight = closest + further * place.length();
+            // Whoever wants it to move less than half as much as designed wants it to follow less, too.
+            goal = turned_to(place, turned) * (2.0 * self.look.movement).min(1.0);
+            rate = NOTICING_RATE;
+        }
         self.to_the_left = self.to_the_left.towards(goal.x, rate, delta);
         self.down = self.down.towards(goal.y, rate, delta);
         let rotation = Vector3::new(self.down.place, self.to_the_left.place, 0.0);
         let looks = Basis::from_euler(EulerOrder::YXZ, rotation);
         // The user sees it lean to where it hovers, wherever it looks.
-        let turned = self.base().get_global_basis().orthonormalized();
         let speed = self.travel.speed();
         let hovers = leaning(speed) * turned * looks;
         if let Travel::Flying { to_the_right, .. } = self.travel {
@@ -652,6 +691,16 @@ fn leaning(flight: Vector2) -> Basis {
     Basis::from_axis_angle(axis, turn.length())
 }
 
+/// How far it turns to its left and down to look at something that the user sees that far to the right and up of it, when the user has turned it like this.
+fn turned_to(place: Vector2, turned: Basis) -> Vector2 {
+    let seen = Vector2::new(place.x, -place.y) * NOTICING / (NOTICED + place.length());
+    let seen = Basis::from_euler(EulerOrder::YXZ, Vector3::new(seen.y, seen.x, 0.0));
+    let ahead = turned.transposed() * seen * Vector3::BACK;
+    let to_the_left = ahead.x.atan2(ahead.z);
+    let down = -ahead.y.clamp(-1.0, 1.0).asin();
+    Vector2::new(to_the_left, down).clamp(-NOTICING_LIMIT, NOTICING_LIMIT)
+}
+
 /// All meshes below `node`.
 fn meshes(node: &Gd<Node>) -> Vec<Gd<MeshInstance3D>> {
     let own = node.clone().try_cast::<MeshInstance3D>().ok();
@@ -666,4 +715,29 @@ fn linear(colour: Rgb) -> Vector3 {
     let [red, green, blue] = colour.channels();
     let linear = Color::from_rgb(red, green, blue).srgb_to_linear();
     Vector3::new(linear.r, linear.g, linear.b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_looks_where_the_user_sees_something_however_it_is_turned() {
+        for side in [-0.5_f32, 0.0, 0.3] {
+            let turned = Basis::from_axis_angle(Vector3::UP, side);
+            for (place, direction) in [
+                (Vector2::new(0.8, 0.0), 1.0),
+                (Vector2::ZERO, 0.0),
+                (Vector2::new(-0.8, 0.0), -1.0),
+            ] {
+                let angles = turned_to(place, turned);
+                let seen = side + angles.x;
+                assert!((seen - direction * 0.95 * 2.0 / 3.0).abs() < 1e-4);
+                assert!(angles.y.abs() < 1e-4);
+            }
+        }
+        assert!(turned_to(Vector2::new(0.0, 0.5), Basis::IDENTITY).y < -0.2);
+        let away = turned_to(Vector2::ZERO, Basis::from_axis_angle(Vector3::UP, 3.0));
+        assert_eq!(away.x.abs(), NOTICING_LIMIT.x);
+    }
 }

@@ -371,6 +371,8 @@ pub struct MascotSettings {
     pub card: GraphicsCard,
     /// It gets light in the colours of what is next to it on the screen, where the desktop tells them.
     pub desktop_light: bool,
+    /// It looks at the mouse pointer while that is near and it has nothing else to do, where the desktop tells the place.
+    pub look_at_pointer: bool,
     /// When a text bubble shows for a while what an agent has said.
     #[serde(deserialize_with = "bubbles")]
     pub bubbles: Bubbles,
@@ -400,6 +402,7 @@ impl Default for MascotSettings {
             flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
+            look_at_pointer: true,
             bubbles: Bubbles::Always,
             bubble_text: 17,
             places: Vec::new(),

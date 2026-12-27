@@ -97,6 +97,13 @@ pub fn page(desk: SharedDesk) -> Page {
             |s| &mut s.view.mascot.desktop_light,
         );
     }
+    if start::pointer().is_offered() {
+        page.switch(
+            "Look at the mouse pointer",
+            "While it is near and Riggy has nothing else to do",
+            |s| &mut s.view.mascot.look_at_pointer,
+        );
+    }
     let desk = page.desk();
     let mut home = page.button(
         "Place and direction",

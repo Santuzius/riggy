@@ -1,5 +1,6 @@
 //! The window of the mascot: its place, its size and what the mouse does to it.
 
+mod attention;
 mod bubble;
 mod flight;
 mod moves;
@@ -18,13 +19,14 @@ use godot::classes::{
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
-use riggy_domain::ports::DesktopLight;
+use riggy_domain::ports::{DesktopLight, Pointer};
 use riggy_domain::screens::{Area, Scheme, Surroundings};
 use riggy_domain::settings::{
     Bubbles, Change, Colours, MascotSettings, SpeechSettings, View, ViewSettings,
 };
 use riggy_domain::speech::{ServerState, Spoken};
 
+use self::attention::{Attention, NEAR};
 use self::bubble::Bubble;
 use self::flight::Flight;
 use self::outline::Outline;
@@ -106,6 +108,13 @@ pub struct MascotWindow {
     desktop: OnReady<Box<dyn DesktopLight>>,
     /// The part of the desktop that shines on Riggy now.
     lit_from: Option<Area>,
+    #[init(val = OnReady::manual())]
+    pointer: OnReady<Box<dyn Pointer>>,
+    /// Where the pointer is near enough to be looked at.
+    noticed_in: Option<Area>,
+    attention: Attention,
+    /// What Riggy looks at, to its right and up as the user sees it, in its own sizes.
+    noticed: Option<Vector2>,
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
@@ -155,6 +164,7 @@ impl INode for MascotWindow {
             .init(Lights::below(&self.lights, self.world.get_environment()));
         self.side_shining.init(SideLights::below(&self.side_lights));
         self.desktop.init(start::desktop_light());
+        self.pointer.init(start::pointer());
         let input = self.to_gd().callable("handle");
         self.large_window.connect("window_input", &input);
         self.figure.set_visible(false);
@@ -168,6 +178,7 @@ impl INode for MascotWindow {
         self.enter();
         self.fly(delta as f32);
         self.take_light(delta as f32);
+        self.look_around(delta as f32);
         self.show_bubble(delta as f32);
         if self.figure.is_visible() {
             self.windows.keep_moves_quiet();
@@ -300,6 +311,10 @@ impl Habitat for MascotWindow {
             },
             None => Travel::Hovering(speed),
         }
+    }
+
+    fn noticed(&self) -> Option<Vector2> {
+        self.noticed
     }
 
     fn brightness(&self) -> f32 {
@@ -534,6 +549,30 @@ impl MascotWindow {
         let light = area.and_then(|_| self.desktop.light());
         let light = light.unwrap_or_default().vivid(VIVID);
         self.side_shining.fade(light, delta);
+    }
+
+    /// Looks where the mouse pointer is, if the user wants that. Only a Riggy that stays where it is does, so the area seldom changes.
+    fn look_around(&mut self, delta: f32) {
+        let is_wanted = self
+            .settings
+            .as_ref()
+            .is_some_and(|kept| kept.look_at_pointer)
+            && self.figure.is_visible()
+            && self.windows.rest()
+            && self.entrance.is_none()
+            && !self.is_handled()
+            && !self.surroundings.locked;
+        let middle = self.middle();
+        let area = is_wanted.then(|| {
+            let side = (self.size * 2.0 * NEAR) as i32;
+            Area::around(whole(middle), side)
+        });
+        if area != self.noticed_in {
+            self.noticed_in = area;
+            self.pointer.watch(area);
+        }
+        let place = self.pointer.place();
+        self.noticed = self.attention.after(place, middle, self.size, delta);
     }
 
     /// Whether the desktop says that its colours are dark.

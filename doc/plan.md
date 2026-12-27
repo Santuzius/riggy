@@ -301,12 +301,12 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Option, on by default: Riggy also wakes without a greeting as soon as an agent has something to say. Only a message counts, not the connection: programs such as Zed connect for every open chat.
 		- [x] "Start automatically: With the first agent" is gone: the first agent always starts Riggy's process, which then waits asleep, as it does after a login.
 		- [x] Closing Riggy's window also puts it to sleep.
-	26. [ ] An idle Riggy on the desktop looks at the mouse pointer while it is near.
-		- [ ] Near is closer than about one width of Riggy. Head and camera follow gently; when the pointer leaves or rests for a few seconds, Riggy looks at the user again.
-		- [ ] Speaking, questions, plans and games go first, so that the hologram can be read.
-		- [ ] Switch "Look at the mouse pointer" on the page "View", on by default, shown on Plasma only at first.
-		- [ ] The place comes from a small script that Riggy hands to KWin while it runs: `workspace.cursorPosChanged`, at most 20 times a second, `callDBus` to the view. Tried with KWin 6.8.4: every place arrived. Asking the X server is not enough, since it does not notice the pointer over Wayland windows. The script has to go when the view ends or crashes, and should report nothing while the pointer is far away.
-	27. [ ] The test `a_closed_bubble_ends_its_text_and_leaves_the_others` fails now and then on GitHub (2 instead of 3 spoken texts, run 52096850157). Find the cause before the next pre-release: only the test, or a text that is really lost.
+	26. [x] An idle Riggy on the desktop looks at the mouse pointer while it is near.
+		- [x] Near is closer than about one width of Riggy. Head and camera follow gently; when the pointer leaves or rests for a few seconds, Riggy looks at the user again.
+		- [x] Speaking, questions, plans and games go first, so that the hologram can be read.
+		- [x] Switch "Look at the mouse pointer" on the page "View", on by default, shown on Plasma only at first.
+		- [x] The place comes from a small script that Riggy hands to KWin while it runs: `workspace.cursorPosChanged`, at most 20 times a second, `callDBus` to the view. Tried with KWin 6.8.4: every place arrived. Asking the X server is not enough, since it does not notice the pointer over Wayland windows. It reports nothing while the pointer is far away, goes when Riggy leaves, and unloads itself after a crash.
+	27. [x] The test `a_closed_bubble_ends_its_text_and_leaves_the_others` fails now and then on GitHub (2 instead of 3 spoken texts, run 52096850157). Only the test was wrong: it counted the texts before the server had got the last one. No text was lost.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

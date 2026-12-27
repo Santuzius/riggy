@@ -1,11 +1,11 @@
 //! Where the view's process starts: the only place that chooses adapters.
 
 use riggy_domain::messages::Client;
-use riggy_domain::ports::{CoreLink, DesktopLight, LinkClosed, WindowManager};
+use riggy_domain::ports::{CoreLink, DesktopLight, LinkClosed, Pointer, WindowManager};
 use riggy_infrastructure::core_socket::CoreSocket;
 use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::view::SETTINGS_VARIABLE;
-use riggy_infrastructure::window_manager::{self, KWinLight, X11Desktop};
+use riggy_infrastructure::window_manager::{self, KWinLight, KWinPointer, X11Desktop};
 
 /// The options with which Godot opens no window or the editor.
 const WITHOUT_MASCOT: [&str; 4] = ["--headless", "--import", "--editor", "-e"];
@@ -52,6 +52,10 @@ pub fn window_manager() -> Box<dyn WindowManager> {
 
 pub fn desktop_light() -> Box<dyn DesktopLight> {
     Box::new(KWinLight::new())
+}
+
+pub fn pointer() -> Box<dyn Pointer> {
+    Box::new(KWinPointer::new(&folders::runtime()))
 }
 
 /// Where the room of this process comes from.

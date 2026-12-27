@@ -1,0 +1,59 @@
+//! What catches Riggy's eye on the desktop: the mouse pointer, while it moves near it.
+
+use godot::builtin::Vector2;
+
+/// The furthest place that counts as near, from the middle of Riggy in its own sizes. That is about one width beside it.
+pub const NEAR: f32 = 1.5;
+/// How long a resting pointer stays interesting, in seconds.
+const INTERESTING: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Attention {
+    /// Where the pointer was last, and for how many seconds.
+    seen: Option<((i32, i32), f32)>,
+}
+
+impl Attention {
+    /// What Riggy looks at `delta` seconds later while the pointer is at `place`: how far it is to the right and up, in the sizes of Riggy.
+    pub fn after(
+        &mut self,
+        place: Option<(i32, i32)>,
+        middle: Vector2,
+        size: f32,
+        delta: f32,
+    ) -> Option<Vector2> {
+        let rests = match (self.seen, place) {
+            (Some((before, rests)), Some(now)) if before == now => rests + delta,
+            _ => 0.0,
+        };
+        self.seen = place.map(|place| (place, rests));
+        let (x, y) = place?;
+        let away = (Vector2::new(x as f32, y as f32) - middle) / size.max(1.0);
+        let is_interesting = away.length() < NEAR && rests < INTERESTING;
+        is_interesting.then_some(Vector2::new(away.x, -away.y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIDDLE: Vector2 = Vector2::new(1000.0, 500.0);
+
+    #[test]
+    fn only_a_near_pointer_counts() {
+        let look = |place| Attention::default().after(place, MIDDLE, 400.0, 0.1);
+        assert_eq!(look(Some((1200, 700))), Some(Vector2::new(0.5, -0.5)));
+        assert_eq!(look(Some((1700, 500))), None);
+        assert_eq!(look(None), None);
+    }
+
+    #[test]
+    fn a_resting_pointer_gets_boring_until_it_moves() {
+        let mut attention = Attention::default();
+        let mut look = |x| attention.after(Some((x, 500)), MIDDLE, 400.0, 1.0);
+        let looked = (0..10).filter(|_| look(900).is_some()).count();
+        assert_eq!(looked, 4);
+        assert!(look(901).is_some());
+    }
+}

@@ -69,6 +69,16 @@ pub trait DesktopLight {
     fn light(&self) -> Option<SideLight>;
 }
 
+/// Where the mouse pointer is while it is near the mascot, whatever window it is over.
+pub trait Pointer {
+    /// Whether this desktop tells it.
+    fn is_offered(&self) -> bool;
+    /// Watches this area from now on, or nothing. Returns at once.
+    fn watch(&self, area: Option<Area>);
+    /// Where it was a moment ago; none outside of the area.
+    fn place(&self) -> Option<(i32, i32)>;
+}
+
 /// Whether Riggy starts together with the desktop.
 pub trait Autostart: Send + Sync {
     fn set(&self, on: bool) -> Result<(), String>;
