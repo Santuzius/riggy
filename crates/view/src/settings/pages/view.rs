@@ -103,6 +103,18 @@ pub fn page(desk: SharedDesk) -> Page {
             "While it is near and Riggy has nothing else to do",
             |s| &mut s.view.mascot.look_at_pointer,
         );
+        let distance = Scale {
+            from: MascotSettings::POINTER_DISTANCES.0,
+            to: MascotSettings::POINTER_DISTANCES.1,
+            step: 0.05,
+            written: |value| format!("{value:.2} ×"),
+        };
+        page.slider(
+            "Distance of the pointer",
+            "How far from the middle of Riggy it is noticed, in widths of Riggy",
+            distance,
+            |s| &mut s.view.mascot.pointer_distance,
+        );
     }
     let desk = page.desk();
     let mut home = page.button(

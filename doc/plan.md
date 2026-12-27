@@ -307,6 +307,12 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Switch "Look at the mouse pointer" on the page "View", on by default, shown on Plasma only at first.
 		- [x] The place comes from a small script that Riggy hands to KWin while it runs: `workspace.cursorPosChanged`, at most 20 times a second, `callDBus` to the view. Tried with KWin 6.8.4: every place arrived. Asking the X server is not enough, since it does not notice the pointer over Wayland windows. It reports nothing while the pointer is far away, goes when Riggy leaves, and unloads itself after a crash.
 	27. [x] The test `a_closed_bubble_ends_its_text_and_leaves_the_others` fails now and then on GitHub (2 instead of 3 spoken texts, run 52096850157). Only the test was wrong: it counted the texts before the server had got the last one. No text was lost.
+	28. [x] Riggy turns fully to the mouse pointer in all directions, also when it is above, below or right over Riggy. Up and down it turned much less than to the sides.
+	29. [x] Riggy notices the pointer only from half as far: three quarters of its width from its middle. Slider "Distance of the pointer" on the page "View".
+	30. [x] Riggy jerked while it was dragged and while it flew to its place after that, the more the larger it was.
+		- [x] Cause: the window moved only with each new picture, and the Intel chip managed only 14 a second at 585 pixels. The three lamps with an area took nearly all of the time.
+		- [x] Spots that look almost the same take their place: 8 instead of 29 ms per picture, and at rest 15 instead of 46 % of the chip.
+		- [x] The window moves by a clock of its own, so it flies evenly even when the pictures come late.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

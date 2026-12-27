@@ -32,11 +32,10 @@ const WORKING_GLANCE: Vector2 = Vector2::new(0.2, 0.08);
 /// How far it turns after what happens at the edge of its game, and how often it looks at the user instead, from 0 to 1.
 const WATCHING: Vector2 = Vector2::new(0.2, 0.14);
 const LOOKS_UP: f32 = 0.25;
-/// How far it turns at most after what catches its eye, to the side and up or down, in radians, and how far away that is when it does half of it, in its own sizes.
-const NOTICING: Vector2 = Vector2::new(0.95, 0.6);
-const NOTICED: f32 = 0.4;
-/// How far that may be from where the user has turned it.
-const NOTICING_LIMIT: Vector2 = Vector2::new(1.3, 0.8);
+/// How far in front of it is what catches its eye, in its own sizes: the closer, the further it turns to look there.
+const NOTICED: f32 = 0.35;
+/// How far it turns at most for that from where the user has turned it, to each side and up or down, in radians.
+const NOTICING_LIMIT: Vector2 = Vector2::new(2.0, 1.5);
 /// How far the camera looks then, in metres, for something right in front of it and for each of its own sizes beside.
 const NOTICED_SIGHT: (f32, f32) = (0.2, 0.2);
 /// How far away is what it looks at while it is idle, in metres, at least and at most.
@@ -693,9 +692,8 @@ fn leaning(flight: Vector2) -> Basis {
 
 /// How far it turns to its left and down to look at something that the user sees that far to the right and up of it, when the user has turned it like this.
 fn turned_to(place: Vector2, turned: Basis) -> Vector2 {
-    let seen = Vector2::new(place.x, -place.y) * NOTICING / (NOTICED + place.length());
-    let seen = Basis::from_euler(EulerOrder::YXZ, Vector3::new(seen.y, seen.x, 0.0));
-    let ahead = turned.transposed() * seen * Vector3::BACK;
+    let seen = Vector3::new(place.x, place.y, NOTICED).normalized();
+    let ahead = turned.transposed() * seen;
     let to_the_left = ahead.x.atan2(ahead.z);
     let down = -ahead.y.clamp(-1.0, 1.0).asin();
     Vector2::new(to_the_left, down).clamp(-NOTICING_LIMIT, NOTICING_LIMIT)
@@ -732,12 +730,25 @@ mod tests {
             ] {
                 let angles = turned_to(place, turned);
                 let seen = side + angles.x;
-                assert!((seen - direction * 0.95 * 2.0 / 3.0).abs() < 1e-4);
+                assert!((seen - direction * (0.8 / NOTICED).atan()).abs() < 1e-4);
                 assert!(angles.y.abs() < 1e-4);
             }
         }
-        assert!(turned_to(Vector2::new(0.0, 0.5), Basis::IDENTITY).y < -0.2);
         let away = turned_to(Vector2::ZERO, Basis::from_axis_angle(Vector3::UP, 3.0));
         assert_eq!(away.x.abs(), NOTICING_LIMIT.x);
+    }
+
+    #[test]
+    fn it_turns_equally_far_in_all_directions() {
+        let aside = turned_to(Vector2::new(0.7, 0.0), Basis::IDENTITY).x;
+        assert!(aside > 1.0);
+        for step in 0..16_u8 {
+            let place = Vector2::from_angle(f32::from(step) * FRAC_PI_2 / 4.0) * 0.7;
+            let angles = turned_to(place, Basis::IDENTITY);
+            let rotation = Vector3::new(angles.y, angles.x, 0.0);
+            let ahead = Basis::from_euler(EulerOrder::YXZ, rotation) * Vector3::BACK;
+            assert!((ahead.angle_to(Vector3::BACK) - aside).abs() < 1e-3);
+            assert!(Vector2::new(ahead.x, ahead.y).angle_to(place).abs() < 1e-3);
+        }
     }
 }

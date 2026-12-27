@@ -2,6 +2,7 @@
 
 mod attention;
 mod bubble;
+mod carrier;
 mod flight;
 mod moves;
 mod outline;
@@ -10,6 +11,7 @@ mod placement;
 mod windows;
 mod zoom;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use godot::classes::{
@@ -19,15 +21,16 @@ use godot::classes::{
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
-use riggy_domain::ports::{DesktopLight, Pointer};
+use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
 use riggy_domain::screens::{Area, Scheme, Surroundings};
 use riggy_domain::settings::{
     Bubbles, Change, Colours, MascotSettings, SpeechSettings, View, ViewSettings,
 };
 use riggy_domain::speech::{ServerState, Spoken};
 
-use self::attention::{Attention, NEAR};
+use self::attention::Attention;
 use self::bubble::Bubble;
+use self::carrier::{Carrier, Course};
 use self::flight::Flight;
 use self::outline::Outline;
 use self::passage::{Entrance, Exit};
@@ -130,8 +133,9 @@ pub struct MascotWindow {
     changed: Option<Instant>,
     /// The size Riggy has now, on its way to the one in the settings.
     size: f32,
-    /// Riggy follows the mouse or is still on its way.
-    flight: Option<Flight>,
+    /// Moves the window while Riggy follows the mouse or is still on its way.
+    #[init(val = OnReady::manual())]
+    carrier: OnReady<Carrier>,
     /// The user has begun the flight, so Riggy stays where it leads.
     by_hand: bool,
     entrance: Option<Entrance>,
@@ -158,8 +162,10 @@ impl INode for MascotWindow {
             window: self.large_window.clone(),
             camera: self.large_camera.clone(),
         };
+        let manager: Arc<dyn WindowManager> = start::window_manager().into();
+        self.carrier.init(Carrier::new(manager.clone()));
         self.windows
-            .init(Windows::new(usual, large, self.middle, self.reach));
+            .init(Windows::new(usual, large, manager, self.middle, self.reach));
         self.shining
             .init(Lights::below(&self.lights, self.world.get_environment()));
         self.side_shining.init(SideLights::below(&self.side_lights));
@@ -176,7 +182,7 @@ impl INode for MascotWindow {
         self.change_size(delta as f32);
         self.turn();
         self.enter();
-        self.fly(delta as f32);
+        self.fly();
         self.take_light(delta as f32);
         self.look_around(delta as f32);
         self.show_bubble(delta as f32);
@@ -188,7 +194,7 @@ impl INode for MascotWindow {
             && !self.surroundings.locked
             && !self.click_through
             && self.windows.rest()
-            && self.flight.is_none()
+            && !self.carrier.flies()
             && self.outline.is_due()
         {
             self.adapt_outline();
@@ -212,9 +218,7 @@ impl Habitat for MascotWindow {
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outline.forget();
-            if let Some(flight) = &mut self.flight {
-                flight.release();
-            }
+            self.carrier.change(Flight::release);
             self.windows.let_clicks_through(click_through);
             self.bubble.bind_mut().let_close(!click_through);
         }
@@ -237,7 +241,7 @@ impl Habitat for MascotWindow {
         if self.exit.is_some() {
             return;
         }
-        let place = match &self.flight {
+        let place = match self.carrier.flight() {
             Some(flight) if self.by_hand => flight.goal(),
             _ => self.middle(),
         };
@@ -260,14 +264,12 @@ impl Habitat for MascotWindow {
         self.by_hand = false;
         self.hurries = !self.windows.rest();
         // Until it has turned to the side, Riggy ends what it was doing.
-        if let Some(flight) = &mut self.flight {
-            flight.release();
-        }
+        self.carrier.change(Flight::release);
         self.exit = Some(exit);
     }
 
     fn is_gone(&self) -> bool {
-        let flight = || self.flight.map(|flight| flight.middle());
+        let flight = || self.carrier.flight().map(|flight| flight.middle());
         let middle = || flight().unwrap_or_else(|| self.middle());
         self.exit.is_some_and(|exit| exit.is_passed(middle().x))
     }
@@ -291,13 +293,14 @@ impl Habitat for MascotWindow {
 
     /// How Riggy crosses the screen: it hovers unless it comes or leaves.
     fn travel(&self) -> Travel {
-        let speed = match &self.flight {
+        let flight = self.carrier.flight();
+        let speed = match flight {
             Some(flight) if self.windows.rest() => {
                 flight.speed() * Vector2::new(1.0, -1.0) / self.size
             }
             _ => Vector2::ZERO,
         };
-        let flies_to_the_right = match (self.exit, self.entrance, &self.flight) {
+        let flies_to_the_right = match (self.exit, self.entrance, flight) {
             (Some(Exit::Through { to_the_right, .. }), ..) => Some(to_the_right),
             (_, Some(entrance), _) => Some(entrance.to_the_right),
             (.., Some(flight)) => flight.arrives_to_the_right(),
@@ -337,13 +340,14 @@ impl Habitat for MascotWindow {
             self.entrance = None;
             self.by_hand = false;
             self.figure.set_visible(true);
-            self.flight = Some(Flight::arriving(middle, home, speed));
+            self.carrier.start(Flight::arriving(middle, home, speed));
         }
         let Some(Exit::Through { to_the_right, .. }) = self.exit else {
             return;
         };
-        let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
-        flight.leave(if to_the_right { speed } else { -speed });
+        let speed = if to_the_right { speed } else { -speed };
+        self.carrier
+            .change_or_start(middle, |flight| flight.leave(speed));
     }
 
     fn hear(&mut self, event: &Event) {
@@ -400,7 +404,7 @@ impl MascotWindow {
         if self.farewell.is_some() {
             return self.farewell.take();
         }
-        if self.changed?.elapsed() < SETTLED || !self.windows.rest() || self.flight.is_some() {
+        if self.changed?.elapsed() < SETTLED || !self.windows.rest() || self.carrier.flies() {
             return None;
         }
         self.changed = None;
@@ -414,7 +418,7 @@ impl MascotWindow {
     fn is_handled(&self) -> bool {
         self.changed.is_some()
             || self.turning.is_some()
-            || self.flight.is_some()
+            || self.carrier.flies()
             || self.exit.is_some()
     }
 
@@ -462,15 +466,16 @@ impl MascotWindow {
 
     /// Flies to the place the settings name.
     fn fly_home(&mut self) {
-        if let (Some(home), Some(flight)) = (self.home(), &mut self.flight) {
+        if let (Some(home), true) = (self.home(), self.carrier.flies()) {
             self.by_hand = false;
-            flight.head_for(home);
+            self.carrier.change(|flight| flight.head_for(home));
         }
     }
 
     fn middle_of_window(&self) -> (i32, i32) {
         // The window lags behind a flight.
-        let flight = self.flight.map(|flight| whole(flight.middle()));
+        let flight = self.carrier.flight();
+        let flight = flight.map(|flight| whole(flight.middle()));
         flight.unwrap_or_else(|| self.windows.middle())
     }
 
@@ -553,10 +558,9 @@ impl MascotWindow {
 
     /// Looks where the mouse pointer is, if the user wants that. Only a Riggy that stays where it is does, so the area seldom changes.
     fn look_around(&mut self, delta: f32) {
-        let is_wanted = self
-            .settings
-            .as_ref()
-            .is_some_and(|kept| kept.look_at_pointer)
+        let settings = self.settings.as_ref();
+        let near = settings.map_or(0.0, |kept| kept.pointer_distance);
+        let is_wanted = settings.is_some_and(|kept| kept.look_at_pointer)
             && self.figure.is_visible()
             && self.windows.rest()
             && self.entrance.is_none()
@@ -564,7 +568,7 @@ impl MascotWindow {
             && !self.surroundings.locked;
         let middle = self.middle();
         let area = is_wanted.then(|| {
-            let side = (self.size * 2.0 * NEAR) as i32;
+            let side = (self.size * 2.0 * near) as i32;
             Area::around(whole(middle), side)
         });
         if area != self.noticed_in {
@@ -572,7 +576,7 @@ impl MascotWindow {
             self.pointer.watch(area);
         }
         let place = self.pointer.place();
-        self.noticed = self.attention.after(place, middle, self.size, delta);
+        self.noticed = self.attention.after(place, middle, self.size, near, delta);
     }
 
     /// Whether the desktop says that its colours are dark.
@@ -620,8 +624,8 @@ impl MascotWindow {
     /// Riggy follows the mouse until the user lets go.
     fn hold(&mut self, point: Vector2) {
         let middle = self.middle();
-        let flight = self.flight.get_or_insert_with(|| Flight::from(middle));
-        flight.hold(point);
+        self.carrier
+            .change_or_start(middle, |flight| flight.hold(point));
         self.by_hand = true;
     }
 
@@ -635,27 +639,26 @@ impl MascotWindow {
         Vector2::new(x as f32, y as f32)
     }
 
-    /// Lets the window fly after the mouse. While the size changes, Riggy waits where it is.
-    fn fly(&mut self, delta: f32) {
-        let (Some(flight), Some(mascot), true) =
-            (&mut self.flight, &self.settings, self.windows.rest())
-        else {
+    /// Tells the window how to fly after the mouse. While the size changes, Riggy waits where it is.
+    fn fly(&mut self) {
+        let (Some(flight), Some(mascot)) = (self.carrier.flight(), &self.settings) else {
             return;
         };
-        let pressed = is_pressed(MouseButtonMask::LEFT);
-        let before = whole(flight.middle());
-        flight.follow(mouse(), pressed, 4.0 / mascot.flight_time, delta);
-        let middle = whole(flight.middle());
         if flight.has_arrived() {
-            self.flight = None;
+            self.carrier.land();
             self.outline.forget();
+            return;
         }
-        if middle != before {
-            if self.by_hand {
-                self.changed = Some(Instant::now());
-            }
-            self.windows.shift(middle);
+        if self.by_hand && flight.speed() != Vector2::ZERO {
+            self.changed = Some(Instant::now());
         }
+        let course = Course {
+            mouse: mouse(),
+            pressed: is_pressed(MouseButtonMask::LEFT),
+            rate: 4.0 / mascot.flight_time,
+            window: self.windows.to_carry(),
+        };
+        self.carrier.steer(self.windows.rest().then_some(course));
     }
 
     /// Turns Riggy with the mouse. What Godot tells about the way of the mouse is not used: it depends on the window the mouse is over, and on where it was seen last.

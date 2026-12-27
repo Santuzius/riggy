@@ -1,5 +1,7 @@
 //! The two windows that show the mascot, and what they and the window manager are told. The usual one is always there; the large one takes over while Riggy changes its size, see [`super::zoom`].
 
+use std::sync::Arc;
+
 use godot::classes::window::Flags;
 use godot::classes::{Camera3D, InputEventMouseButton, Window};
 use godot::prelude::*;
@@ -10,7 +12,6 @@ use super::moves::Moves;
 use super::placement;
 use super::zoom::{Step, Zoom};
 use crate::habitat::window_number;
-use crate::start;
 
 /// The side of the large window while it is not needed. It lies in the middle of Riggy.
 const PARKED: i32 = 8;
@@ -29,7 +30,7 @@ pub struct Windows {
     opening: f32,
     /// The X11 number of the usual window. None without a display server.
     number: Option<u32>,
-    manager: Box<dyn WindowManager>,
+    manager: Arc<dyn WindowManager>,
     /// None without an X server; then there are no places.
     moves: Option<Moves>,
     zoom: Zoom,
@@ -41,9 +42,14 @@ pub struct Windows {
 
 impl Windows {
     /// The cameras look from the direction the usual one has in the scene, from as far as needed to see everything up to `reach` around `middle`.
-    pub fn new(mut usual: Sight, mut large: Sight, middle: Vector3, reach: f32) -> Self {
+    pub fn new(
+        mut usual: Sight,
+        mut large: Sight,
+        manager: Arc<dyn WindowManager>,
+        middle: Vector3,
+        reach: f32,
+    ) -> Self {
         let number = window_number();
-        let manager = start::window_manager();
         if let Some(number) = number {
             manager.keep_as_mascot(number);
         }
@@ -140,6 +146,11 @@ impl Windows {
         if let Some(number) = self.number {
             self.manager.place(number, Area::around(middle, self.size));
         }
+    }
+
+    /// The usual window and its size, for a flight.
+    pub fn to_carry(&self) -> Option<(u32, i32)> {
+        self.number.map(|number| (number, self.size))
     }
 
     /// Lets Godot hear about its window only until it has got its size.

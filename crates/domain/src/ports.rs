@@ -48,7 +48,7 @@ pub trait ViewProgram: Send + Sync {
 }
 
 /// What the view needs from the window manager.
-pub trait WindowManager {
+pub trait WindowManager: Send + Sync {
     /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
     fn keep_as_mascot(&self, window: u32);
     /// Gives the window its place and its size in one go, also beyond the edges of the screen.

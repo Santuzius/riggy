@@ -66,6 +66,12 @@ impl Settings {
         } else {
             MascotSettings::default().flight_time
         };
+        mascot.pointer_distance = if mascot.pointer_distance.is_finite() {
+            let (shortest, longest) = MascotSettings::POINTER_DISTANCES;
+            mascot.pointer_distance.clamp(shortest, longest)
+        } else {
+            MascotSettings::default().pointer_distance
+        };
         let (smallest, largest) = RoomSettings::SIDES;
         let room = &mut self.view.room;
         room.width = room.width.clamp(smallest, largest);
@@ -373,6 +379,8 @@ pub struct MascotSettings {
     pub desktop_light: bool,
     /// It looks at the mouse pointer while that is near and it has nothing else to do, where the desktop tells the place.
     pub look_at_pointer: bool,
+    /// How far the pointer may be from its middle for that, in its own widths.
+    pub pointer_distance: f32,
     /// When a text bubble shows for a while what an agent has said.
     #[serde(deserialize_with = "bubbles")]
     pub bubbles: Bubbles,
@@ -391,6 +399,8 @@ impl MascotSettings {
     pub const TILT_LIMIT: f32 = 90.0;
     /// The shortest and the longest flight time.
     pub const FLIGHT_TIMES: (f32, f32) = (0.1, 5.0);
+    /// The shortest and the longest distance of the pointer.
+    pub const POINTER_DISTANCES: (f32, f32) = (0.25, 3.0);
 }
 
 impl Default for MascotSettings {
@@ -403,6 +413,7 @@ impl Default for MascotSettings {
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
             look_at_pointer: true,
+            pointer_distance: 0.75,
             bubbles: Bubbles::Always,
             bubble_text: 17,
             places: Vec::new(),

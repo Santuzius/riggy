@@ -22,7 +22,17 @@ fn to_manager() -> EventMask {
     EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY
 }
 
-pub(super) fn place(x11: &RustConnection, screen: usize, window: u32, area: Area) -> Outcome<()> {
+/// The message with which [`place`] moves a window.
+pub(super) const PLACING: &str = "_NET_MOVERESIZE_WINDOW";
+
+/// `kind` is the number of the message [`PLACING`]: a flight sends many of them, and asking for it each time takes a while.
+pub(super) fn place(
+    x11: &RustConnection,
+    screen: usize,
+    kind: u32,
+    window: u32,
+    area: Area,
+) -> Outcome<()> {
     const STATIC_GRAVITY: u32 = 10;
     const ALL_VALUES: u32 = 0b1111 << 8;
     /// Window managers correct what programs ask for, such as places beyond the edge, but not what the user wants.
@@ -30,7 +40,6 @@ pub(super) fn place(x11: &RustConnection, screen: usize, window: u32, area: Area
     let numbers = [area.x, area.y, area.width, area.height].map(i32::cast_unsigned);
     let [x, y, width, height] = numbers;
     let data = [STATIC_GRAVITY | ALL_VALUES | USER, x, y, width, height];
-    let kind = atom(x11, "_NET_MOVERESIZE_WINDOW")?;
     let message = ClientMessageEvent::new(32, window, kind, data);
     let root = x11.setup().roots[screen].root;
     x11.send_event(false, root, to_manager(), message)?;

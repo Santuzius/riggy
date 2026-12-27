@@ -19,7 +19,7 @@ use x11rb::rust_connection::RustConnection;
 use zbus::blocking::Connection as Bus;
 
 pub use self::focus::open_without_focus;
-use self::hints::{bring_forward, place, set_hints, show_on_all_desktops};
+use self::hints::{PLACING, bring_forward, place, set_hints, show_on_all_desktops};
 pub use self::light::KWinLight;
 pub use self::pointer::KWinPointer;
 use self::screens::{is_locked, screens};
@@ -41,6 +41,8 @@ pub struct X11Desktop {
     scripts: PathBuf,
     /// The connection for messages about windows, with the number of its screen.
     messenger: Option<(RustConnection, usize)>,
+    /// The number of the message that places a window.
+    placing: Option<u32>,
 }
 
 impl X11Desktop {
@@ -66,10 +68,15 @@ impl X11Desktop {
                 std::thread::sleep(WATCH);
             }
         });
+        let messenger = x11rb::connect(None).ok();
+        let placing = messenger
+            .as_ref()
+            .and_then(|(x11, _)| atom(x11, PLACING).ok());
         Self {
             surroundings,
             scripts: runtime.into(),
-            messenger: x11rb::connect(None).ok(),
+            messenger,
+            placing,
         }
     }
 }
@@ -87,8 +94,8 @@ impl WindowManager for X11Desktop {
     }
 
     fn place(&self, window: u32, area: Area) {
-        if let Some((x11, screen)) = &self.messenger
-            && let Err(err) = place(x11, *screen, window, area)
+        if let (Some((x11, screen)), Some(kind)) = (&self.messenger, self.placing)
+            && let Err(err) = place(x11, *screen, kind, window, area)
         {
             eprintln!("riggy-view: the window stays where it is: {err}");
         }
