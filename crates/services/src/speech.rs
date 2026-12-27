@@ -91,6 +91,11 @@ impl SpeechQueue {
         self.wanted.lock().unwrap().texts.clear();
     }
 
+    /// Whether nothing is spoken or waits for it.
+    pub fn is_silent(&self) -> bool {
+        self.wanted.lock().unwrap().texts.is_empty()
+    }
+
     /// Ends this text at once, or leaves it out if it still waits. The others are spoken.
     pub fn drop(&self, text: &Spoken) {
         let mut wanted = self.wanted.lock().unwrap();

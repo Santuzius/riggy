@@ -3,11 +3,11 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use riggy_domain::agent::{AgentState, Message};
+use riggy_domain::agent::{AgentState, Message, Visit};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Client, Event, Request};
 use riggy_domain::ports::LinkClosed;
-use riggy_domain::settings::{AgentSettings, Compacting};
+use riggy_domain::settings::{AgentSettings, Compacting, Settings};
 use serde_json::{Value, json};
 
 use super::{Connect, Core, Present, Tools, codes, language, text};
@@ -18,6 +18,7 @@ const REPORTING: &str = include_str!("reporting.md");
 const COMPACTING: &str = include_str!("compacting.md");
 const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
 const THINKING: &str = include_str!("thinking.md");
+const GREETING: &str = include_str!("greeting.md");
 /// How long the core may take for an answer.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -72,12 +73,11 @@ impl Tools for Speaking<'_> {
     }
 
     fn instructions(&self) -> Option<String> {
-        instructions(&(self.settings)().agents)
+        instructions(&(self.settings)())
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
-        let languages = (self.settings)().speech.languages;
-        (vec![speak_tool(&languages)], false)
+        (vec![speak_tool(&(self.settings)())], false)
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
@@ -85,24 +85,34 @@ impl Tools for Speaking<'_> {
     }
 }
 
-fn speak_tool(languages: &[Language]) -> Value {
-    json!({
+fn speak_tool(settings: &Settings) -> Value {
+    let languages = codes(&settings.speech.languages);
+    let mut tool = json!({
         "name": "speak",
         "description": "Tell the user a very short spoken summary of your message and show what you are doing. Returns at once whether it reaches them.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "text": { "type": "string", "description": "Plain text to speak." },
-                "language": { "type": "string", "enum": codes(languages), "description": "Language of the text." },
+                "language": { "type": "string", "enum": languages, "description": "Language of the text." },
                 "state": { "type": "string", "enum": AgentState::ALL.map(AgentState::name), "description": "What you are doing now." },
             },
             "required": ["text", "language", "state"],
         },
-    })
+    });
+    if settings.start.with_greeting {
+        tool["inputSchema"]["properties"]["user"] = json!({
+            "type": "string",
+            "enum": Visit::ALL.map(Visit::name),
+            "description": "Leave it out unless the user's latest message greets you, also together with a request (`arrives`, in your first call), or says goodbye (`leaves`, in your last call). Riggy comes and goes with the user. Thanks alone are no goodbye.",
+        });
+    }
+    tool
 }
 
 /// What the agent is told to do; none if everything is switched off.
-fn instructions(agents: &AgentSettings) -> Option<String> {
+fn instructions(settings: &Settings) -> Option<String> {
+    let agents = &settings.agents;
     let parts = [
         (agents.instructions, SPEAKING),
         (agents.report_at_once, REPORTING),
@@ -112,6 +122,7 @@ fn instructions(agents: &AgentSettings) -> Option<String> {
             COMPACTING_ALOUD,
         ),
         (agents.suggest_thinking, THINKING),
+        (settings.start.with_greeting, GREETING),
     ];
     let wanted: Vec<&str> = parts
         .into_iter()
@@ -121,10 +132,13 @@ fn instructions(agents: &AgentSettings) -> Option<String> {
 }
 
 /// The help of `riggy-mcp`. It always explains how to speak, since users who switch those instructions off may point their agent here.
-pub fn help(agents: &AgentSettings) -> String {
-    let shown = AgentSettings {
-        instructions: true,
-        ..agents.clone()
+pub fn help(settings: &Settings) -> String {
+    let shown = Settings {
+        agents: AgentSettings {
+            instructions: true,
+            ..settings.agents.clone()
+        },
+        ..settings.clone()
     };
     format!(
         "riggy-mcp: MCP server (stdio) with the tool `speak(text, language, state)`, which tells the user a short text through Riggy and shows what the agent is doing.\n\nUsage: riggy-mcp [--help]\n\n# Instructions for the agent\n\n{}",
@@ -144,10 +158,17 @@ fn message(arguments: &Value, languages: &[Language]) -> Result<Message, String>
         .unwrap_or_default()
         .parse()
         .map_err(|err| format!("Error: {err}."))?;
+    // Some agents fill in every field.
+    let user = arguments["user"].as_str().filter(|user| !user.is_empty());
+    let user = user
+        .map(str::parse)
+        .transpose()
+        .map_err(|err| format!("Error: {err}."))?;
     Ok(Message {
         text: text.into(),
         language,
         state,
+        user,
     })
 }
 
@@ -223,6 +244,7 @@ mod tests {
             text: "Done.".into(),
             language: Language::English,
             state: AgentState::Done,
+            user: None,
         };
         assert_eq!(
             sent,
@@ -280,7 +302,9 @@ mod tests {
             "Error: French is not switched on in Riggy's settings, only en, de."
         );
         assert!(message(&french, &[Language::French]).is_ok());
-        let tool = speak_tool(&[Language::French]);
+        let mut settings = Settings::default();
+        settings.speech.languages = vec![Language::French];
+        let tool = speak_tool(&settings);
         assert_eq!(
             tool["inputSchema"]["properties"]["language"]["enum"],
             json!(["fr"])
@@ -289,35 +313,34 @@ mod tests {
 
     #[test]
     fn every_instruction_has_its_switch() {
-        let mut agents = AgentSettings::default();
+        let mut settings = Settings::default();
         assert_eq!(
-            instructions(&agents).unwrap(),
-            [SPEAKING, REPORTING, COMPACTING, THINKING].join("\n")
+            instructions(&settings).unwrap(),
+            [SPEAKING, REPORTING, COMPACTING, THINKING, GREETING].join("\n")
         );
-        agents.instructions = false;
+        settings.start.with_greeting = false;
+        settings.agents.instructions = false;
         assert_eq!(
-            instructions(&agents).unwrap(),
+            instructions(&settings).unwrap(),
             [REPORTING, COMPACTING, THINKING].join("\n")
         );
-        agents.report_at_once = false;
-        agents.compacting = Compacting::SuggestAloud;
+        settings.agents.report_at_once = false;
+        settings.agents.compacting = Compacting::SuggestAloud;
         assert_eq!(
-            instructions(&agents).unwrap(),
+            instructions(&settings).unwrap(),
             [COMPACTING, COMPACTING_ALOUD, THINKING].join("\n")
         );
-        agents.compacting = Compacting::Off;
-        assert_eq!(instructions(&agents).unwrap(), THINKING);
-        assert!(help(&agents).contains(SPEAKING));
-        agents.suggest_thinking = false;
-        assert_eq!(instructions(&agents), None);
+        settings.agents.compacting = Compacting::Off;
+        assert_eq!(instructions(&settings).unwrap(), THINKING);
+        assert!(help(&settings).contains(SPEAKING));
+        settings.agents.suggest_thinking = false;
+        assert_eq!(instructions(&settings), None);
     }
 
     #[test]
     fn no_agent_gets_only_a_part_of_the_instructions() {
-        let all = AgentSettings {
-            compacting: Compacting::SuggestAloud,
-            ..AgentSettings::default()
-        };
+        let mut all = Settings::default();
+        all.agents.compacting = Compacting::SuggestAloud;
         let all = instructions(&all).unwrap();
         assert!(all.chars().count() < LONGEST);
     }

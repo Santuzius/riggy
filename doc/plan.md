@@ -293,12 +293,14 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	24. [x] One option "Colours" ("Like the system", "Light", "Dark") for the bubbles, the settings and the monitors of the room. It changes while Riggy runs.
 		- [x] Preview for the user first; they wanted the monitors a bit brighter. These have a light grey about as bright as the walls of the room, since white ones would light up the dark room and Riggy like lamps.
 		- [x] The tray icon goes on following the panel, and Riggy's own light the desktop. If the system does not say what it wants, the colours stay dark.
-	25. [ ] Riggy comes with the user's greeting and goes with their farewell: voice and views (switchable, on by default). The user's wish; the details below are proposals and wait for their answer.
-		- [ ] Agents report it in a field of its own next to the state, since "Morning, please fix …" is a greeting and work at once.
-		- [ ] Riggy only sleeps and wakes; the settings stay as they are. What the user has switched off by hand stays off after a greeting too. Switching something on by hand, or a click on the tray icon, wakes Riggy.
-		- [ ] On a farewell Riggy still says goodbye, and stays until no other agent works any more.
-		- [ ] Option: Riggy also wakes without a greeting as soon as an agent speaks (default open; proposal: on). Only a message counts, not the connection: programs such as Zed connect for every open chat.
-		- [ ] "Start automatically: With the first agent" goes: the first agent always starts Riggy's process, which then waits asleep. "At login" stays.
+	25. [x] Riggy comes with the user's greeting and goes with their goodbye, voice and view together (switchable, on by default).
+		- [x] Agents report it in a field of its own next to the state, since "Morning, please fix …" is a greeting and work at once.
+		- [x] Riggy only sleeps and wakes; the settings stay as they are. What the user has switched off by hand stays off after a greeting too.
+		- [x] A click on the tray icon puts all of Riggy to sleep or wakes it. The menu of the right mouse button switches voice and view one by one. Switching something on wakes Riggy.
+		- [x] After a goodbye Riggy stays until its last words are spoken or read and no other agent works any more.
+		- [x] Option, on by default: Riggy also wakes without a greeting as soon as an agent has something to say. Only a message counts, not the connection: programs such as Zed connect for every open chat.
+		- [x] "Start automatically: With the first agent" is gone: the first agent always starts Riggy's process, which then waits asleep, as it does after a login.
+		- [x] Closing Riggy's window also puts it to sleep.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

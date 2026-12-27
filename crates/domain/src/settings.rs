@@ -502,12 +502,14 @@ impl View {
     }
 }
 
-/// When Riggy starts by itself.
+/// When Riggy starts and wakes by itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartSettings {
     pub at_login: bool,
-    /// Together with the first agent.
+    /// Riggy comes when the user greets an agent, and goes when they say goodbye.
+    pub with_greeting: bool,
+    /// Riggy comes as soon as an agent has something to say. Up to version 0.9 it only ran if this was on.
     pub with_agent: bool,
 }
 
@@ -515,6 +517,7 @@ impl Default for StartSettings {
     fn default() -> Self {
         Self {
             at_login: false,
+            with_greeting: true,
             with_agent: true,
         }
     }

@@ -8,6 +8,9 @@ use riggy_domain::agent::{
 use riggy_domain::monitors::Content;
 use riggy_domain::speech::Spoken;
 
+/// How long an agent may be silent and still count as working. One that the user has interrupted never says so.
+const AT_WORK: Duration = Duration::from_secs(30 * 60);
+
 /// How long Riggy itself shows that an agent has finished or waits for the user. Then it is idle.
 const SHOWN: Duration = Duration::from_secs(30);
 
@@ -57,6 +60,10 @@ impl Connected {
             AgentState::Question | AgentState::Plan | AgentState::Done => true,
             AgentState::Working | AgentState::Waiting => false,
         }
+    }
+
+    fn is_at_work(&self) -> bool {
+        !self.has_stopped() && self.said.elapsed() < AT_WORK
     }
 
     /// Whether Riggy shows others rather than this one.
@@ -196,6 +203,17 @@ impl Sessions {
         self.see();
     }
 
+    pub fn is_at_work(&self, id: AgentId) -> bool {
+        let mut agents = self.agents.iter();
+        agents.any(|agent| agent.session.id == id && agent.is_at_work())
+    }
+
+    /// Whether no agent works any more, and none has said anything for this long.
+    pub fn are_quiet(&self, silence: Duration) -> bool {
+        let mut agents = self.agents.iter();
+        agents.all(|agent| !agent.is_at_work() && agent.said.elapsed() >= silence)
+    }
+
     /// The agents, and what the user tries out.
     fn all(&mut self) -> impl Iterator<Item = &mut Connected> {
         let trial = match &mut self.trial {
@@ -269,6 +287,7 @@ mod tests {
             text: format!("I am at {state}"),
             language: Language::English,
             state,
+            user: None,
         }
     }
 
@@ -461,5 +480,21 @@ mod tests {
         assert_eq!(sessions.shown(), None);
         sessions.spoke(&agent(1, "Codex"), &message(AgentState::Done));
         assert_eq!(sessions.shown().unwrap().state, AgentState::Done);
+    }
+
+    #[test]
+    fn an_agent_that_falls_silent_does_not_work_for_ever() {
+        let mut sessions = Sessions::default();
+        assert!(sessions.are_quiet(SHOWN));
+        sessions.spoke(&agent(1, "Codex"), &message(AgentState::Done));
+        assert!(sessions.are_quiet(Duration::ZERO) && !sessions.are_quiet(SHOWN));
+        sessions.spoke(&agent(2, "Zed"), &message(AgentState::Waiting));
+        assert!(sessions.is_at_work(AgentId(2)) && !sessions.is_at_work(AgentId(1)));
+        assert!(!sessions.are_quiet(Duration::ZERO));
+        let Some(long_ago) = Instant::now().checked_sub(AT_WORK) else {
+            return;
+        };
+        sessions.agents[1].said = long_ago;
+        assert!(sessions.are_quiet(Duration::ZERO));
     }
 }

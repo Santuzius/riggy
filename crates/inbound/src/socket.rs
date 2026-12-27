@@ -171,6 +171,7 @@ fn serve_view(
     while let Some(request) = next_request(&mut requests)? {
         match request {
             Request::Show(view) => riggy.show(view),
+            Request::Sleep => riggy.fall_asleep(),
             Request::Change(change) => riggy.change_settings(|settings| change.apply(settings)),
             Request::Dismiss(text) => riggy.dismiss(&text),
             Request::Word(change) => riggy.change_word(&change),

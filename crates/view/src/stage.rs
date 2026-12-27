@@ -8,6 +8,7 @@ use godot::obj::DynGd;
 use godot::prelude::*;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
+use riggy_domain::settings::ViewSettings;
 use riggy_domain::speech::Loudness;
 
 use crate::avatar::AvatarRig;
@@ -26,6 +27,10 @@ struct Stage {
     /// How loud the voice will be; the core knows it a little before it is heard.
     voice: VecDeque<Loudness>,
     speaking: bool,
+    /// None until the core has told them.
+    settings: Option<ViewSettings>,
+    /// Riggy sleeps, so it is not shown whatever the settings say.
+    asleep: bool,
     /// For test pictures: Riggy does not move by itself.
     #[init(val = start::is_still())]
     still: bool,
@@ -85,13 +90,12 @@ impl Stage {
                 if self.still {
                     settings.look.movement = 0.0;
                 }
-                let mut habitat = self.habitat.dyn_bind_mut();
-                if habitat.suits(settings.shown) {
-                    self.avatar.dyn_bind_mut().dress(&settings.look);
-                    habitat.show(&settings);
-                } else {
-                    habitat.leave();
-                }
+                self.settings = Some(settings);
+                self.settle();
+            }
+            Event::Asleep(asleep) => {
+                self.asleep = asleep;
+                self.settle();
             }
             Event::Monitors(contents) => self.habitat.dyn_bind_mut().fill_monitors(&contents),
             Event::Speaking(spoken) => {
@@ -105,6 +109,20 @@ impl Stage {
             }
             Event::Loudness(loudness) => self.voice.push_back(loudness),
             _ => {}
+        }
+    }
+
+    /// Shows Riggy as the settings want it, or lets it go.
+    fn settle(&mut self) {
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        let mut habitat = self.habitat.dyn_bind_mut();
+        if habitat.suits(settings.shown) && !self.asleep {
+            self.avatar.dyn_bind_mut().dress(&settings.look);
+            habitat.show(settings);
+        } else {
+            habitat.leave();
         }
     }
 

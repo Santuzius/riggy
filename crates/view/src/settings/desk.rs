@@ -21,6 +21,7 @@ pub struct Desk {
     words: Words,
     offer: Offer,
     trouble: Option<String>,
+    asleep: bool,
     touched: Option<Instant>,
     sent: Option<Instant>,
     requests: Vec<Request>,
@@ -46,6 +47,7 @@ impl Default for Desk {
                 browser: None,
             },
             trouble: None,
+            asleep: false,
             touched: None,
             sent: None,
             requests: Vec::new(),
@@ -78,6 +80,11 @@ impl Desk {
         &self.offer
     }
 
+    /// Riggy sleeps, so the settings do not count yet.
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
     /// The user changes something.
     pub fn change(&mut self, change: impl FnOnce(&mut Settings)) {
         let before = self.settings.clone();
@@ -107,6 +114,10 @@ impl Desk {
             }
             Event::Offer(offer) => {
                 self.offer = offer.clone();
+                self.stale = true;
+            }
+            Event::Asleep(asleep) => {
+                self.asleep = *asleep;
                 self.stale = true;
             }
             Event::Trouble(reason) => self.trouble = Some(reason.clone()),

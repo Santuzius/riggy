@@ -54,6 +54,7 @@ pub(super) fn speaking(page: &mut Page) {
     page.add(&state);
     page.keep_fresh(move |desk| {
         state.set_text(&match &desk.offer().server {
+            _ if desk.is_asleep() => "Riggy is asleep.".into(),
             ServerState::Off => "Speech is off.".into(),
             ServerState::Starting => "The voice is starting…".into(),
             ServerState::Ready => "The voice is ready.".into(),

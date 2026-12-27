@@ -299,7 +299,7 @@ impl Habitat for RoomWindow {
         }
         if self.closing && !self.told {
             self.told = true;
-            requests.push(Request::Show(View::Off));
+            requests.push(Request::Sleep);
         }
         let size = self.new_size().map(Change::Room);
         requests.extend(size.map(Request::Change));

@@ -10,6 +10,7 @@ use riggy_domain::ports::{CoreLink, LinkClosed};
 pub const USAGE: &str = "\
 Usage:
   riggy                                start Riggy
+  riggy --asleep                       the same, but Riggy sleeps until the user or an agent wakes it
   riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
@@ -27,7 +28,10 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invocation {
-    Core,
+    Core {
+        /// Riggy waits until something wakes it.
+        asleep: bool,
+    },
     Settings,
     /// The browser of the agents, with this address in a new tab.
     Browse(Option<String>),
@@ -71,7 +75,8 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         };
     }
     match args.next().as_deref() {
-        None => Ok(Invocation::Core),
+        None => Ok(Invocation::Core { asleep: false }),
+        Some("--asleep") => Ok(Invocation::Core { asleep: true }),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
         Some("settings") => Ok(Invocation::Settings),
         Some("browse") => browse(args),
@@ -168,7 +173,14 @@ mod tests {
 
     #[test]
     fn the_name_of_the_program_or_a_command_chooses_the_mcp_server() {
-        assert_eq!(parsed("/usr/bin/riggy"), Ok(Invocation::Core));
+        assert_eq!(
+            parsed("/usr/bin/riggy"),
+            Ok(Invocation::Core { asleep: false })
+        );
+        assert_eq!(
+            parsed("riggy --asleep"),
+            Ok(Invocation::Core { asleep: true })
+        );
         for (server, name, command) in [
             (Server::Speaking, "riggy-mcp", "riggy mcp"),
             (Server::Browsing, "riggy-browser", "riggy mcp browser"),

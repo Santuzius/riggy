@@ -49,8 +49,10 @@ pub enum Request {
         text: String,
         language: Language,
     },
-    /// The user wants to see Riggy elsewhere, or closes the view.
+    /// The user wants to see Riggy elsewhere, or nowhere.
     Show(View),
+    /// The user has closed Riggy's window, and wants to be left alone.
+    Sleep,
     /// The user wants to see how Riggy looks in this state, or while it is idle, until an agent speaks again. The core answers with [`Event::Trying`].
     Try(Option<AgentState>),
     /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
@@ -95,6 +97,8 @@ pub enum Event {
     Monitors(Vec<Content>),
     /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
     Settings(Box<Settings>),
+    /// Whether Riggy sleeps: then it is neither heard nor shown, whatever the settings say.
+    Asleep(bool),
     Words(Words),
     /// What the user can choose from.
     Offer(Offer),
@@ -152,6 +156,7 @@ mod tests {
             text: "Hi".into(),
             language: Language::English,
             state: AgentState::Done,
+            user: None,
         });
         let line = r#"{"speak":{"text":"Hi","language":"en","state":"done"}}"#;
         assert_eq!(serde_json::to_string(&request).unwrap(), line);

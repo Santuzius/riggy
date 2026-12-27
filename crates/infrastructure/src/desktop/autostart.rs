@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use riggy_domain::ports::Autostart;
 
-/// Riggy's entry in the start menu; the one for autostart is a copy of it.
+/// Riggy's entry in the start menu; the one for autostart is a copy of it that starts Riggy asleep.
 const ENTRY: &str = include_str!("../../../../assets/riggy.desktop");
 
 pub struct AutostartEntry {
@@ -16,13 +16,8 @@ pub struct AutostartEntry {
 impl AutostartEntry {
     /// `folder` holds the entries of the session, `app_image` is the file Riggy was started from if it is one: nothing of that name is in `PATH`.
     pub fn new(folder: PathBuf, app_image: Option<PathBuf>) -> Self {
-        let entry = match app_image {
-            Some(file) => ENTRY.replace(
-                "Exec=riggy\n",
-                &format!("Exec={}\n", quoted(&file.to_string_lossy())),
-            ),
-            None => ENTRY.into(),
-        };
+        let program = app_image.map_or("riggy".into(), |file| quoted(&file.to_string_lossy()));
+        let entry = ENTRY.replace("Exec=riggy\n", &format!("Exec={program} --asleep\n"));
         Self {
             file: folder.join("riggy.desktop"),
             entry,
@@ -84,7 +79,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
-                .contains("\nExec=riggy\n")
+                .contains("\nExec=riggy --asleep\n")
         );
         entry.set(false).unwrap();
         assert!(!file.exists());
@@ -97,7 +92,7 @@ mod tests {
         assert!(
             entry
                 .entry
-                .contains("\nExec=\"/my apps/100%% \\\\$Riggy.AppImage\"\n")
+                .contains("\nExec=\"/my apps/100%% \\\\$Riggy.AppImage\" --asleep\n")
         );
     }
 }

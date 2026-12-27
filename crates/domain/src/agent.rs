@@ -105,6 +105,39 @@ pub struct Message {
     pub text: String,
     pub language: Language,
     pub state: AgentState,
+    /// None if the user has neither greeted the agent nor said goodbye.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<Visit>,
+}
+
+/// What the user has said about their own coming and going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visit {
+    Arrives,
+    Leaves,
+}
+
+impl Visit {
+    pub const ALL: [Self; 2] = [Self::Arrives, Self::Leaves];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Arrives => "arrives",
+            Self::Leaves => "leaves",
+        }
+    }
+}
+
+impl FromStr for Visit {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|visit| visit.name() == name)
+            .ok_or_else(|| format!("unknown value {name:?} for `user`"))
+    }
 }
 
 /// What an agent has said last that it is doing.

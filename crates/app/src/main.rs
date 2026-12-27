@@ -37,7 +37,7 @@ const SETTINGS_WATCH: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
-        Ok(Invocation::Core) => core(),
+        Ok(Invocation::Core { asleep }) => core(asleep),
         Ok(Invocation::Settings) => settings(),
         Ok(Invocation::Browse(url)) => RenderersBrowser
             .show(&present_settings().browser, url.as_deref())
@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Show(state)) => show(state),
         Ok(Invocation::McpHelp(server)) => {
             let help = match server {
-                Server::Speaking => speaking::help(&present_settings().agents),
+                Server::Speaking => speaking::help(&present_settings()),
                 Server::Browsing => browsing::help(),
             };
             print!("{help}");
@@ -77,7 +77,7 @@ fn settings_files() -> SettingsFiles {
     SettingsFiles::new(folders::config().join("riggy"))
 }
 
-fn core() -> Outcome {
+fn core(asleep: bool) -> Outcome {
     let path = folders::socket();
     let fault = |err| format!("cannot listen on {}: {err}", path.display());
     let Some(_lock) = socket::only_core(&path).map_err(fault)? else {
@@ -89,26 +89,29 @@ fn core() -> Outcome {
     old_kwin_script::remove(&folders::config(), &folders::data());
     let models = folders::data().join("qwentts/models");
     let app_image = std::env::var_os("APPIMAGE");
-    let riggy = Riggy::started(Ports {
-        store: Arc::new(settings_files()),
-        server: Arc::new(QwenServer::new(
-            models.clone(),
-            folders::state().join("speech-server.log"),
-        )),
-        sound: Box::new(Loudspeakers),
-        view: Box::new(GodotView::new(
-            std::env::var_os("RIGGY_VIEW")
-                .map_or_else(|| child::own_program("riggy-view"), Into::into),
-            rooms::own_room(),
-        )),
-        autostart: Box::new(AutostartEntry::new(
-            folders::config().join("autostart"),
-            app_image.clone().map(Into::into),
-        )),
-        download: Box::new(QwenDownload::new(models)),
-        browser: Box::new(RenderersBrowser),
-        servers: servers(app_image.as_deref()),
-    });
+    let riggy = Riggy::started(
+        Ports {
+            store: Arc::new(settings_files()),
+            server: Arc::new(QwenServer::new(
+                models.clone(),
+                folders::state().join("speech-server.log"),
+            )),
+            sound: Box::new(Loudspeakers),
+            view: Box::new(GodotView::new(
+                std::env::var_os("RIGGY_VIEW")
+                    .map_or_else(|| child::own_program("riggy-view"), Into::into),
+                rooms::own_room(),
+            )),
+            autostart: Box::new(AutostartEntry::new(
+                folders::config().join("autostart"),
+                app_image.clone().map(Into::into),
+            )),
+            download: Box::new(QwenDownload::new(models)),
+            browser: Box::new(RenderersBrowser),
+            servers: servers(app_image.as_deref()),
+        },
+        asleep,
+    );
     let in_tray = riggy.clone();
     std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new()));
     let watching = riggy.clone();
@@ -119,6 +122,7 @@ fn core() -> Outcome {
                 std::thread::sleep(SETTINGS_WATCH / 4);
                 watching.look_around();
                 watching.calm_down();
+                watching.take_leave();
             }
             watching.read_settings();
         }
@@ -149,8 +153,7 @@ fn present_settings() -> Settings {
 
 fn mcp_server(server: Server) -> Outcome {
     // Only now and never later: a Riggy that the user quits stays quit.
-    let core_ready_by =
-        (present_settings().start.with_agent && start_core()).then(|| Instant::now() + CORE_START);
+    let core_ready_by = start_core().then(|| Instant::now() + CORE_START);
     let connect = |client: Client| loop {
         match CoreSocket::connected(&folders::socket(), client.clone()) {
             Err(_) if core_ready_by.is_some_and(|time| Instant::now() < time) => {
@@ -194,13 +197,13 @@ fn mcp_server(server: Server) -> Outcome {
     Ok(())
 }
 
-/// Starts the core unless it runs already. Returns whether it was started.
+/// Starts the core, asleep, unless it runs already. Returns whether it was started.
 fn start_core() -> bool {
     if core_socket::answers(&folders::socket()) {
         return false;
     }
     child::riggy_program()
-        .and_then(|program| child::start_detached(&mut Command::new(program)))
+        .and_then(|program| child::start_detached(Command::new(program).arg("--asleep")))
         .inspect_err(|err| eprintln!("riggy: cannot start Riggy: {err}"))
         .is_ok()
 }

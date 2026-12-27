@@ -1,4 +1,4 @@
-//! When Riggy starts by itself.
+//! When Riggy starts and wakes by itself.
 
 use crate::settings::rows::{Page, SharedDesk};
 
@@ -9,13 +9,21 @@ pub fn page(desk: SharedDesk) -> Page {
 }
 
 pub(super) fn starting(page: &mut Page) {
-    page.group("Riggy starts by itself");
-    page.switch("At login", "Together with the desktop", |s| {
-        &mut s.start.at_login
-    });
+    page.group("Riggy wakes up");
+    page.switch(
+        "With a greeting",
+        "Riggy comes when you greet an AI agent and goes when you say goodbye",
+        |s| &mut s.start.with_greeting,
+    );
     page.switch(
         "With the first agent",
-        "As soon as an AI agent connects to it",
+        "Also without a greeting, as soon as an AI agent has something to say",
         |s| &mut s.start.with_agent,
+    );
+    page.group("Start");
+    page.switch(
+        "At login",
+        "Riggy's icon comes with the desktop. The first AI agent starts Riggy in any case",
+        |s| &mut s.start.at_login,
     );
 }

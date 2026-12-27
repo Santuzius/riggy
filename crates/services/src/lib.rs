@@ -6,6 +6,7 @@ mod fakes;
 mod pronunciation;
 mod riggy;
 mod sessions;
+mod sleep;
 mod speech;
 
 pub use riggy::{Ports, Riggy};

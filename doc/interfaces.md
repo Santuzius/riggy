@@ -10,10 +10,11 @@ How agents, users and other programs reach Riggy.
 | `text` | what Riggy says; Riggy itself takes care of Markdown, numbers and abbreviations |
 | `language` | the code of a language that is switched on in the settings, at first `en` and `de` |
 | `state` | what the agent does from now on: `working`, `waiting` (for something it has started, not for the user), `question`, `plan` or `done` |
+| `user` | only if the user's message says so: `arrives` for a greeting, `leaves` for a goodbye; [Riggy wakes and sleeps](#awake-and-asleep) with it |
 
 It returns at once with "Delivered." if the user can hear the text or read it, in a bubble or on a monitor of the room, and otherwise with "Not delivered."; how they get it is their choice, so the agent only learns a reason if it can do something about it. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question`, `plan` or `done` Riggy shows another agent that still works, and without one it is idle, with a small question mark, sheet or tick in the corner of its hologram, while the monitor and the tray keep the state and the last message; `working` and `waiting` stay until the agent says something else. While an agent waits, Riggy shows a clock for 20 to 30 seconds, is idle with a small clock for 15 to 30 seconds, and then plays games with itself, each for one to three minutes and to the end of a round. The core remembers which messages came while a view was open: when Riggy appears at another place, it only hints at those with the small sign, without a bubble. The 30 seconds count from the moment the user could see the message.
 
-The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), [to report right after every message of the user](../crates/inbound/src/mcp/reporting.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), and [which thinking level fits](../crates/inbound/src/mcp/thinking.md). `riggy-mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), [to report right after every message of the user](../crates/inbound/src/mcp/reporting.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy-mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
 
 ## For agents: web pages
 `riggy-browser` (or `riggy mcp browser`) is a second MCP server, for agents that need web pages. It passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own:
@@ -57,6 +58,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 |---|---|
 | `riggy` | starts the core; a second one ends at once |
 | `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
+| `riggy --asleep` | starts Riggy, but it sleeps until something wakes it |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
@@ -87,7 +89,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them |
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop and place |
 | Agents | what Riggy tells the agents |
-| Start | at login, with the first agent |
+| Start | whether Riggy wakes with a greeting and with the first agent, start at login |
 | About | version, authors and licenses |
 
 `colors` under `[view]` (`system`, `light` or `dark`) sets the colours of the text bubbles, the settings and the monitors, also while Riggy runs. `system` follows the desktop and is dark if that does not say what it wants. The tray icon always follows the panel, and the light on Riggy the desktop.
@@ -107,11 +109,26 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 | click beside the monitor, or Esc | the camera rides back; Esc closes an open list first |
 | wheel | zooms in as far as the monitors of all agents and the Riggies next to them stay in the picture; Esc leads back to the whole room |
 | drag Riggy with the right button | turns it; beside Riggy the button does nothing |
-| close the window | switches the view off, as in the tray |
+| close the window | puts Riggy to sleep, like a click on the tray icon |
 
 The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.
 
 The ring in front of the agent's name and the line below it have the colour of Riggy's hologram: this is the agent that Riggy shows. The colour of the state is on the right.
+
+## Awake and asleep
+While Riggy sleeps, its process waits without a voice and without a view. The settings stay as they are: they say what Riggy does while it is awake.
+
+| Riggy wakes | Riggy falls asleep |
+|---|---|
+| when the user greets an agent (`with_greeting`) | after a goodbye (`with_greeting`): when no agent works any more, the last text has been spoken and 10 seconds have passed |
+| when an agent has something to say that is not only `done` (`with_agent`) | |
+| by a click on the tray icon | by a click on the tray icon |
+| when the user switches on speech or a view | when the user closes the window |
+| when the user starts Riggy | |
+
+Both switches are under `[start]` in `settings.toml` and on at first. If the user writes to an agent again after the goodbye, Riggy stays. An agent that has said nothing for 30 minutes does not count as working. If speech and view are both switched off, a click on the tray icon shows Riggy where it was seen last.
+
+The first agent starts Riggy if it does not run, and so does the login if that is switched on; both use `riggy --asleep`. If neither switch can wake it, Riggy starts awake.
 
 ## Tray icon
 | Part | Filled | Only an outline |
@@ -119,7 +136,7 @@ The ring in front of the agent's name and the line below it have the colour of R
 | ring, in the colour of Riggy's hologram | speech is on | speech is off |
 | dot, white on a dark panel and dark on a light one | the mascot or the window is open | no view is open |
 
-A click opens and closes the view.
+A click puts Riggy to sleep, voice and view together, or wakes it. The menu of the right mouse button switches the two one by one, for the time Riggy is awake.
 
 ## Files
 | File | Content |

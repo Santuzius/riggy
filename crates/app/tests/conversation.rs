@@ -78,16 +78,19 @@ fn an_agent_works_asks_and_finishes() {
 
     let path = folder.join("riggy.sock");
     let listener = socket::listener(&path).unwrap();
-    let riggy = Riggy::started(Ports {
-        store: store.clone(),
-        server: Arc::new(QwenServer::new(folder.join("models"), folder.join("log"))),
-        sound: Box::new(Silence),
-        view: Box::new(Silence),
-        autostart: Box::new(Silence),
-        download: Box::new(QwenDownload::new(folder.join("models"))),
-        browser: Box::new(RenderersBrowser),
-        servers: Servers::default(),
-    });
+    let riggy = Riggy::started(
+        Ports {
+            store: store.clone(),
+            server: Arc::new(QwenServer::new(folder.join("models"), folder.join("log"))),
+            sound: Box::new(Silence),
+            view: Box::new(Silence),
+            autostart: Box::new(Silence),
+            download: Box::new(QwenDownload::new(folder.join("models"))),
+            browser: Box::new(RenderersBrowser),
+            servers: Servers::default(),
+        },
+        false,
+    );
     std::thread::spawn(move || socket::serve(&listener, &riggy));
 
     let mut view = CoreSocket::connected(&path, Client::View).unwrap();

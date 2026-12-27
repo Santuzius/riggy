@@ -60,7 +60,7 @@ struct RiggyTray {
 impl RiggyTray {
     fn icon(&self) -> Vec<Icon> {
         let state = TrayState {
-            speech: self.riggy.settings().speech.on,
+            speech: self.riggy.in_effect().speech.on,
             view: self.riggy.seen(),
         };
         self.icons.pick(state, self.dark)
@@ -69,6 +69,7 @@ impl RiggyTray {
     /// How the speech does, and what the agent does if there is one.
     fn status(&self) -> Vec<String> {
         let speech = match self.riggy.server_state() {
+            _ if self.riggy.is_asleep() => "Asleep".into(),
             ServerState::Off => "Speech is off".into(),
             ServerState::Starting => "Speech is starting…".into(),
             ServerState::Ready => format!("Speaks as {}", self.riggy.settings().speech.voice),
@@ -172,7 +173,7 @@ impl ksni::Tray for RiggyTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.riggy.toggle_view();
+        self.riggy.toggle_sleep();
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -189,14 +190,15 @@ impl ksni::Tray for RiggyTray {
             switch("Click-through", &settings, |s| &mut s.view.click_through),
             MenuItem::Separator,
             submenu(
-                "Start automatically",
+                "Wake up",
                 vec![
-                    switch("At login", &settings, |s| &mut s.start.at_login),
+                    switch("With a greeting", &settings, |s| &mut s.start.with_greeting),
                     switch("With the first AI agent", &settings, |s| {
                         &mut s.start.with_agent
                     }),
                 ],
             ),
+            switch("Start at login", &settings, |s| &mut s.start.at_login),
         ]);
         if self.riggy.has_browser() {
             items.push(action("Agent browser", "internet-web-browser", |tray| {
