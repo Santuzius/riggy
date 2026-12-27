@@ -275,6 +275,24 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] The eyelids stop before the circle or the picture. Their animations stay as they are.
 		- [x] The hologram has the colour that is chosen, without a white core, with soft edges, and the camera shines through it.
 	16. [x] The pupil of the camera moves like a human one: small in bright light, large in the dark, a bit smaller for close things and larger for distant ones. It widens for a moment when a question, a plan or a result comes.
+	17. [x] The new hologram while Riggy speaks, filmed without sound at 399 and 900 pixels: the sign turns into the ring, the ring follows the voice and nearly disappears in silence, and the sign comes back. Nothing to change.
+	18. [ ] Riggy plays a game longer: 1 to 3 minutes instead of 10 to 20 seconds, and it changes to another one only when a round ends (the ball is out, the snake is stuck, the pile is full).
+	19. [ ] Before Riggy leaves the desktop, its hologram becomes the ring. Only then does it turn and fly away, about half a second later than now.
+	20. [ ] After a change between the desktop and the room, Riggy does not show again what the user has seen already.
+		- [ ] The view is a new program each time, so the core remembers what has been seen: a message that came while a view was open.
+		- [ ] For `question`, `plan`, `done` and `waiting` the new view begins with the small sign, without the large one and without the bubble. `working` goes on as usual, and who waits still gets bored and plays.
+		- [ ] What came while Riggy was hidden is still shown large.
+	21. [ ] Text bubbles: "Always", "Only when speech is off" or "Never" instead of the switch. A voice that does not work counts as off. Old settings files stay valid.
+	22. [ ] Agents only learn whether their message reached the user, not how: "Delivered." or "Not delivered.", with a reason only if the agent can do something about it.
+		- [ ] It has reached the user if it is spoken, stands in a bubble or can be read on a monitor of the room.
+		- [ ] The instructions for agents, `riggy-browser` and the documentation say the same.
+	23. [ ] While "Click-through" is off, a bubble has a small × in its corner.
+		- [ ] A click on it closes the bubble and counts as seen, as in 20: Riggy goes to the small sign. While its agent works there is none, so Riggy goes on working.
+		- [ ] It also ends the voice if that is still reading this text; texts of other agents that wait are still spoken. The user is not quite sure about this, so it is to be tried out.
+		- [ ] The rest of the bubble still lets clicks through.
+	24. [ ] One option "Colours" ("Like the system", "Light", "Dark") for the bubbles, the settings and the monitors of the room. It changes while Riggy runs.
+		- [ ] Preview for the user first. The monitors get a soft light grey, since white ones would light up the dark room and Riggy like lamps.
+		- [ ] The tray icon goes on following the panel, and Riggy's own light the desktop. If the system does not say what it wants, the colours stay dark.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
