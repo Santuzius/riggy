@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::language::Language;
 use crate::look::Look;
+use crate::screens::Scheme;
 use crate::speech::ServerState;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -95,6 +96,7 @@ pub enum Change {
     Agents(AgentSettings),
     Shown(View),
     ClickThrough(bool),
+    Colours(Colours),
     Mascot(MascotSettings),
     Room(RoomSettings),
     Look(Look),
@@ -110,6 +112,7 @@ impl Change {
             Self::Agents(agents) => settings.agents = agents,
             Self::Shown(shown) => view.shown = shown,
             Self::ClickThrough(on) => view.click_through = on,
+            Self::Colours(colours) => view.colors = colours,
             Self::Mascot(mascot) => view.mascot = mascot,
             Self::Room(room) => view.room = room,
             Self::Look(look) => view.look = look,
@@ -151,6 +154,7 @@ impl Settings {
                 &view_before.click_through,
                 Change::ClickThrough,
             ),
+            part(&view.colors, &view_before.colors, Change::Colours),
             part(&view.mascot, &view_before.mascot, Change::Mascot),
             part(&view.room, &view_before.room, Change::Room),
             part(&view.look, &view_before.look, Change::Look),
@@ -287,6 +291,8 @@ pub struct ViewSettings {
     pub shown: View,
     /// Clicks on the mascot go to the window underneath.
     pub click_through: bool,
+    /// Those of the bubbles, the settings and the monitors.
+    pub colors: Colours,
     pub mascot: MascotSettings,
     pub room: RoomSettings,
     pub look: Look,
@@ -297,6 +303,7 @@ impl Default for ViewSettings {
         Self {
             shown: View::Mascot,
             click_through: true,
+            colors: Colours::System,
             mascot: MascotSettings::default(),
             room: RoomSettings::default(),
             look: Look::default(),
@@ -317,6 +324,27 @@ impl ViewSettings {
                 in_room: true,
                 card: GraphicsCard::Strongest,
             }),
+        }
+    }
+}
+
+/// Which colours everything has that is there to be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Colours {
+    /// Those of the desktop.
+    System,
+    Light,
+    Dark,
+}
+
+impl Colours {
+    /// The colours on a desktop with these; dark ones if it does not say.
+    pub fn scheme(self, desktop: Option<Scheme>) -> Scheme {
+        match self {
+            Self::System => desktop.unwrap_or(Scheme::Dark),
+            Self::Light => Scheme::Light,
+            Self::Dark => Scheme::Dark,
         }
     }
 }
@@ -525,6 +553,16 @@ mod tests {
         assert_eq!(present.view.shown, View::Off);
         assert_ne!(present.view.click_through, before.view.click_through);
         assert_eq!(now.changes_since(&now), []);
+    }
+
+    #[test]
+    fn colours_follow_the_desktop_unless_the_user_has_chosen() {
+        let (dark, light) = (Some(Scheme::Dark), Some(Scheme::Light));
+        assert_eq!(Colours::System.scheme(light), Scheme::Light);
+        assert_eq!(Colours::System.scheme(dark), Scheme::Dark);
+        assert_eq!(Colours::System.scheme(None), Scheme::Dark);
+        assert_eq!(Colours::Light.scheme(dark), Scheme::Light);
+        assert_eq!(Colours::Dark.scheme(light), Scheme::Dark);
     }
 
     #[test]

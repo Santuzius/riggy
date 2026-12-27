@@ -19,8 +19,10 @@ use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::DesktopLight;
-use riggy_domain::screens::{Area, Surroundings};
-use riggy_domain::settings::{Bubbles, Change, MascotSettings, SpeechSettings, View, ViewSettings};
+use riggy_domain::screens::{Area, Scheme, Surroundings};
+use riggy_domain::settings::{
+    Bubbles, Change, Colours, MascotSettings, SpeechSettings, View, ViewSettings,
+};
 use riggy_domain::speech::{ServerState, Spoken};
 
 use self::bubble::Bubble;
@@ -111,6 +113,8 @@ pub struct MascotWindow {
     #[init(val = ServerState::Off)]
     server: ServerState,
     click_through: bool,
+    #[init(val = Colours::System)]
+    colours: Colours,
     /// Where the mouse was when it turned Riggy last. None while the user does not turn it.
     turning: Option<Vector2>,
     /// The user has changed something, the last time then.
@@ -203,6 +207,8 @@ impl Habitat for MascotWindow {
             self.windows.let_clicks_through(click_through);
             self.bubble.bind_mut().let_close(!click_through);
         }
+        self.colours = settings.colors;
+        self.colour_bubble();
         self.switch_bubbles(mascot.bubbles);
         let letters = mascot.bubble_text as i32;
         self.bubble.bind_mut().write_in(letters);
@@ -299,9 +305,8 @@ impl Habitat for MascotWindow {
     fn brightness(&self) -> f32 {
         let seen = self.lit_from.and_then(|_| self.desktop.light());
         let (dark, light) = DESKTOPS;
-        seen.map_or(if self.surroundings.dark { dark } else { light }, |seen| {
-            seen.brightness()
-        })
+        let desktop = if self.is_dark() { dark } else { light };
+        seen.map_or(desktop, |seen| seen.brightness())
     }
 
     /// Riggy looks to where it comes or leaves, so it flies there now.
@@ -495,12 +500,14 @@ impl MascotWindow {
             RenderingServer::singleton().set_render_loop_enabled(!surroundings.locked);
         }
         let moved = surroundings.screens != self.surroundings.screens;
-        self.shining.set_strength(if surroundings.dark {
+        self.surroundings = surroundings;
+        let strength = if self.is_dark() {
             1.0
         } else {
             self.light_on_light
-        });
-        self.surroundings = surroundings;
+        };
+        self.shining.set_strength(strength);
+        self.colour_bubble();
         if moved && !self.is_handled() {
             self.arrange();
         } else if moved && !self.by_hand && self.exit.is_none() {
@@ -527,6 +534,16 @@ impl MascotWindow {
         let light = area.and_then(|_| self.desktop.light());
         let light = light.unwrap_or_default().vivid(VIVID);
         self.side_shining.fade(light, delta);
+    }
+
+    /// Whether the desktop says that its colours are dark.
+    fn is_dark(&self) -> bool {
+        self.surroundings.scheme == Some(Scheme::Dark)
+    }
+
+    fn colour_bubble(&mut self) {
+        let scheme = self.colours.scheme(self.surroundings.scheme);
+        self.bubble.bind_mut().wear(scheme);
     }
 
     fn switch_bubbles(&mut self, bubbles: Bubbles) {

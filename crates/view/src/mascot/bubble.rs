@@ -7,17 +7,19 @@ use godot::classes::display_server::HandleType;
 use godot::classes::rendering_server::ViewportUpdateMode;
 use godot::classes::window::Flags;
 use godot::classes::{
-    Button, CanvasItem, Control, DisplayServer, IWindow, Label, Node2D, RenderingServer, Window,
+    Button, CanvasItem, Control, DisplayServer, IWindow, Label, Node2D, Polygon2D, RenderingServer,
+    Window,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::ports::WindowManager;
-use riggy_domain::screens::{Area, Screen};
+use riggy_domain::screens::{Area, Scheme, Screen};
 use riggy_domain::speech::Spoken;
 
 use super::moves::Moves;
 use crate::motion::eased;
 use crate::start;
+use crate::themes::theme;
 
 /// How long a text can be read. An agent's question stays on Riggy for the same time.
 const READING: Duration = Duration::from_secs(30);
@@ -50,6 +52,8 @@ pub struct Bubble {
     /// Points to Riggy from its origin.
     #[export]
     tail: OnEditor<Gd<Node2D>>,
+    #[export]
+    tail_ground: OnEditor<Gd<Polygon2D>>,
     /// Closes the bubble. Only it takes clicks.
     #[export]
     cross: OnEditor<Gd<Button>>,
@@ -81,6 +85,8 @@ pub struct Bubble {
     clickable: Option<Rect2>,
     opacity: f32,
     colour: Color,
+    /// None while it has the colours of the scene.
+    scheme: Option<Scheme>,
 }
 
 struct Opened {
@@ -189,6 +195,18 @@ impl Bubble {
     /// The text whose bubble the user has just closed.
     pub fn closed(&mut self) -> Option<Spoken> {
         self.closed.take()
+    }
+
+    /// Has light or dark colours from now on.
+    pub fn wear(&mut self, scheme: Scheme) {
+        if self.scheme.replace(scheme) == Some(scheme) {
+            return;
+        }
+        let theme = theme(scheme);
+        self.tail_ground
+            .set_color(theme.get_color("ground", "BubbleGround"));
+        // The nodes inside ask for their colours at once.
+        self.base_mut().set_theme(&theme);
     }
 
     pub fn take_over(&mut self, colour: Color) {

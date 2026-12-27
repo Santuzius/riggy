@@ -1,6 +1,6 @@
 //! Where Riggy is seen.
 
-use riggy_domain::settings::{Bubbles, GraphicsCard, MascotSettings, View};
+use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 use crate::start;
@@ -15,6 +15,11 @@ const CARDS: [(&str, GraphicsCard); 2] = [
     ("The power-saving one", GraphicsCard::PowerSaving),
     ("The strongest one", GraphicsCard::Strongest),
 ];
+const COLOURS: [(&str, Colours); 3] = [
+    ("Like the system", Colours::System),
+    ("Light", Colours::Light),
+    ("Dark", Colours::Dark),
+];
 const BUBBLES: [(&str, Bubbles); 3] = [
     ("Always", Bubbles::Always),
     ("Only when speech is off", Bubbles::WithoutVoice),
@@ -26,6 +31,12 @@ const LARGEST: f32 = 800.0;
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     place(&mut page);
+    page.choice(
+        "Colours",
+        "Of the text bubbles, the settings and the monitors in the room",
+        &COLOURS,
+        |s| &mut s.view.colors,
+    );
     page.group("On the desktop");
     page.switch(
         "Click-through",

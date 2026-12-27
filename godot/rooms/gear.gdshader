@@ -5,6 +5,9 @@ shader_type spatial;
 
 uniform vec3 ground : source_color = vec3(0.05, 0.2, 0.3);
 uniform vec3 light : source_color = vec3(0.45, 0.85, 1.0);
+// How bright the ground is in the corners, and how much of it the wheel covers: on a dark one it only adds its light.
+uniform float corners = 0.4;
+uniform float cover = 0.0;
 // Width divided by height.
 uniform float format = 1.0;
 uniform float teeth = 8.0;
@@ -27,7 +30,7 @@ void fragment() {
 	float shape = smoothstep(soft, -soft, wheel);
 	float halo = exp(-max(wheel, 0.0) * 22.0) * 0.12;
 	float edge = smoothstep(0.75, 0.35, length(UV - 0.5));
-	vec3 picture = ground * (0.4 + 0.6 * edge) + light * (shape + halo);
+	vec3 picture = ground * mix(corners, 1.0, edge) * (1.0 - cover * min(shape + halo, 1.0)) + light * (shape + halo);
 	ALBEDO = GLASS;
 	ROUGHNESS = GLASS_ROUGHNESS;
 	EMISSION = shining(picture, UV, dot(NORMAL, VIEW));

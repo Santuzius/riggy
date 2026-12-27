@@ -9,6 +9,7 @@ mod room;
 mod settings;
 mod stage;
 mod start;
+mod themes;
 
 /// What Godot loads. The macro generates unsafe code, so only this module allows it.
 #[allow(unsafe_code)]

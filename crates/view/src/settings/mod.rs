@@ -1,4 +1,4 @@
-//! The settings for the user: a menu of pages, shown on a monitor of the room or in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame and its style are in `godot/settings/`.
+//! The settings for the user: a menu of pages, shown on a monitor of the room or in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame is in `godot/settings/`, its style in `godot/themes/`.
 
 mod desk;
 mod entries;
@@ -18,10 +18,13 @@ use godot::classes::{
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
+use riggy_domain::screens::Scheme;
+use riggy_domain::settings::Colours;
 
 use self::pages::{AVATAR, EVERYDAY, PAGES, SETUP};
 use self::preview::Preview;
 use self::rows::{Page, SharedDesk};
+use crate::themes::theme;
 
 /// How long a complaint can be read.
 const COMPLAINT: Duration = Duration::from_secs(12);
@@ -56,6 +59,8 @@ pub struct SettingsPanel {
     is_finished: bool,
     riggy: Option<Gd<Preview>>,
     complained: Option<Instant>,
+    /// None while it has the colours of the scene.
+    scheme: Option<Scheme>,
 }
 
 #[godot_api]
@@ -115,6 +120,18 @@ impl IPanelContainer for SettingsPanel {
 impl SettingsPanel {
     pub fn hear(&mut self, event: &Event) {
         self.desk.borrow_mut().hear(event);
+    }
+
+    /// The colours the user has chosen here.
+    pub fn colours(&self) -> Colours {
+        self.desk.borrow().settings().view.colors
+    }
+
+    /// Has light or dark colours from now on.
+    pub fn wear(&mut self, scheme: Scheme) {
+        if self.scheme.replace(scheme) != Some(scheme) {
+            self.base_mut().set_theme(&theme(scheme));
+        }
     }
 
     /// What the user has changed or wants, for the core.

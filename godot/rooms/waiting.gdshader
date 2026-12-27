@@ -6,6 +6,9 @@ shader_type spatial;
 uniform vec3 ground : source_color = vec3(0.05, 0.2, 0.3);
 uniform vec3 lines : source_color = vec3(0.15, 0.5, 0.7);
 uniform vec3 light : source_color = vec3(0.965, 0.455, 0.0);
+// How bright the ground is in the corners, and how much of it the ring covers: on a dark one it only adds its light.
+uniform float corners = 0.4;
+uniform float cover = 0.0;
 // Width divided by height.
 uniform float format = 1.7778;
 uniform float strength = 1.3;
@@ -26,7 +29,8 @@ void fragment() {
 	float wave_place = fract(TIME * 0.12) * 0.8 + 0.18;
 	float wave = band(away - wave_place, 0.003) * smoothstep(0.98, 0.18, wave_place);
 	float edge = smoothstep(0.75, 0.35, length((UV - 0.5) * vec2(1.0, 1.0)));
-	vec3 picture = (ground + lines * mesh) * (0.4 + 0.6 * edge) + light * (ring * strength + halo + wave * 0.5);
+	float shape = ring * strength + halo + wave * 0.5;
+	vec3 picture = mix(ground + lines * mesh, mix(ground, lines, mesh), cover) * mix(corners, 1.0, edge) * (1.0 - cover * min(shape, 1.0)) + light * shape;
 	ALBEDO = GLASS;
 	ROUGHNESS = GLASS_ROUGHNESS;
 	EMISSION = shining(picture, UV, dot(NORMAL, VIEW));

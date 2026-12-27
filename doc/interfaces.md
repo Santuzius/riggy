@@ -85,10 +85,12 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 | Speech | voice, tempo, pause, languages, voice model, address of another speech server |
 | Word list | how words are spoken, per language, with a button to hear each |
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them |
-| View | where Riggy is seen; click-through, size, flight time, graphics card, text bubbles, light from the desktop and place |
+| View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop and place |
 | Agents | what Riggy tells the agents |
 | Start | at login, with the first agent |
 | About | version, authors and licenses |
+
+`colors` under `[view]` (`system`, `light` or `dark`) sets the colours of the text bubbles, the settings and the monitors, also while Riggy runs. `system` follows the desktop and is dark if that does not say what it wants. The tray icon always follows the panel, and the light on Riggy the desktop.
 
 At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`.
 

@@ -52,6 +52,12 @@ impl SettingsPicture {
         self.open
     }
 
+    /// What is on the monitor while it is open.
+    pub fn picture(&self) -> Gd<Texture2D> {
+        let picture = self.canvas.get_texture();
+        picture.expect("a viewport has a picture").upcast()
+    }
+
     /// Opens for a window of this height.
     pub fn open(&mut self, height: i32) -> Gd<Texture2D> {
         self.open = true;
@@ -60,8 +66,7 @@ impl SettingsPicture {
         self.canvas.set_process_mode(ProcessMode::INHERIT);
         // Otherwise Godot believes that the mouse is elsewhere.
         self.canvas.notify(NodeNotification::VP_MOUSE_ENTER);
-        let picture = self.canvas.get_texture();
-        picture.expect("a viewport has a picture").upcast()
+        self.picture()
     }
 
     pub fn close(&mut self) {

@@ -7,7 +7,7 @@ use godot::classes::{INode, Os};
 use godot::obj::Singleton;
 use godot::prelude::*;
 use riggy_domain::messages::Event;
-use riggy_domain::ports::CoreLink;
+use riggy_domain::ports::{CoreLink, WindowManager};
 
 use super::SettingsPanel;
 use crate::habitat::{draw_at, window_number};
@@ -23,12 +23,15 @@ struct SettingsWindow {
     base: Base<Node>,
     #[export]
     panel: OnEditor<Gd<SettingsPanel>>,
+    #[init(val = OnReady::manual())]
+    manager: OnReady<Box<dyn WindowManager>>,
     link: Option<Box<dyn CoreLink>>,
 }
 
 #[godot_api]
 impl INode for SettingsWindow {
     fn ready(&mut self) {
+        self.manager.init(start::window_manager());
         // Nothing is drawn while nothing changes.
         Os::singleton().set_low_processor_usage_mode(true);
         draw_at(RATE);
@@ -53,12 +56,15 @@ impl INode for SettingsWindow {
     fn process(&mut self, _delta: f64) {
         while let Some(link) = &mut self.link {
             match link.event(Duration::ZERO) {
-                Ok(Some(Event::OpenSettings)) => come_to_front(),
+                Ok(Some(Event::OpenSettings)) => self.come_to_front(),
                 Ok(Some(event)) => self.panel.bind_mut().hear(&event),
                 Ok(None) => break,
                 Err(err) => self.leave(&err.to_string()),
             }
         }
+        let colours = self.panel.bind().colours();
+        let scheme = colours.scheme(self.manager.surroundings().scheme);
+        self.panel.bind_mut().wear(scheme);
         let requests = self.panel.bind_mut().requests();
         let is_finished = self.panel.bind().is_finished();
         for request in requests {
@@ -80,10 +86,10 @@ impl SettingsWindow {
         self.link = None;
         self.base().get_tree().quit();
     }
-}
 
-fn come_to_front() {
-    if let Some(window) = window_number() {
-        start::window_manager().bring_forward(window);
+    fn come_to_front(&self) {
+        if let Some(window) = window_number() {
+            self.manager.bring_forward(window);
+        }
     }
 }

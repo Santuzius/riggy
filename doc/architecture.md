@@ -49,7 +49,8 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 | `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
 | `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors, `settings.rs` the settings as a picture to click and type into |
-| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame and style are in `godot/settings/` |
+| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
+| `themes.rs` | light or dark colours of the bubble, the settings and the monitors; they are in `godot/themes/`, two files that differ only in colours (a test compares them). The glass of the monitors has its light colours in `godot/room.tscn` and `Shine` |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
 
 And those of the adapters:

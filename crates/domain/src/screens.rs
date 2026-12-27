@@ -67,6 +67,13 @@ pub struct Surroundings {
     /// The main screen first; empty while they are not known.
     pub screens: Vec<Screen>,
     pub locked: bool,
-    /// Its colours are dark; false if it does not say.
-    pub dark: bool,
+    /// The colours the user has chosen for all programs; none if the desktop does not say.
+    pub scheme: Option<Scheme>,
+}
+
+/// Whether light writing is on a dark ground or dark writing on a light one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    Dark,
+    Light,
 }

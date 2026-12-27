@@ -7,8 +7,8 @@ use godot::classes::{MeshInstance3D, Texture2D};
 use godot::prelude::*;
 use riggy_domain::monitors::Content;
 
-pub use self::screen::Style;
 use self::screen::{Screen, Shown};
+pub use self::screen::{Shine, Style};
 use super::surface::{Surface, first_hit};
 
 pub struct Monitors {
@@ -87,6 +87,14 @@ impl Monitors {
                 Some(picture) => screen.show_live(&picture, &self.style),
                 None => screen.show_gear(&self.style),
             }
+        }
+    }
+
+    /// Shows the same as before in this style. The monitor for the settings gets its gear wheel.
+    pub fn restyle(&mut self, style: Style, painter: &mut Gd<Node>) {
+        self.style = style;
+        for screen in self.agents.iter_mut().chain(&mut self.settings) {
+            screen.restyle(&self.style, painter);
         }
     }
 

@@ -1,4 +1,4 @@
-//! The controls of a page. Each one shows a part of the settings and changes it at once; there is nothing to confirm. How they look is in `settings/theme.tres`.
+//! The controls of a page. Each one shows a part of the settings and changes it at once; there is nothing to confirm. How they look is in `themes/`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -22,11 +22,12 @@ use godot::prelude::*;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::ports::WindowManager;
-use riggy_domain::settings::{Change, RoomSettings, View, ViewSettings};
+use riggy_domain::screens::{Scheme, Surroundings};
+use riggy_domain::settings::{Change, Colours, RoomSettings, View, ViewSettings};
 
 use self::camera::{Eye, Sight};
 use self::figure::Figure;
-use self::monitors::{Monitors, Style};
+use self::monitors::{Monitors, Shine, Style};
 use self::ride::Pose;
 use self::scene::{Scene, Spot};
 use self::settings::SettingsPicture;
@@ -34,6 +35,7 @@ use self::surface::Surface;
 use crate::avatar::{Glow, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at, window_number};
 use crate::start;
+use crate::themes::theme;
 
 /// Pictures per second while the camera rides or the user looks around, while something happens and otherwise.
 const MOVING_RATE: i32 = 60;
@@ -84,6 +86,11 @@ pub struct RoomWindow {
     /// The glass of the monitor for the settings.
     #[export]
     gear: OnEditor<Gd<ShaderMaterial>>,
+    /// The same two with light colours.
+    #[export]
+    light_waiting: OnEditor<Gd<ShaderMaterial>>,
+    #[export]
+    light_gear: OnEditor<Gd<ShaderMaterial>>,
     #[export]
     settings_panel: OnEditor<Gd<PackedScene>>,
     #[init(val = OnReady::manual())]
@@ -100,6 +107,11 @@ pub struct RoomWindow {
     /// None until the core has told them.
     shown: Option<View>,
     sizes: RoomSettings,
+    /// The colours the user wants on the monitors, and those that are there.
+    #[init(val = Colours::System)]
+    colours: Colours,
+    #[init(val = Scheme::Dark)]
+    scheme: Scheme,
     /// The size the window has, and since when the user has left it alone.
     size: Vector2i,
     resized: Option<Instant>,
@@ -140,12 +152,7 @@ impl INode for RoomWindow {
         ));
         match furnished {
             Ok(scene) => {
-                let style = Style {
-                    session: self.session_picture.clone(),
-                    picture: self.picture.clone(),
-                    waiting: self.waiting.clone(),
-                    gear: self.gear.clone(),
-                };
+                let style = self.style();
                 let (agents, settings) = (scene.agent_monitors(), scene.settings_monitor());
                 let monitors = {
                     let _free = self.base_mut();
@@ -170,7 +177,7 @@ impl INode for RoomWindow {
     }
 
     fn process(&mut self, delta: f64) {
-        self.watch_screen_lock();
+        self.watch_desktop();
         self.watch_size();
         let delta = delta as f32;
         if let Some(monitors) = &mut self.monitors {
@@ -230,6 +237,7 @@ impl Habitat for RoomWindow {
     fn show(&mut self, settings: &ViewSettings) {
         self.closing = false;
         self.told = false;
+        self.colours = settings.colors;
         if self.shown == Some(settings.shown) && self.sizes == settings.room {
             return;
         }
@@ -472,11 +480,44 @@ impl RoomWindow {
         }
     }
 
-    fn watch_screen_lock(&mut self) {
-        let locked = self.manager.surroundings().locked;
+    fn watch_desktop(&mut self) {
+        let Surroundings { locked, scheme, .. } = self.manager.surroundings();
         if locked != self.locked {
             self.locked = locked;
             RenderingServer::singleton().set_render_loop_enabled(!locked);
+        }
+        let scheme = self.colours.scheme(scheme);
+        if scheme != self.scheme {
+            self.scheme = scheme;
+            self.recolour();
+        }
+    }
+
+    /// How the monitors look in the present colours.
+    fn style(&self) -> Style {
+        let (waiting, gear, shine) = match self.scheme {
+            Scheme::Dark => (&self.waiting, &self.gear, Shine::DARK),
+            Scheme::Light => (&self.light_waiting, &self.light_gear, Shine::LIGHT),
+        };
+        Style {
+            session: self.session_picture.clone(),
+            picture: self.picture.clone(),
+            waiting: (*waiting).clone(),
+            gear: (*gear).clone(),
+            theme: theme(self.scheme),
+            shine,
+        }
+    }
+
+    /// Gives the monitors and the settings the present colours.
+    fn recolour(&mut self) {
+        let style = self.style();
+        self.paint(|monitors, painter| monitors.restyle(style, painter));
+        if let Some(settings) = &mut self.settings {
+            settings.panel().bind_mut().wear(self.scheme);
+            if let (true, Some(monitors)) = (settings.is_open(), &mut self.monitors) {
+                monitors.show_settings(Some(settings.picture()));
+            }
         }
     }
 

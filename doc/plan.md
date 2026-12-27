@@ -290,9 +290,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] A click on it closes the bubble and counts as seen, as in 20: Riggy goes to the small sign. While its agent works there is none, so Riggy goes on working.
 		- [x] It also ends the voice if that is still reading this text; texts of other agents that wait are still spoken. The user is not quite sure about this, so they try it out.
 		- [x] The rest of the bubble still lets clicks through.
-	24. [ ] One option "Colours" ("Like the system", "Light", "Dark") for the bubbles, the settings and the monitors of the room. It changes while Riggy runs.
-		- [ ] Preview for the user first. The monitors get a soft light grey, since white ones would light up the dark room and Riggy like lamps.
-		- [ ] The tray icon goes on following the panel, and Riggy's own light the desktop. If the system does not say what it wants, the colours stay dark.
+	24. [x] One option "Colours" ("Like the system", "Light", "Dark") for the bubbles, the settings and the monitors of the room. It changes while Riggy runs.
+		- [x] Preview for the user first; they wanted the monitors a bit brighter. These have a light grey about as bright as the walls of the room, since white ones would light up the dark room and Riggy like lamps.
+		- [x] The tray icon goes on following the panel, and Riggy's own light the desktop. If the system does not say what it wants, the colours stay dark.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

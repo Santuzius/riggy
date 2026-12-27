@@ -7,7 +7,7 @@ use godot::classes::light_3d::Param;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::{
     Image, ImageTexture, MeshInstance3D, QuadMesh, ShaderMaterial, SpotLight3D, SubViewport,
-    Texture2D,
+    Texture2D, Theme,
 };
 use godot::prelude::*;
 use riggy_domain::agent::AgentSession;
@@ -35,14 +35,33 @@ const LIGHT_ANGLE: f32 = 78.0;
 const LIGHT_REACH: f32 = 7.0;
 /// The part of the waiting picture that shines in Riggy's colour, and the light of the rest.
 const RING_SHARE: f32 = 0.05;
-const WAITING_GROUND: Color = Color::from_rgb(0.003, 0.02, 0.04);
-/// The average light of the gear wheel and its ground.
-const GEAR_LIGHT: Color = Color::from_rgb(0.02, 0.09, 0.12);
 
-/// The settings are to be read, not only looked at, so they are brighter than the other pictures.
-const PANEL_BRIGHTNESS: f32 = 1.9;
-/// The average light of the open settings.
-const PANEL_LIGHT: Color = Color::from_rgb(0.015, 0.04, 0.07);
+/// How the pictures shine that no [`average`] is taken of.
+pub struct Shine {
+    /// The average light of the waiting picture without its ring, of the gear wheel with its ground and of the open settings.
+    waiting: Color,
+    gear: Color,
+    panel: Color,
+    /// How bright the open settings are drawn.
+    brightness: f32,
+}
+
+impl Shine {
+    /// The settings are to be read, not only looked at, so they are brighter than the other pictures.
+    pub const DARK: Self = Self {
+        waiting: Color::from_rgb(0.003, 0.02, 0.04),
+        gear: Color::from_rgb(0.02, 0.09, 0.12),
+        panel: Color::from_rgb(0.015, 0.04, 0.07),
+        brightness: 1.9,
+    };
+    /// White is bright enough as it is.
+    pub const LIGHT: Self = Self {
+        waiting: Color::from_rgb(0.54, 0.72, 0.79),
+        gear: Color::from_rgb(0.45, 0.59, 0.65),
+        panel: Color::from_rgb(0.55, 0.73, 0.8),
+        brightness: 1.4,
+    };
+}
 
 /// What a monitor can show.
 #[derive(Clone, PartialEq)]
@@ -64,6 +83,9 @@ pub struct Style {
     pub picture: Gd<ShaderMaterial>,
     pub waiting: Gd<ShaderMaterial>,
     pub gear: Gd<ShaderMaterial>,
+    /// The colours of the sessions.
+    pub theme: Gd<Theme>,
+    pub shine: Shine,
 }
 
 pub struct Screen {
@@ -140,7 +162,7 @@ impl Screen {
             Some(Shown::Agent { content, colour }) => match content {
                 Content::Nobody => {
                     self.cover(self.fitted(&style.waiting), Color::BLACK);
-                    self.wait_in(colour.unwrap_or(Color::BLACK));
+                    self.wait_in(colour.unwrap_or(Color::BLACK), style.shine.waiting);
                 }
                 Content::Session(session) => self.draw(session, *colour, style, painter),
             },
@@ -149,16 +171,22 @@ impl Screen {
         self.shows = shows;
     }
 
+    /// Shows the same in another style.
+    pub fn restyle(&mut self, style: &Style, painter: &mut Gd<Node>) {
+        let shows = self.shows.take();
+        self.show(shows, style, painter);
+    }
+
     pub fn show_gear(&mut self, style: &Style) {
-        self.cover(self.fitted(&style.gear), GEAR_LIGHT);
+        self.cover(self.fitted(&style.gear), style.shine.gear);
     }
 
     /// Shows a picture that changes all the time.
     pub fn show_live(&mut self, picture: &Gd<Texture2D>, style: &Style) {
         let mut glass = own(&style.picture);
         glass.set_shader_parameter("picture", &picture.to_variant());
-        glass.set_shader_parameter("brightness", &PANEL_BRIGHTNESS.to_variant());
-        self.cover(glass, PANEL_LIGHT);
+        glass.set_shader_parameter("brightness", &style.shine.brightness.to_variant());
+        self.cover(glass, style.shine.panel);
     }
 
     /// Riggy's hologram has another colour now.
@@ -199,9 +227,9 @@ impl Screen {
         self.shine();
     }
 
-    fn wait_in(&mut self, glow: Color) {
+    fn wait_in(&mut self, glow: Color, ground: Color) {
         self.glass.set_shader_parameter("light", &glow.to_variant());
-        self.average = WAITING_GROUND + glow.srgb_to_linear() * RING_SHARE;
+        self.average = ground + glow.srgb_to_linear() * RING_SHARE;
         self.shine();
     }
 
@@ -217,9 +245,10 @@ impl Screen {
         canvas.set_disable_3d(true);
         canvas.set_update_mode(UpdateMode::ALWAYS);
         let mut picture = style.session.instantiate_as::<SessionPicture>();
-        picture.bind_mut().describe(session, colour);
+        picture.set_theme(&style.theme);
         canvas.add_child(&picture);
         painter.add_child(&canvas);
+        picture.bind_mut().describe(session, colour);
         self.drawn = Some((canvas, DRAWING));
     }
 

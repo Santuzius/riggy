@@ -39,6 +39,7 @@ pub struct SessionPicture {
 impl IPanelContainer for SessionPicture {}
 
 impl SessionPicture {
+    /// It has to be in the tree, where it finds its colours.
     pub fn describe(&mut self, session: &AgentSession, riggy: Option<Color>) {
         let (state, colour) = match session.state {
             AgentState::Working => ("Working", self.working),
@@ -54,7 +55,8 @@ impl SessionPicture {
         self.ring.set_visible(riggy.is_some());
         if let Some(riggy) = riggy {
             self.ring.set_self_modulate(riggy);
-            self.line.set_self_modulate(riggy);
         }
+        let own = self.base().get_theme_color("line");
+        self.line.set_self_modulate(riggy.unwrap_or(own));
     }
 }
