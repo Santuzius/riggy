@@ -37,8 +37,12 @@ impl Mood {
     pub fn of(present: Option<&Present>, rng: &mut Rng) -> Self {
         let mut between = |(least, most): (f32, f32)| least + (most - least) * rng.f32();
         Self {
-            present: present.map(|present| (present.session.state, present.rests)),
-            waits: between(WAITS),
+            present: present.map(|present| (present.session.state, present.known)),
+            waits: if present.is_some_and(|present| present.known) {
+                0.0
+            } else {
+                between(WAITS)
+            },
             idles: between(IDLES),
         }
     }
@@ -54,7 +58,8 @@ impl Mood {
 
     pub fn act(&self) -> Act {
         match self.present {
-            None | Some((_, true)) => Act::Idle,
+            None => Act::Idle,
+            Some((AgentState::Question | AgentState::Plan | AgentState::Done, true)) => Act::Idle,
             Some((AgentState::Waiting, _)) if self.waits <= 0.0 => {
                 if self.idles > 0.0 {
                     Act::Idle
@@ -79,14 +84,14 @@ mod tests {
 
     use super::*;
 
-    fn mood(state: AgentState, rests: bool) -> Mood {
+    fn mood(state: AgentState, known: bool) -> Mood {
         let session = AgentSession {
             id: AgentId(1),
             name: "Codex".into(),
             state,
             text: String::new(),
         };
-        Mood::of(Some(&Present { session, rests }), &mut Rng::with_seed(1))
+        Mood::of(Some(&Present { session, known }), &mut Rng::with_seed(1))
     }
 
     #[test]
@@ -106,6 +111,16 @@ mod tests {
         let idle = lasted(Act::Idle, waiting);
         assert!((15..=31).contains(&idle), "{idle}");
         assert_eq!(lasted(Act::Plays, waiting), 100);
+    }
+
+    #[test]
+    fn a_known_message_does_not_end_what_goes_on() {
+        let working = mood(AgentState::Working, true);
+        assert_eq!(working.act(), Act::Shows(AgentState::Working));
+        let mut waiting = mood(AgentState::Waiting, true);
+        assert_eq!(waiting.act(), Act::Idle);
+        waiting.go_on(31.0);
+        assert_eq!(waiting.act(), Act::Plays);
     }
 
     #[test]

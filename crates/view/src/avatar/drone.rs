@@ -295,13 +295,35 @@ impl AvatarRig for Drone {
 }
 
 impl Drone {
+    /// Whether the user has sent it away.
+    fn leaves(&self) -> bool {
+        matches!(self.travel, Travel::Flying { leaves: true, .. })
+    }
+
+    /// What it does itself: whoever leaves has nothing else to do any more.
+    fn act(&self) -> Act {
+        if self.leaves() {
+            Act::Idle
+        } else {
+            self.mood.act()
+        }
+    }
+
+    /// Whether it flies, or turns to where it will. Before it leaves, its hologram becomes the ring.
+    fn flies(&self) -> bool {
+        let is_flying = matches!(self.travel, Travel::Flying { .. });
+        // One that has just flown in does not turn back.
+        let is_turned = self.course.place > ON_COURSE;
+        is_flying && (!self.leaves() || is_turned || self.hologram.is_ring())
+    }
+
     fn animate(&mut self) {
         let name = if self.still {
             STILL
         } else if self.speaking {
             SPEAKING
         } else {
-            match self.mood.act() {
+            match self.act() {
                 // Whoever waits or plays is as relaxed as without work.
                 Act::Idle | Act::Plays | Act::Shows(AgentState::Waiting) => IDLE,
                 Act::Shows(state) => state.name(),
@@ -316,7 +338,7 @@ impl Drone {
     /// Turns to where it looks. The user has turned it so that it sees them when it looks straight ahead.
     fn turn(&mut self, delta: f32) {
         let is_held = self.still || self.speaking || self.travel != Travel::default();
-        let reach = match self.mood.act() {
+        let reach = match self.act() {
             _ if is_held => Vector2::ZERO,
             Act::Shows(AgentState::Question | AgentState::Plan) => Vector2::ZERO,
             Act::Shows(AgentState::Working | AgentState::Waiting) => WORKING_GLANCE,
@@ -344,10 +366,13 @@ impl Drone {
                 (self.glance, camera::USER * away)
             }
         };
-        self.sight = match self.travel {
-            Travel::Flying { .. } => camera::FAR,
-            _ if is_held && sight != camera::PICTURE => camera::USER,
-            _ => sight,
+        let flies = self.flies();
+        self.sight = if flies {
+            camera::FAR
+        } else if is_held && sight != camera::PICTURE {
+            camera::USER
+        } else {
+            sight
         };
         let goal = looks_at * reach * self.look.movement;
         let rate = if self.still { STILL_RATE } else { TURN_RATE };
@@ -359,13 +384,11 @@ impl Drone {
         let turned = self.base().get_global_basis().orthonormalized();
         let speed = self.travel.speed();
         let hovers = leaning(speed) * turned * looks;
-        let flies = if let Travel::Flying { to_the_right, .. } = self.travel {
+        if let Travel::Flying { to_the_right, .. } = self.travel {
             self.to_the_right = to_the_right;
-            1.0
-        } else {
-            0.0
-        };
-        self.course = self.course.towards(flies, COURSE_RATE, delta);
+        }
+        let goal = f32::from(u8::from(flies));
+        self.course = self.course.towards(goal, COURSE_RATE, delta);
         let heads = heading(speed, self.to_the_right).get_quaternion();
         let attitude = hovers.get_quaternion().slerp(heads, self.course.place);
         self.body
@@ -395,7 +418,7 @@ impl Drone {
 
     /// Lets the main hologram show what belongs to what Riggy does, and follow the voice.
     fn project(&mut self, delta: f32) {
-        self.hologram.show(self.mood.act(), self.speaking);
+        self.hologram.show(self.act(), self.speaking);
         if let Some(picture) = self.hologram.after(delta) {
             let projectors = projectors(&self.ring);
             projected(&picture, &mut self.picture, &mut self.rays, projectors);

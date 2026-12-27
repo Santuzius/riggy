@@ -23,6 +23,8 @@ pub trait Game {
     fn picture(&self) -> Picture;
     /// Where it happens: Riggy looks there.
     fn focus(&self) -> Vector2;
+    /// How many rounds are over. The next one begins by itself.
+    fn rounds(&self) -> u32;
 }
 
 /// The games that take turns.

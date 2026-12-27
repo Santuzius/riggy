@@ -287,6 +287,7 @@ impl Habitat for MascotWindow {
             Some(to_the_right) => Travel::Flying {
                 speed,
                 to_the_right,
+                leaves: self.exit.is_some(),
             },
             None => Travel::Hovering(speed),
         }
@@ -325,7 +326,7 @@ impl Habitat for MascotWindow {
     fn hear(&mut self, event: &Event) {
         let mut bubble = self.bubble.bind_mut();
         match event {
-            Event::Shown(Some(present)) if !present.rests => bubble.say(&present.session.text),
+            Event::Shown(Some(present)) if !present.known => bubble.say(&present.session.text),
             Event::Shown(_) => bubble.fall_silent(),
             // Several texts may wait for the voice, and some come from no agent.
             Event::Speaking(Some(spoken)) => bubble.say(&spoken.text),

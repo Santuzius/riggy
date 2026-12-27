@@ -276,12 +276,12 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] The hologram has the colour that is chosen, without a white core, with soft edges, and the camera shines through it.
 	16. [x] The pupil of the camera moves like a human one: small in bright light, large in the dark, a bit smaller for close things and larger for distant ones. It widens for a moment when a question, a plan or a result comes.
 	17. [x] The new hologram while Riggy speaks, filmed without sound at 399 and 900 pixels: the sign turns into the ring, the ring follows the voice and nearly disappears in silence, and the sign comes back. Nothing to change.
-	18. [ ] Riggy plays a game longer: 1 to 3 minutes instead of 10 to 20 seconds, and it changes to another one only when a round ends (the ball is out, the snake is stuck, the pile is full).
-	19. [ ] Before Riggy leaves the desktop, its hologram becomes the ring. Only then does it turn and fly away, about half a second later than now.
-	20. [ ] After a change between the desktop and the room, Riggy does not show again what the user has seen already.
-		- [ ] The view is a new program each time, so the core remembers what has been seen: a message that came while a view was open.
-		- [ ] For `question`, `plan`, `done` and `waiting` the new view begins with the small sign, without the large one and without the bubble. `working` goes on as usual, and who waits still gets bored and plays.
-		- [ ] What came while Riggy was hidden is still shown large.
+	18. [x] Riggy plays a game longer: 1 to 3 minutes instead of 10 to 20 seconds, and it changes to another one only when a round ends (the ball is out, the snake is stuck, the pile is full). A good round with the blocks is played to its end, even if it seldom takes a little longer.
+	19. [x] Before Riggy leaves the desktop, its hologram becomes the ring. Only then does it turn and fly away, about half a second later than now.
+	20. [x] After a change between the desktop and the room, Riggy does not show again what the user has seen already.
+		- [x] The view is a new program each time, so the core remembers what has been seen: a message that came while a view was open.
+		- [x] For `question`, `plan`, `done` and `waiting` the new view begins with the small sign, without the large one and without the bubble. `working` goes on as usual, only without the bubble, and who waits still gets bored and plays.
+		- [x] What came while Riggy was hidden is still shown large, however long ago it came, and for 30 seconds from then on.
 	21. [ ] Text bubbles: "Always", "Only when speech is off" or "Never" instead of the switch. A voice that does not work counts as off. Old settings files stay valid.
 	22. [ ] Agents only learn whether their message reached the user, not how: "Delivered." or "Not delivered.", with a reason only if the agent can do something about it.
 		- [ ] It has reached the user if it is spoken, stands in a bubble or can be read on a monitor of the room.

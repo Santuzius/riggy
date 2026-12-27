@@ -42,6 +42,7 @@ pub struct Blocks {
     /// Steps until the full rows, or the whole full pile, disappear.
     shines: u32,
     is_over: bool,
+    rounds: u32,
 }
 
 impl Blocks {
@@ -54,6 +55,7 @@ impl Blocks {
             left: STEP,
             shines: 0,
             is_over: false,
+            rounds: 0,
         };
         game.start_block(rng);
         game
@@ -128,7 +130,10 @@ impl Blocks {
             self.shines -= 1;
             if self.shines == 0 {
                 if self.is_over {
-                    *self = Self::new(rng);
+                    *self = Self {
+                        rounds: self.rounds + 1,
+                        ..Self::new(rng)
+                    };
                     return;
                 }
                 self.pile.retain(|row| !row.iter().all(|&cell| cell));
@@ -228,6 +233,10 @@ impl Game for Blocks {
 
     fn focus(&self) -> Vector2 {
         seen(self.place)
+    }
+
+    fn rounds(&self) -> u32 {
+        self.rounds
     }
 }
 

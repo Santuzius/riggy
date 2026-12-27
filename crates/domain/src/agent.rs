@@ -95,8 +95,8 @@ pub struct AgentSession {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Present {
     pub session: AgentSession,
-    /// The user has seen for a while that it has finished or asks something. Riggy itself is idle and only hints at it.
-    pub rests: bool,
+    /// The user has seen its message long enough, or saw it before Riggy moved to another place. Riggy does not show it large again and only hints at it.
+    pub known: bool,
 }
 
 /// What an agent tells the user, and what it is doing meanwhile.

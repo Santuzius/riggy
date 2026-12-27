@@ -24,10 +24,10 @@ struct Connected {
     only_browses: bool,
     /// When the agent told its state.
     said: Instant,
-    /// When its latest message came.
-    heard: Instant,
-    /// Its latest message has been shown long enough. The agent itself still waits, or has finished.
-    rests: bool,
+    /// Since when the user can see its latest message; none if no view was open since it came.
+    seen: Option<Instant>,
+    /// The user knows its latest message. The agent itself still works or waits, or has finished.
+    known: bool,
 }
 
 impl Connected {
@@ -38,25 +38,34 @@ impl Connected {
             ancestors: Vec::new(),
             only_browses: false,
             said,
-            heard: Instant::now(),
-            rests: false,
+            seen: None,
+            known: false,
         }
     }
 
     fn present(&self) -> Present {
         Present {
             session: self.session.clone(),
-            rests: self.rests,
+            known: self.known,
         }
     }
 
-    /// Whether there is nothing new to see from it: the user knows by now that it has finished or waits for them.
-    fn is_old(&self) -> bool {
-        let passes = match self.session.state {
+    /// Whether it has finished or waits for the user, so that there is nothing more to see once they know.
+    fn has_stopped(&self) -> bool {
+        match self.session.state {
             AgentState::Question | AgentState::Plan | AgentState::Done => true,
             AgentState::Working | AgentState::Waiting => false,
-        };
-        passes && self.heard.elapsed() >= SHOWN
+        }
+    }
+
+    /// Whether Riggy shows others rather than this one.
+    fn rests(&self) -> bool {
+        self.known && self.has_stopped()
+    }
+
+    fn was_shown_long_enough(&self) -> bool {
+        let shown = self.seen.map(|since| since.elapsed());
+        self.has_stopped() && shown.is_some_and(|shown| shown >= SHOWN)
     }
 
     /// How many programs lie between the server with the browser tools and the program that started both servers; none if that is not the same agent. With several agents in one program the closest is meant.
@@ -158,13 +167,33 @@ impl Sessions {
 
     /// Lets the agents rest whose latest message has been shown long enough.
     pub fn let_rest(&mut self) {
+        for agent in self.all() {
+            agent.known |= agent.was_shown_long_enough();
+        }
+    }
+
+    /// From now on the user can see all messages that there are.
+    pub fn see(&mut self) {
+        for agent in self.all() {
+            agent.seen.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Riggy appears at another place, where it does not show again what the user has seen already.
+    pub fn appear(&mut self) {
+        for agent in self.all() {
+            agent.known |= agent.seen.is_some();
+        }
+        self.see();
+    }
+
+    /// The agents, and what the user tries out.
+    fn all(&mut self) -> impl Iterator<Item = &mut Connected> {
         let trial = match &mut self.trial {
-            Some(Trial::State(known)) => Some(known),
+            Some(Trial::State(tried)) => Some(tried),
             Some(Trial::Idle) | None => None,
         };
-        for known in self.agents.iter_mut().chain(trial) {
-            known.rests = known.is_old();
-        }
+        self.agents.iter_mut().chain(trial)
     }
 
     pub fn left(&mut self, id: AgentId) {
@@ -204,7 +233,7 @@ impl Sessions {
             Some(Trial::Idle) => None,
             Some(Trial::State(known)) => Some(known.present()),
             None => {
-                let active = self.agents.iter().rev().find(|known| !known.rests);
+                let active = self.agents.iter().rev().find(|known| !known.rests());
                 active.or(self.agents.last()).map(Connected::present)
             }
         }
@@ -221,7 +250,7 @@ mod tests {
     impl Sessions {
         /// The session Riggy itself shows; none while it is idle.
         fn shown(&self) -> Option<AgentSession> {
-            let active = self.present().filter(|present| !present.rests);
+            let active = self.present().filter(|present| !present.known);
             active.map(|present| present.session)
         }
     }
@@ -357,7 +386,7 @@ mod tests {
         /// As if this time had passed since the last message.
         fn wait(sessions: &mut Sessions, time: Duration) {
             let known = sessions.agents.last_mut().unwrap();
-            known.heard = Instant::now().checked_sub(time).unwrap();
+            known.seen = Instant::now().checked_sub(time);
             sessions.let_rest();
         }
         for (state, passes) in [
@@ -372,7 +401,7 @@ mod tests {
             assert_eq!(sessions.shown().unwrap().state, state);
             wait(&mut sessions, SHOWN);
             let present = sessions.present().unwrap();
-            assert_eq!((present.session.state, present.rests), (state, passes));
+            assert_eq!((present.session.state, present.known), (state, passes));
         }
         // The monitor goes on showing how far it is.
         let on_monitor = Content::Session(sessions.agents[0].session.clone());
@@ -389,6 +418,28 @@ mod tests {
         assert_eq!(sessions.contents().len(), 2);
         sessions.spoke(&claude, &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
+    }
+
+    #[test]
+    fn what_was_seen_is_not_shown_again_at_another_place() {
+        let mut sessions = Sessions::default();
+        let known = |sessions: &Sessions| sessions.present().unwrap().known;
+        for state in AgentState::ALL {
+            // It came while Riggy was hidden, however long ago.
+            sessions.spoke(&agent(1, "Codex"), &message(state));
+            sessions.let_rest();
+            assert!(!known(&sessions));
+            sessions.appear();
+            assert!(!known(&sessions));
+            sessions.appear();
+            assert!(known(&sessions));
+        }
+        // An agent that still works stays in view, also with a message that is known.
+        sessions.spoke(&agent(2, "Zed"), &message(AgentState::Question));
+        sessions.spoke(&agent(1, "Codex"), &message(AgentState::Waiting));
+        sessions.see();
+        sessions.appear();
+        assert_eq!(sessions.present().unwrap().session.name, "Codex");
     }
 
     #[test]

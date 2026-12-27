@@ -33,6 +33,7 @@ pub struct Snake {
     left: f32,
     /// Seconds until the next snake comes, once this one is stuck.
     stuck: Option<f32>,
+    rounds: u32,
 }
 
 impl Snake {
@@ -45,6 +46,7 @@ impl Snake {
             is_growing: false,
             left: STEP,
             stuck: None,
+            rounds: 0,
         };
         game.food = game.free_cell(rng);
         game
@@ -138,7 +140,10 @@ impl Game for Snake {
         if let Some(left) = &mut self.stuck {
             *left -= delta.min(LONGEST);
             if *left <= 0.0 {
-                *self = Self::new(rng);
+                *self = Self {
+                    rounds: self.rounds + 1,
+                    ..Self::new(rng)
+                };
             }
             return true;
         }
@@ -177,6 +182,10 @@ impl Game for Snake {
 
     fn focus(&self) -> Vector2 {
         self.head()
+    }
+
+    fn rounds(&self) -> u32 {
+        self.rounds
     }
 }
 

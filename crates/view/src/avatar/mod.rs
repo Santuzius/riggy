@@ -21,7 +21,12 @@ pub enum Travel {
     /// Keeps looking at the user and moves sideways; with the speed zero it stays where it is.
     Hovering(Vector2),
     /// Turns to where it flies and moves forward.
-    Flying { speed: Vector2, to_the_right: bool },
+    Flying {
+        speed: Vector2,
+        to_the_right: bool,
+        /// It leaves the user: first it stops what it was at.
+        leaves: bool,
+    },
 }
 
 impl Default for Travel {

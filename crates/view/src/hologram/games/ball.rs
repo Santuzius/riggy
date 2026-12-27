@@ -38,6 +38,7 @@ pub struct Ball {
     error: f32,
     /// Seconds until the ball flies; until then it is not seen.
     pause: f32,
+    rounds: u32,
 }
 
 impl Ball {
@@ -48,6 +49,7 @@ impl Ball {
             paddles: [0.0, 0.0],
             error: 0.0,
             pause: 0.0,
+            rounds: 0,
         };
         game.serve(rng);
         game.pause = 0.0;
@@ -107,6 +109,7 @@ impl Game for Ball {
             }
         } else if self.place.x.abs() > HALF.x - BALL / 2.0 {
             self.serve(rng);
+            self.rounds += 1;
         }
         true
     }
@@ -135,6 +138,10 @@ impl Game for Ball {
 
     fn focus(&self) -> Vector2 {
         MIDDLE + self.place
+    }
+
+    fn rounds(&self) -> u32 {
+        self.rounds
     }
 }
 

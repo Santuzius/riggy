@@ -13,7 +13,7 @@ use riggy_domain::ports::{
     AgentBrowser, AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
     VoiceDownload,
 };
-use riggy_domain::settings::{Settings, View, WordChange};
+use riggy_domain::settings::{Settings, Stage, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -50,6 +50,8 @@ pub struct Riggy {
     offer: Mutex<Offer>,
     /// The number of views that are connected.
     views: AtomicUsize,
+    /// The place of the view that came last.
+    last_stage: Mutex<Option<Stage>>,
     /// What a click on the tray icon brings back.
     last_view: Mutex<View>,
     /// When the settings were asked for in a room that may still be starting.
@@ -105,6 +107,7 @@ impl Riggy {
             stored,
             offer,
             views: AtomicUsize::new(0),
+            last_stage: Mutex::default(),
             last_view,
             settings_asked: Mutex::default(),
             sessions: Mutex::default(),
@@ -123,6 +126,8 @@ impl Riggy {
         self.change_settings(|settings| {
             settings.view.shown = shown_or_mascot(settings.view.shown);
         });
+        *self.last_stage.lock().unwrap() = self.settings().view.stage();
+        self.change_sessions(Sessions::appear);
         let asked = self.settings_asked.lock().unwrap().take();
         let is_late = asked.is_some_and(|since| since.elapsed() < ROOM_START);
         self.joined(is_late.then_some(Event::OpenSettings))
@@ -157,6 +162,12 @@ impl Riggy {
     pub fn seen(&self) -> bool {
         let wanted = self.settings.lock().unwrap().view.shown != View::Off;
         wanted && self.views.load(Ordering::Relaxed) > 0
+    }
+
+    /// Whether the user can see Riggy: not while the last view takes its leave and the next one still starts.
+    fn is_in_sight(&self) -> bool {
+        let stage = self.settings().view.stage();
+        self.seen() && *self.last_stage.lock().unwrap() == stage
     }
 
     /// Shows Riggy there, also if its view has crashed meanwhile.
@@ -400,9 +411,13 @@ impl Riggy {
 
     /// Changes the sessions and tells the views what has changed for them.
     fn change_sessions(&self, change: impl FnOnce(&mut Sessions)) {
+        let is_in_sight = self.is_in_sight();
         let mut sessions = self.sessions.lock().unwrap();
         let before = (sessions.present(), sessions.contents());
         change(&mut sessions);
+        if is_in_sight {
+            sessions.see();
+        }
         let (present, contents) = (sessions.present(), sessions.contents());
         if present != before.0 {
             self.audience.tell(&Event::Shown(present));
@@ -677,6 +692,41 @@ mod tests {
         riggy.toggle_view();
         assert_eq!(view.last(), Some(true));
         assert_eq!(riggy.settings().view.shown, View::Window);
+    }
+
+    #[test]
+    fn another_place_shows_only_what_the_user_has_not_seen() {
+        let Scene { riggy, .. } = scene(false);
+        let is_known = |events: Receiver<Event>| {
+            let mut shown = events.try_iter().filter_map(|event| match event {
+                Event::Shown(present) => present.map(|present| present.known),
+                _ => None,
+            });
+            shown.next()
+        };
+        let ask = |text: &str| {
+            let state = AgentState::Question;
+            riggy.spoke(
+                &codex(),
+                Message {
+                    state,
+                    ..message(text)
+                },
+            );
+        };
+        ask("Before any view");
+        assert_eq!(is_known(riggy.view_joined()), Some(false));
+        riggy.show(View::Window);
+        assert_eq!(is_known(riggy.view_joined()), Some(true));
+        riggy.view_left();
+        riggy.show(View::Mascot);
+        // The room takes its leave, the mascot still starts.
+        ask("In between");
+        assert_eq!(is_known(riggy.view_joined()), Some(false));
+        riggy.view_left();
+        ask("In sight");
+        riggy.show(View::Window);
+        assert_eq!(is_known(riggy.view_joined()), Some(true));
     }
 
     #[test]

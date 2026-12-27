@@ -16,9 +16,9 @@ use self::pictures::{Picture, Work, signs};
 
 /// How long it takes to draw the ring, in seconds.
 const RING_DRAWN: f32 = 0.5;
-/// How long it takes until a game begins, and how long it goes on, in seconds, at least and at most.
+/// How long it takes until a game begins, and after how long the next one may come, in seconds, at least and at most. Before that the round is played to its end, which seldom takes more than another minute.
 const GAME_DRAWN: f32 = 0.8;
-const GAMES: (f32, f32) = (10.0, 20.0);
+const GAMES: (f32, f32) = (60.0, 120.0);
 
 /// What is seen at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +85,11 @@ impl Hologram {
         }
     }
 
+    /// Whether the whole ring is there and does not turn.
+    pub fn is_ring(&self) -> bool {
+        self.shown == Shown::Ring && self.drawn() >= 1.0
+    }
+
     pub fn shown(&self) -> Shown {
         self.shown
     }
@@ -103,18 +108,21 @@ impl Hologram {
     pub fn after(&mut self, delta: f32) -> Option<Picture> {
         self.age += delta;
         self.left -= delta;
+        // Whatever is no game can end at any time.
+        let mut can_end = true;
+        if let Some(game) = &mut self.game {
+            let rounds = game.rounds();
+            if self.age > self.drawing && game.go_on(delta, &mut self.rng) {
+                self.fresh = Some(game.picture());
+            }
+            can_end = game.rounds() > rounds;
+        }
         if self.left <= 0.0 {
             match self.shown {
                 Shown::Loading => self.fresh = self.next_picture(),
-                Shown::Picture => self.load(),
-                Shown::Ring => {}
+                Shown::Picture if can_end => self.load(),
+                Shown::Picture | Shown::Ring => {}
             }
-        }
-        if self.age > self.drawing
-            && let Some(game) = &mut self.game
-            && game.go_on(delta, &mut self.rng)
-        {
-            self.fresh = Some(game.picture());
         }
         self.fresh.take()
     }
@@ -211,21 +219,46 @@ mod tests {
     }
 
     #[test]
-    fn games_take_turns_until_riggy_speaks() {
+    fn a_picture_needs_half_a_second_to_become_the_ring() {
+        let mut hologram = Hologram::new(Rng::with_seed(3));
+        let mut seconds = |act| {
+            hologram.show(act, false);
+            let frames = (0..90).position(|_| {
+                hologram.after(FRAME);
+                hologram.is_ring()
+            });
+            frames.map(|frames| frames as f32 * FRAME)
+        };
+        seconds(Act::Idle);
+        assert_eq!(seconds(Act::Shows(AgentState::Done)), None);
+        let drawn = seconds(Act::Idle).unwrap();
+        assert!((0.4..0.6).contains(&drawn), "{drawn}");
+        // A ring that is there already needs no time.
+        assert_eq!(seconds(Act::Idle), Some(0.0));
+    }
+
+    #[test]
+    fn games_last_for_minutes_until_a_round_ends_or_riggy_speaks() {
         let mut hologram = Hologram::new(Rng::with_seed(3));
         hologram.show(Act::Plays, false);
-        let mut kinds = Vec::new();
-        for _ in 0..(120.0 / FRAME) as usize {
+        let mut lengths = Vec::new();
+        let mut length = 0.0;
+        for _ in 0..(3600.0 / FRAME) as usize {
             hologram.after(FRAME);
             assert_eq!(
                 hologram.focus().is_some(),
                 hologram.shown() == Shown::Picture
             );
-            if hologram.played != kinds.last().copied() {
-                kinds.extend(hologram.played);
+            if hologram.game.is_some() {
+                length += FRAME;
+            } else if length > 0.0 {
+                lengths.push(length);
+                length = 0.0;
             }
         }
-        assert!((6..13).contains(&kinds.len()), "{kinds:?}");
+        let long = lengths.iter().filter(|&&length| length > 180.0).count();
+        assert!(lengths.iter().all(|&length| length > 60.0), "{lengths:?}");
+        assert!(lengths.len() > 20 && long < 5, "{lengths:?}");
         hologram.show(Act::Plays, true);
         hologram.after(FRAME);
         assert_eq!((hologram.shown(), hologram.focus()), (Shown::Ring, None));
