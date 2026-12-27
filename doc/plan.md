@@ -98,7 +98,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	2. [x] MCP tool `speak(text, language, state)`
 		- [x] `language`: `en`, `de`; more can be switched on in the settings; "English" and "German" still work
 		- [x] `state`: `working`, `question`, `plan`, `done`; also taken over while speech is off
-		- [x] Instructions (`instructions.md`): when to use which state. Every message ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
+		- [x] Instructions (`instructions.md`): when to use which state. Every message longer than one or two short sentences ends with the spoken text as its own last line, `🔊 *Spoken text.*`; for the final message call `speak` first, then write the message with this line at the very end.
 		- [x] Three switches for the instructions, all on by default: "Default MCP instructions" as before, "Suggest a thinking level": the agent names a lower or higher level when the kind of work changes, and "Compacting" (off, suggest; [by the agent](#late-game) in the late game): the agent looks for good moments to compact its context (a step is finished and committed, nothing is half done, the next topic needs little of the old one) and tells the user when one has come, also what would be lost.
 	3. [x] Pronunciation in `services`, each stage a pure function with a test table per language
 		1. [x] Remove Markdown, emoji and links
@@ -313,6 +313,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Cause: the window moved only with each new picture, and the Intel chip managed only 14 a second at 585 pixels. The three lamps with an area took nearly all of the time.
 		- [x] Spots that look almost the same take their place: 8 instead of 29 ms per picture, and at rest 15 instead of 46 % of the chip.
 		- [x] The window moves by a clock of its own, so it flies evenly even when the pictures come late.
+	31. [x] A message of one or two short sentences is spoken as it is and no longer repeats itself in a `🔊` line. Longer messages keep the line.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
