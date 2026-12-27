@@ -77,9 +77,9 @@ pub fn rays(picture: &Picture, projectors: [Vector3; PROJECTORS]) -> Gd<ArrayMes
     let whole: f32 = picture.iter().map(|stroke| stroke.light).sum();
     let share = whole.max(1.0).powf(-SHARING);
     let pieces = pieces(picture);
-    let middles: Vec<(Vector2, f32)> = pieces
+    let middles: Vec<Vector2> = pieces
         .iter()
-        .map(|piece| ((piece.from + piece.to) / 2.0, piece.length()))
+        .map(|piece| (piece.from + piece.to) / 2.0)
         .collect();
     let angles = projectors.map(|projector| projector.y.atan2(projector.x));
     let mut points = PackedVector3Array::new();

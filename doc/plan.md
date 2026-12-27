@@ -271,7 +271,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Surfaces like inside a real lens, all drawn by a script: satin black with fine lathe lines, a matte black stepped funnel, bare steel for pins, rails, screws and teeth.
 		- [x] The camera focuses: on its own pictures it is all the way in, on the user in the middle, on something 5 m away all the way out.
 		- [x] Pictures lie on the glass dome, distorted so that they look straight for the user in front of Riggy and bend with the glass from the side.
-		- [x] Each projector draws a third of the picture. The picture stands still; when the ring turns, the projectors hand its pieces over to each other.
+		- [x] Each projector draws a part of the picture (which one: point 32). The picture stands still; when the ring turns, the projectors hand its pieces over to each other.
 		- [x] The eyelids stop before the circle or the picture. Their animations stay as they are.
 		- [x] The hologram has the colour that is chosen, without a white core, with soft edges, and the camera shines through it.
 	16. [x] The pupil of the camera moves like a human one: small in bright light, large in the dark, a bit smaller for close things and larger for distant ones. It widens for a moment when a question, a plan or a result comes.
@@ -314,6 +314,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Spots that look almost the same take their place: 8 instead of 29 ms per picture, and at rest 15 instead of 46 % of the chip.
 		- [x] The window moves by a clock of its own, so it flies evenly even when the pictures come late.
 	31. [x] A message of one or two short sentences is spoken as it is and no longer repeats itself in a `🔊` line. Longer messages keep the line.
+	32. [x] Each projector draws only what lies in the third of the circle around it, and the thirds turn with the ring. Before, all three shared the lines of every picture equally, so even the small tick in the corner came from several of them.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
