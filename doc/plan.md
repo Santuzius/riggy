@@ -282,14 +282,14 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] The view is a new program each time, so the core remembers what has been seen: a message that came while a view was open.
 		- [x] For `question`, `plan`, `done` and `waiting` the new view begins with the small sign, without the large one and without the bubble. `working` goes on as usual, only without the bubble, and who waits still gets bored and plays.
 		- [x] What came while Riggy was hidden is still shown large, however long ago it came, and for 30 seconds from then on.
-	21. [ ] Text bubbles: "Always", "Only when speech is off" or "Never" instead of the switch. A voice that does not work counts as off. Old settings files stay valid.
-	22. [ ] Agents only learn whether their message reached the user, not how: "Delivered." or "Not delivered.", with a reason only if the agent can do something about it.
-		- [ ] It has reached the user if it is spoken, stands in a bubble or can be read on a monitor of the room.
-		- [ ] The instructions for agents, `riggy-browser` and the documentation say the same.
-	23. [ ] While "Click-through" is off, a bubble has a small × in its corner.
-		- [ ] A click on it closes the bubble and counts as seen, as in 20: Riggy goes to the small sign. While its agent works there is none, so Riggy goes on working.
-		- [ ] It also ends the voice if that is still reading this text; texts of other agents that wait are still spoken. The user is not quite sure about this, so it is to be tried out.
-		- [ ] The rest of the bubble still lets clicks through.
+	21. [x] Text bubbles: "Always", "Only when speech is off" or "Never" instead of the switch. A voice that does not work counts as off. Old settings files stay valid.
+	22. [x] Agents only learn whether their message reached the user, not how: "Delivered." or "Not delivered.", with a reason only if the agent can do something about it.
+		- [x] It has reached the user if it is spoken, stands in a bubble or can be read on a monitor of the room.
+		- [x] The instructions for agents, `riggy-browser` and the documentation say the same.
+	23. [x] While "Click-through" is off, a bubble has a small × in its corner.
+		- [x] A click on it closes the bubble and counts as seen, as in 20: Riggy goes to the small sign. While its agent works there is none, so Riggy goes on working.
+		- [x] It also ends the voice if that is still reading this text; texts of other agents that wait are still spoken. The user is not quite sure about this, so they try it out.
+		- [x] The rest of the bubble still lets clicks through.
 	24. [ ] One option "Colours" ("Like the system", "Light", "Dark") for the bubbles, the settings and the monitors of the room. It changes while Riggy runs.
 		- [ ] Preview for the user first. The monitors get a soft light grey, since white ones would light up the dark room and Riggy like lamps.
 		- [ ] The tray icon goes on following the panel, and Riggy's own light the desktop. If the system does not say what it wants, the colours stay dark.

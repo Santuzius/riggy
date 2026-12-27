@@ -2,15 +2,18 @@
 
 use std::time::{Duration, Instant};
 
+use godot::builtin::Side;
 use godot::classes::display_server::HandleType;
 use godot::classes::rendering_server::ViewportUpdateMode;
+use godot::classes::window::Flags;
 use godot::classes::{
-    CanvasItem, Control, DisplayServer, IWindow, Label, Node2D, RenderingServer, Window,
+    Button, CanvasItem, Control, DisplayServer, IWindow, Label, Node2D, RenderingServer, Window,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Area, Screen};
+use riggy_domain::speech::Spoken;
 
 use super::moves::Moves;
 use crate::motion::eased;
@@ -27,6 +30,10 @@ const ABOVE: f32 = 0.39;
 const BELOW: f32 = 0.4;
 /// Lets the user see the size of the letters before anybody has said anything.
 const SAMPLE: &str = "This is how large my texts are.";
+/// The side of the cross, how far it is from the corner and how large its sign is, in sizes of the letters.
+const CROSS: f32 = 1.4;
+const CORNER: f32 = 0.25;
+const CROSS_LETTER: f32 = 1.3;
 
 #[derive(GodotClass)]
 #[class(base = Window, init)]
@@ -43,6 +50,9 @@ pub struct Bubble {
     /// Points to Riggy from its origin.
     #[export]
     tail: OnEditor<Gd<Node2D>>,
+    /// Closes the bubble. Only it takes clicks.
+    #[export]
+    cross: OnEditor<Gd<Button>>,
     /// What has the colour of the hologram.
     #[export]
     rims: Array<Gd<CanvasItem>>,
@@ -61,8 +71,14 @@ pub struct Bubble {
     space: Vector2i,
     /// The window while it is open.
     opened: Option<Opened>,
-    /// When the present text came.
+    /// The latest text, and when it came if it can still be read.
+    text_shown: Option<Spoken>,
     said: Option<Instant>,
+    /// The user may close the bubble, and has just closed the one with this text.
+    can_close: bool,
+    closed: Option<Spoken>,
+    /// Where the window takes clicks.
+    clickable: Option<Rect2>,
     opacity: f32,
     colour: Color,
 }
@@ -89,6 +105,9 @@ impl IWindow for Bubble {
         self.space = self.base().get_size();
         let letters = self.text.get_theme_font_size("font_size");
         self.designed.init((letters, self.space));
+        let bubble = self.to_gd();
+        let pressed = self.cross.signals().pressed();
+        pressed.connect_other(&bubble, Self::close);
     }
 }
 
@@ -129,25 +148,47 @@ impl Bubble {
             return;
         }
         self.text.add_theme_font_size_override("font_size", letters);
+        let cross = (letters as f32 * CROSS_LETTER) as i32;
+        self.cross.add_theme_font_size_override("font_size", cross);
         let (usual, space) = *self.designed;
         self.space = space * letters / usual;
         // The first settings come before there is anybody to see.
         if self.opened.as_ref().is_some_and(Opened::is_known) {
-            let last = self.text.get_text().to_string();
-            self.say(if last.is_empty() { SAMPLE } else { &last });
+            let last = self.text_shown.clone();
+            self.say(last.unwrap_or_else(|| Spoken {
+                agent: None,
+                text: SAMPLE.into(),
+            }));
         }
     }
 
-    pub fn say(&mut self, text: &str) {
-        if self.opened.is_none() || text.is_empty() {
+    pub fn say(&mut self, text: Spoken) {
+        if self.opened.is_none() || text.text.is_empty() {
             return;
         }
-        self.text.set_text(text);
+        self.text.set_text(&text.text);
+        self.text_shown = Some(text);
         self.said = Some(Instant::now());
     }
 
     pub fn fall_silent(&mut self) {
         self.said = None;
+    }
+
+    /// Whether there is a cross with which the user can close the bubble.
+    pub fn let_close(&mut self, can_close: bool) {
+        self.can_close = can_close;
+        self.cross.set_visible(can_close);
+    }
+
+    fn close(&mut self) {
+        self.fall_silent();
+        self.closed = self.text_shown.clone();
+    }
+
+    /// The text whose bubble the user has just closed.
+    pub fn closed(&mut self) -> Option<Spoken> {
+        self.closed.take()
     }
 
     pub fn take_over(&mut self, colour: Color) {
@@ -188,6 +229,29 @@ impl Bubble {
         if let (Some((middle, size)), true) = (riggy, self.opacity > 0.0) {
             self.lean_on(middle, size, screens);
         }
+        let cross = (shown.is_some() && self.can_close).then(|| {
+            let corner = self.panel.get_position() + self.cross.get_position();
+            Rect2::new(corner, self.cross.get_size())
+        });
+        self.take_clicks(cross);
+    }
+
+    /// Lets every click through that is not in this part of the window.
+    fn take_clicks(&mut self, part: Option<Rect2>) {
+        if part == self.clickable {
+            return;
+        }
+        self.clickable = part;
+        let corners = part.map(|part| {
+            let (start, end) = (part.position, part.end());
+            let (right, left) = (Vector2::new(end.x, start.y), Vector2::new(start.x, end.y));
+            PackedVector2Array::from([start, right, end, left])
+        });
+        let mut window = self.base_mut();
+        if let Some(corners) = &corners {
+            window.set_mouse_passthrough_polygon(corners);
+        }
+        window.set_flag(Flags::MOUSE_PASSTHROUGH, corners.is_none());
     }
 
     fn draw_always(&self, always: bool) {
@@ -221,6 +285,13 @@ impl Bubble {
         };
         self.panel.set_position(Vector2::new(left.round(), top));
         self.panel.set_size(panel);
+        let letters = self.letters();
+        let (side, corner) = (CROSS * letters, CORNER * letters);
+        self.cross
+            .set_position(Vector2::new(panel.x - side - corner, corner));
+        self.cross.set_size(Vector2::new(side, side));
+        let right = self.margin.x + self.cross_space();
+        self.text.set_offset(Side::RIGHT, -right);
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -230,10 +301,24 @@ impl Bubble {
         }
     }
 
+    fn letters(&self) -> f32 {
+        self.text.get_theme_font_size("font_size") as f32
+    }
+
+    /// What the cross needs beside the text, more than the margin there.
+    fn cross_space(&self) -> f32 {
+        if self.can_close {
+            ((CROSS + CORNER) * self.letters() - self.margin.x / 2.0).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     /// What the text needs, in a window of this width.
     fn panel_size(&self, window: f32) -> Vector2 {
         let label = &self.text;
-        let widest = window - 2.0 * self.margin.x;
+        let cross = self.cross_space();
+        let widest = window - 2.0 * self.margin.x - cross;
         let Some(font) = label.get_theme_font("font") else {
             return Vector2::new(window, 0.0);
         };
@@ -252,7 +337,7 @@ impl Bubble {
         // A little more, so that rounding breaks no line.
         let width = (needed.x.ceil() + 2.0).min(widest);
         let height = (lines * (line + between)).ceil();
-        Vector2::new(width, height) + self.margin * 2.0
+        Vector2::new(width + cross, height) + self.margin * 2.0
     }
 }
 

@@ -21,7 +21,7 @@ use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::DesktopLight;
 use riggy_domain::screens::{Area, Surroundings};
 use riggy_domain::settings::{Bubbles, Change, MascotSettings, SpeechSettings, View, ViewSettings};
-use riggy_domain::speech::ServerState;
+use riggy_domain::speech::{ServerState, Spoken};
 
 use self::bubble::Bubble;
 use self::flight::Flight;
@@ -201,6 +201,7 @@ impl Habitat for MascotWindow {
                 flight.release();
             }
             self.windows.let_clicks_through(click_through);
+            self.bubble.bind_mut().let_close(!click_through);
         }
         self.switch_bubbles(mascot.bubbles);
         let letters = mascot.bubble_text as i32;
@@ -338,10 +339,13 @@ impl Habitat for MascotWindow {
         }
         let mut bubble = self.bubble.bind_mut();
         match event {
-            Event::Shown(Some(present)) if !present.known => bubble.say(&present.session.text),
+            Event::Shown(Some(present)) if !present.known => bubble.say(Spoken {
+                agent: Some(present.session.id),
+                text: present.session.text.clone(),
+            }),
             Event::Shown(_) => bubble.fall_silent(),
             // Several texts may wait for the voice, and some come from no agent.
-            Event::Speaking(Some(spoken)) => bubble.say(&spoken.text),
+            Event::Speaking(Some(spoken)) => bubble.say(spoken.clone()),
             _ => {}
         }
     }
@@ -350,11 +354,12 @@ impl Habitat for MascotWindow {
         self.bubble.bind_mut().take_over(glow.colour);
     }
 
-    /// What the user has changed, once they are done with it.
+    /// What the user has changed, once they are done with it, and the bubble they have closed.
     fn requests(&mut self) -> Vec<Request> {
         let mascot = self.change();
-        let requests = mascot.map(|mascot| Request::Change(Change::Mascot(mascot)));
-        requests.into_iter().collect()
+        let mascot = mascot.map(|mascot| Request::Change(Change::Mascot(mascot)));
+        let closed = self.bubble.bind_mut().closed().map(Request::Dismiss);
+        mascot.into_iter().chain(closed).collect()
     }
 }
 

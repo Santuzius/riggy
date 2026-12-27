@@ -384,6 +384,12 @@ impl Riggy {
         self.change_sessions(Sessions::let_rest);
     }
 
+    /// The user has closed the bubble with this text.
+    pub fn dismiss(&self, text: &Spoken) {
+        self.speech.drop(text);
+        self.change_sessions(|sessions| sessions.dismiss(text));
+    }
+
     /// Speaks a text that comes from no agent. The receiver ends when the text has been played.
     pub fn say(&self, text: &str, language: Language) -> Result<Receiver<()>, Silence> {
         let (waiting, played) = mpsc::channel();
@@ -705,6 +711,41 @@ mod tests {
         third.state = AgentState::Done;
         riggy.spoke(&codex(), third);
         assert_eq!(riggy.present().unwrap().state, AgentState::Done);
+    }
+
+    #[test]
+    fn a_closed_bubble_ends_its_text_and_leaves_the_others() {
+        let Scene { riggy, server, .. } = scene(true);
+        let events = riggy.view_joined();
+        let other = Caller {
+            id: AgentId(2),
+            ..codex()
+        };
+        riggy.spoke(&codex(), message("First"));
+        riggy.spoke(&other, message("Second"));
+        riggy.spoke(&codex(), message("Third"));
+        let first = speaking(&events).unwrap();
+        // The third one still waits.
+        let third = Spoken {
+            text: "Third".into(),
+            ..first.clone()
+        };
+        riggy.dismiss(&third);
+        let shown = events.try_iter().filter_map(|event| match event {
+            Event::Shown(present) => present,
+            _ => None,
+        });
+        let last = shown.last().unwrap();
+        assert_eq!((last.session.text.as_str(), last.known), ("Third", true));
+        riggy.dismiss(&first);
+        assert_eq!(speaking(&events), None);
+        let second = speaking(&events).unwrap();
+        assert_eq!(second.text, "Second");
+        riggy.dismiss(&second);
+        assert_eq!(speaking(&events), None);
+        riggy.say("The end", Language::English).unwrap();
+        assert_eq!(speaking(&events).unwrap().text, "The end");
+        assert_eq!(server.said.lock().unwrap().len(), 3);
     }
 
     #[test]

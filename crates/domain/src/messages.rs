@@ -59,6 +59,8 @@ pub enum Request {
     Change(Change),
     /// The user has changed an entry of the word list.
     Word(WordChange),
+    /// The user has read this in a bubble and closes it, so it need not be spoken any more either.
+    Dismiss(Spoken),
     /// The user wants the voice model of the settings on this computer.
     DownloadVoice,
     StopDownload,

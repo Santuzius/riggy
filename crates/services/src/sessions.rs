@@ -6,6 +6,7 @@ use riggy_domain::agent::{
     AgentId, AgentSession, AgentState, Caller, Message, Page, Present, Said,
 };
 use riggy_domain::monitors::Content;
+use riggy_domain::speech::Spoken;
 
 /// How long Riggy itself shows that an agent has finished or waits for the user. Then it is idle.
 const SHOWN: Duration = Duration::from_secs(30);
@@ -176,6 +177,14 @@ impl Sessions {
     pub fn see(&mut self) {
         for agent in self.all() {
             agent.seen.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// The user has closed the bubble with this text.
+    pub fn dismiss(&mut self, text: &Spoken) {
+        for agent in self.all() {
+            let session = &agent.session;
+            agent.known |= Some(session.id) == text.agent && session.text == text.text;
         }
     }
 

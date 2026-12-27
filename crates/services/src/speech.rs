@@ -1,6 +1,5 @@
 //! The queue of everything Riggy says: one text after the other, whoever it comes from.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,8 +26,31 @@ pub struct Speech {
 
 pub struct SpeechQueue {
     queue: Sender<(Speech, u64)>,
-    /// How often the queue was cleared; a text from before the last time is not spoken any more.
-    clearings: Arc<AtomicU64>,
+    wanted: Arc<Mutex<Wanted>>,
+}
+
+/// The texts that are spoken or wait for it. One that is not here any more ends at once, or is left out.
+#[derive(Default)]
+struct Wanted {
+    texts: Vec<(u64, Spoken)>,
+    /// How many there have ever been, which numbers them.
+    count: u64,
+}
+
+impl Wanted {
+    fn add(&mut self, text: Spoken) -> u64 {
+        self.count += 1;
+        self.texts.push((self.count, text));
+        self.count
+    }
+
+    fn remove(&mut self, number: u64) {
+        self.texts.retain(|(known, _)| *known != number);
+    }
+
+    fn has(&self, number: u64) -> bool {
+        self.texts.iter().any(|(known, _)| *known == number)
+    }
 }
 
 impl SpeechQueue {
@@ -38,7 +60,7 @@ impl SpeechQueue {
         audience: Arc<Audience>,
         settings: Arc<Mutex<Settings>>,
     ) -> Self {
-        let clearings = Arc::new(AtomicU64::new(0));
+        let wanted = Arc::new(Mutex::default());
         let (heard, loudness) = mpsc::channel();
         let watchers = audience.clone();
         std::thread::spawn(move || {
@@ -51,23 +73,28 @@ impl SpeechQueue {
             sound,
             audience,
             settings,
-            clearings: clearings.clone(),
+            wanted: wanted.clone(),
             heard,
         };
         let (queue, speeches) = mpsc::channel();
         std::thread::spawn(move || speaker.run(speeches));
-        Self { queue, clearings }
+        Self { queue, wanted }
     }
 
     pub fn add(&self, speech: Speech) {
-        let _ = self
-            .queue
-            .send((speech, self.clearings.load(Ordering::SeqCst)));
+        let number = self.wanted.lock().unwrap().add(speech.spoken.clone());
+        let _ = self.queue.send((speech, number));
     }
 
     /// Ends the present text at once and forgets the waiting ones.
     pub fn clear(&self) {
-        self.clearings.fetch_add(1, Ordering::SeqCst);
+        self.wanted.lock().unwrap().texts.clear();
+    }
+
+    /// Ends this text at once, or leaves it out if it still waits. The others are spoken.
+    pub fn drop(&self, text: &Spoken) {
+        let mut wanted = self.wanted.lock().unwrap();
+        wanted.texts.retain(|(_, waiting)| waiting != text);
     }
 }
 
@@ -77,21 +104,22 @@ struct Speaker {
     sound: Box<dyn SoundOutput>,
     audience: Arc<Audience>,
     settings: Arc<Mutex<Settings>>,
-    clearings: Arc<AtomicU64>,
+    wanted: Arc<Mutex<Wanted>>,
     heard: Sender<Loudness>,
 }
 
 impl Speaker {
     fn run(&self, speeches: Receiver<(Speech, u64)>) {
         let mut next = Instant::now();
-        for (speech, clearing) in speeches {
-            let wanted = || self.clearings.load(Ordering::SeqCst) == clearing;
+        for (speech, number) in speeches {
+            let wanted = || self.wanted.lock().unwrap().has(number);
             if !wait_until(|| Instant::now() >= next, &wanted) {
                 continue;
             }
             if let Err(err) = self.speak(&speech, &wanted) {
                 eprintln!("riggy: a text was not spoken: {err}");
             }
+            self.wanted.lock().unwrap().remove(number);
             drop(speech.waiting);
             let pause = self.settings.lock().unwrap().speech.pause;
             next = Instant::now() + Duration::from_secs_f32(pause.clamp(0.0, 60.0));

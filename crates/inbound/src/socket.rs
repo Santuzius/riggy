@@ -172,6 +172,7 @@ fn serve_view(
         match request {
             Request::Show(view) => riggy.show(view),
             Request::Change(change) => riggy.change_settings(|settings| change.apply(settings)),
+            Request::Dismiss(text) => riggy.dismiss(&text),
             Request::Word(change) => riggy.change_word(&change),
             Request::DownloadVoice => riggy.download_voice(),
             Request::StopDownload => riggy.stop_download(),

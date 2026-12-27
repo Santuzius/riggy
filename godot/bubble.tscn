@@ -16,7 +16,16 @@ corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 corner_detail = 12
 
-[node name="Bubble" type="Bubble" node_paths=PackedStringArray("body", "panel", "text", "tail", "rims")]
+[sub_resource type="StyleBoxEmpty" id="nothing"]
+
+[sub_resource type="StyleBoxFlat" id="touched"]
+bg_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[node name="Bubble" type="Bubble" node_paths=PackedStringArray("body", "panel", "text", "tail", "cross", "rims")]
 title = "Riggy"
 size = Vector2i(400, 250)
 visible = false
@@ -30,6 +39,7 @@ body = NodePath("Body")
 panel = NodePath("Body/Rim")
 text = NodePath("Body/Rim/Text")
 tail = NodePath("Body/Tail")
+cross = NodePath("Body/Rim/Cross")
 rims = [NodePath("Body/Rim"), NodePath("Body/Tail/Rim")]
 margin = Vector2(18, 13)
 tail_length = 16.0
@@ -68,6 +78,21 @@ theme_override_font_sizes/font_size = 17
 autowrap_mode = 3
 text_overrun_behavior = 3
 max_lines_visible = 7
+
+[node name="Cross" type="Button" parent="Body/Rim"]
+visible = false
+offset_right = 24.0
+offset_bottom = 24.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.93, 0.97, 1, 0.65)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = SubResource("nothing")
+theme_override_styles/hover = SubResource("touched")
+theme_override_styles/pressed = SubResource("touched")
+text = "×"
 
 [node name="Tail" type="Node2D" parent="Body"]
 
