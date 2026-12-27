@@ -59,7 +59,7 @@ def draw_main_lens():
     step = 360 / blades
     turns = np.radians((disc.angles + step / 2) % step - step / 2)
     sides = disc.radii * np.cos(turns)
-    disc.paint((disc.radii < 0.80) * 1.0, (0.17, 0.18, 0.20))
+    disc.paint((disc.radii < 0.80) * 1.0, (0.28, 0.295, 0.32))
     for blade in range(blades):
         angle = np.radians(blade * step)
         away = disc.x * np.cos(angle) + disc.y * np.sin(angle)
@@ -67,7 +67,7 @@ def draw_main_lens():
         on_edge = (np.abs(away - 0.34) < 0.006) & (along > -0.13) & (disc.radii < 0.80)
         shade = np.clip(1 - (away - 0.34) / 0.16, 0, 1) * (away > 0.34) * (along > -0.13) * (disc.radii < 0.80)
         disc.paint(shade * 0.45, (0.0, 0.0, 0.0))
-        disc.paint(on_edge * 0.8, (0.42, 0.44, 0.48))
+        disc.paint(on_edge * 0.8, (0.56, 0.58, 0.62))
     disc.paint((sides < 0.335) * 1.0, (0.006, 0.006, 0.008))
     disc.ring(0.80, 0.83, (0.012, 0.012, 0.015))
     disc.grooves(0.84, 1.0, 5, 0.5)

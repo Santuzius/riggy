@@ -10,6 +10,7 @@ use riggy_domain::agent::{AgentState, Present};
 use riggy_domain::look::{Look, Rgb};
 
 use crate::avatar::camera::{self, Focus, eye_in_front};
+use crate::avatar::iris::Iris;
 use crate::avatar::lids::{self, Lid};
 use crate::avatar::mood::Mood;
 use crate::avatar::sway::Sway;
@@ -58,6 +59,9 @@ const HINT_DRAWN: f32 = 0.6;
 const LIDS_RATE: f32 = 9.0;
 const LIDS_SEEN_FROM: f32 = 0.35;
 
+/// The light around it until it is told another one: that of a dark desktop.
+const DIM: f32 = 0.05;
+
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
 const VOICE_FALL: f32 = 10.0;
@@ -101,6 +105,9 @@ pub struct Drone {
     /// The barrel of the camera, which slides in and out.
     #[export]
     barrel: OnEditor<Gd<Node3D>>,
+    /// The parts of the barrel, among them the front glass with the iris.
+    #[export]
+    lens: OnEditor<Gd<MeshInstance3D>>,
     #[export]
     upper_lid: OnEditor<Gd<MeshInstance3D>>,
     #[export]
@@ -139,6 +146,14 @@ pub struct Drone {
     sight: f32,
     focus: Focus,
     optics: Option<Optics>,
+    iris: Iris,
+    /// How much light is around it.
+    #[init(val = DIM)]
+    light: f32,
+    /// How wide the iris is open.
+    opening: f32,
+    /// What it did in the last picture.
+    acted: Act,
     /// The upper and the lower eyelid.
     lids: [Lid; 2],
     /// What they must not cover: the main picture and the small sign.
@@ -199,6 +214,7 @@ impl INode3D for Drone {
         self.project(delta);
         self.give_hint(delta);
         self.focus(delta);
+        self.open_iris(delta);
         self.hold_lids(delta);
     }
 }
@@ -263,6 +279,10 @@ impl AvatarRig for Drone {
             &look.body_light_strength.to_variant(),
         );
         self.shine();
+    }
+
+    fn see_light(&mut self, amount: f32) {
+        self.light = amount;
     }
 
     fn glow(&self) -> Glow {
@@ -468,6 +488,25 @@ impl Drone {
             &mut self.hint_rays,
         ] {
             mesh.set_instance_shader_parameter("eye", &now.eye.to_variant());
+        }
+    }
+
+    /// Lets the iris follow the light, the focus and what the agent has to tell.
+    fn open_iris(&mut self, delta: f32) {
+        let act = self.mood.act();
+        let is_news = matches!(
+            act,
+            Act::Shows(AgentState::Question | AgentState::Plan | AgentState::Done)
+        );
+        if act != self.acted && is_news {
+            self.iris.surprise(self.look.movement.min(1.0));
+        }
+        self.acted = act;
+        let opening = self.iris.after(self.light, self.focus, delta);
+        if opening != self.opening {
+            self.opening = opening;
+            self.lens
+                .set_instance_shader_parameter("opening", &opening.to_variant());
         }
     }
 

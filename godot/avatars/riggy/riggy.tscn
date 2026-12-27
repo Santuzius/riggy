@@ -346,7 +346,7 @@ _data = {
 &"done": SubResource("done")
 }
 
-[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "floating", "body", "left_wing", "right_wing", "picture", "rays", "ring", "barrel", "upper_lid", "lower_lid", "hint", "hint_rays")]
+[node name="Riggy" type="Drone" node_paths=PackedStringArray("moods", "floating", "body", "left_wing", "right_wing", "picture", "rays", "ring", "barrel", "lens", "upper_lid", "lower_lid", "hint", "hint_rays")]
 ; After the animations, whose eyelids it stops before they cover the hologram.
 process_priority = 1
 moods = NodePath("Moods")
@@ -358,6 +358,7 @@ picture = NodePath("Pose/Body/Picture")
 rays = NodePath("Pose/Body/Picture/Rays")
 ring = NodePath("Pose/Body/Model/riggy/camera_ring")
 barrel = NodePath("Pose/Body/Model/riggy/camera_tube")
+lens = NodePath("Pose/Body/Model/riggy/camera_tube/camera_tube_parts")
 upper_lid = NodePath("Pose/Body/Model/riggy/lid_upper")
 lower_lid = NodePath("Pose/Body/Model/riggy/lid_lower")
 hint = NodePath("Pose/Body/Hint")

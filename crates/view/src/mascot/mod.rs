@@ -47,6 +47,8 @@ const FLYING: f32 = 4.0;
 const SHINING: f32 = 1.8;
 /// How much stronger the colours of its light are, which are greyish on average.
 const VIVID: f32 = 1.6;
+/// How bright a dark and a light desktop are if nobody tells what is on them; 1 is a white screen.
+const DESKTOPS: (f32, f32) = (0.05, 0.7);
 
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
@@ -288,6 +290,14 @@ impl Habitat for MascotWindow {
             },
             None => Travel::Hovering(speed),
         }
+    }
+
+    fn brightness(&self) -> f32 {
+        let seen = self.lit_from.and_then(|_| self.desktop.light());
+        let (dark, light) = DESKTOPS;
+        seen.map_or(if self.surroundings.dark { dark } else { light }, |seen| {
+            seen.brightness()
+        })
     }
 
     /// Riggy looks to where it comes or leaves, so it flies there now.

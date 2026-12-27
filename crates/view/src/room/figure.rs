@@ -3,7 +3,7 @@
 use godot::classes::light_3d::Param;
 use godot::classes::{Decal, Node3D, OmniLight3D, VisualInstance3D};
 use godot::prelude::*;
-use riggy_domain::light::SideLight;
+use riggy_domain::light::{SideLight, brightness};
 
 use super::scene::Spot;
 use crate::avatar::{Glow, Lights, SideLights, Travel};
@@ -26,6 +26,8 @@ pub struct Figure {
     /// The light of the room at the place where it is.
     side_lights: Gd<Node3D>,
     side_shining: SideLights,
+    /// How much of it falls into its eye.
+    brightness: f32,
     /// The light that its hologram casts on the room, and how bright it is for the usual hologram.
     light: Gd<OmniLight3D>,
     energy: f32,
@@ -60,6 +62,7 @@ impl Figure {
             lights,
             side_lights,
             side_shining,
+            brightness: 0.0,
             energy: light.get_param(Param::ENERGY),
             light,
             glow: Glow::default(),
@@ -105,6 +108,7 @@ impl Figure {
             below: from(Vector3::DOWN),
         };
         self.side_shining.fade(light, delta);
+        self.brightness = brightness(from(Vector3::BACK));
         let turned = Basis::from_quaternion(facing) * self.turn.basis();
         let basis = turned * Basis::from_scale(size);
         self.node
@@ -112,6 +116,11 @@ impl Figure {
         let front = turned.col_c() * size.x;
         self.light.set_global_position(position + front);
         self.shadow.set_global_position(position);
+    }
+
+    /// How much light of the room falls into its eye while it looks at the user.
+    pub fn brightness(&self) -> f32 {
+        self.brightness
     }
 
     /// The user turns it with the mouse, which has gone this far.

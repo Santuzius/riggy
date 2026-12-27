@@ -27,6 +27,8 @@ pub trait Habitat {
     fn is_turned(&self) -> bool;
     /// How Riggy moves at this moment.
     fn travel(&self) -> Travel;
+    /// How much light is around Riggy; 1 is that of a white screen.
+    fn brightness(&self) -> f32;
     /// Riggy looks to where it flies, so it can go there now.
     fn set_off(&mut self);
     /// What the user has changed here, for the core.

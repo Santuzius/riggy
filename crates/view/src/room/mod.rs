@@ -278,6 +278,10 @@ impl Habitat for RoomWindow {
         camera.map_or_else(Travel::default, |camera| self.riggy.travel(camera))
     }
 
+    fn brightness(&self) -> f32 {
+        self.riggy.brightness()
+    }
+
     fn set_off(&mut self) {}
 
     fn requests(&mut self) -> Vec<Request> {

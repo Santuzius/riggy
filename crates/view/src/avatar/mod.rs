@@ -2,6 +2,7 @@
 
 pub mod camera;
 mod drone;
+mod iris;
 mod lids;
 mod lights;
 mod mood;
@@ -61,5 +62,7 @@ pub trait AvatarRig {
     /// Whether it has turned far enough to where it flies to set off.
     fn is_on_course(&self) -> bool;
     fn dress(&mut self, look: &Look);
+    /// This much light is around it from now on; 1 is that of a white screen.
+    fn see_light(&mut self, amount: f32);
     fn glow(&self) -> Glow;
 }

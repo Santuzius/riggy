@@ -12,7 +12,18 @@ pub struct SideLight {
     pub below: Light,
 }
 
+/// How much light that is for an eye, which sees green best and blue worst.
+pub fn brightness([red, green, blue]: Light) -> f32 {
+    0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
 impl SideLight {
+    /// How bright it is on average of all sides.
+    pub fn brightness(&self) -> f32 {
+        let sides = [self.left, self.right, self.above, self.below];
+        sides.map(brightness).iter().sum::<f32>() / 4.0
+    }
+
     /// The same light with its colours this many times as far from grey.
     pub fn vivid(self, times: f32) -> Self {
         let vivid = |light: Light| {
@@ -61,6 +72,19 @@ impl LightCube {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_white_screen_all_around_is_as_bright_as_one() {
+        let white = SideLight {
+            left: [1.0; 3],
+            right: [1.0; 3],
+            above: [1.0; 3],
+            below: [1.0; 3],
+        };
+        assert!((white.brightness() - 1.0).abs() < 1e-6);
+        assert!(brightness([0.0, 1.0, 0.0]) > brightness([1.0, 0.0, 0.0]));
+        assert_eq!(SideLight::default().brightness(), 0.0);
+    }
 
     #[test]
     fn vivid_light_keeps_grey_and_never_takes_light_away() {

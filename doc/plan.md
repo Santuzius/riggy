@@ -274,6 +274,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Each projector draws a third of the picture. The picture stands still; when the ring turns, the projectors hand its pieces over to each other.
 		- [x] The eyelids stop before the circle or the picture. Their animations stay as they are.
 		- [x] The hologram has the colour that is chosen, without a white core, with soft edges, and the camera shines through it.
+	16. [x] The pupil of the camera moves like a human one: small in bright light, large in the dark, a bit smaller for close things and larger for distant ones. It widens for a moment when a question, a plan or a result comes.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
