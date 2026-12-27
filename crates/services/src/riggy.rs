@@ -843,7 +843,11 @@ mod tests {
         riggy.dismiss(&second);
         assert_eq!(speaking(&events), None);
         riggy.say("The end", Language::English).unwrap();
-        assert_eq!(speaking(&events).unwrap().text, "The end");
+        let end = speaking(&events).unwrap();
+        assert_eq!(end.text, "The end");
+        // The server is asked right after that is told, so only the end of the text shows that it was.
+        riggy.dismiss(&end);
+        assert_eq!(speaking(&events), None);
         assert_eq!(server.said.lock().unwrap().len(), 3);
     }
 
