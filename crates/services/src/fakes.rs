@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::ports::{
-    AgentBrowser, Autostart, Playback, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
-    VoiceDownload,
+    AgentBrowser, Autostart, OtherSounds, Playback, SettingsStore, SoundOutput, SpeechServer,
+    ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
 use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
@@ -117,6 +117,20 @@ impl Playback for FakePlayback {
 
     fn played(&self) -> bool {
         !self.endless
+    }
+}
+
+/// Keeps what was wished.
+#[derive(Clone, Default)]
+pub struct FakeOthers(pub Arc<Mutex<Vec<Option<f32>>>>);
+
+impl OtherSounds for FakeOthers {
+    fn is_offered(&self) -> bool {
+        true
+    }
+
+    fn dim(&self, strength: Option<f32>) {
+        self.0.lock().unwrap().push(strength);
     }
 }
 

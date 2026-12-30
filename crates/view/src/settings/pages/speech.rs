@@ -45,6 +45,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page.slider("Pause between two texts", "", pause, |s| {
         &mut s.speech.pause
     });
+    others(&mut page);
 
     page.group("Languages");
     page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
@@ -81,10 +82,33 @@ fn effect(page: &mut Page) {
             }
         },
     );
-    page.only_while(|settings| {
-        let speech = &settings.speech;
+    page.only_while(|desk| {
+        let speech = &desk.settings().speech;
         { speech.noise }.of(speech.effect).is_some()
     });
+}
+
+/// Whether and how much other programs get quieter while Riggy speaks.
+fn others(page: &mut Page) {
+    page.switch(
+        "Make other sounds quieter",
+        "What other programs play, while Riggy speaks",
+        |s| &mut s.speech.dim_others,
+    );
+    page.only_while(|desk| desk.offer().can_dim);
+    let dimming = Scale {
+        from: 0.1,
+        to: 1.0,
+        step: 0.05,
+        written: |value| format!("{:.0} %", value * 100.0),
+    };
+    page.slider(
+        "How much quieter",
+        "As if you turned their volume down by this much; at 100 % they are silent",
+        dimming,
+        |s| &mut s.speech.dimming,
+    );
+    page.only_while(|desk| desk.offer().can_dim && desk.settings().speech.dim_others);
 }
 
 /// Whether Riggy speaks, and whether it can.

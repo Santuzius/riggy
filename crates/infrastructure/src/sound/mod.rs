@@ -3,6 +3,7 @@
 mod effects;
 mod filters;
 mod loudness;
+pub mod others;
 mod tempo;
 mod track;
 

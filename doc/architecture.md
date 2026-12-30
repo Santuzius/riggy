@@ -62,7 +62,7 @@ And those of the adapters:
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one |
-| `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness |
+| `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 
@@ -162,6 +162,16 @@ The effects change the voice inside the core after the tempo, sample by sample, 
 - **Loudness:** with one fixed gain an effect would be up to 7 dB louder or quieter depending on the voice. `Level` therefore compares the plain and the changed voice while they are spoken. The effects are 2 to 5 dB louder than the plain voice for all nine voices, because at equal measured loudness they were heard as quieter.
 - **Noise:** radios hiss evenly. The intercom has the grain of an 8-bit recording, by default about 33 dB below the voice. Tinny and hologram have none.
 - **Movement:** Riggy moves with the plain voice, so an effect changes nothing about it.
+
+### Other programs while Riggy speaks
+Every stream in PipeWire has a second volume, `softVolumes`, which works in place of the usual one. The volume settings of the desktop do not show it, and WirePlumber does not save it. Riggy sets it for all streams that programs play, also for those that start meanwhile (`infrastructure/src/sound/others/`).
+
+- **Strength:** counts like the volume people see, whose cube is the real factor. 40 % makes a sound 13 dB quieter.
+- **Left alone:** Riggy's own stream, and those of filters and virtual outputs, which Riggy's voice may go through.
+- **When:** down within a fifth of a second as soon as a text is about to be spoken, up again within half a second after the last one. While another text waits, it stays quiet.
+- **Changed by the user meanwhile:** a new volume or mute ends the second volume, so Riggy sets it anew from the new one.
+- **No leftovers:** a program of its own, `riggy dim`, does it and runs only while it is needed. It brings everything back when its input closes, so also after `kill -9` of the core. `pw-cli` forgets its last commands if it is told to quit at once, so the helper gives it 100 ms.
+- **PulseAudio** without PipeWire has no second volume; the settings then do not offer it unless the tools of PipeWire are installed.
 
 ### AppImage
 Tried with Godot's export, the Rust extension, the speech server and a small stand-in for the core, built in an Ubuntu 22.04 container (glibc 2.35): 66 MB with the avatar.

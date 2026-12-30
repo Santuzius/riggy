@@ -1,6 +1,7 @@
 //! The program `riggy`: chooses the adapters and starts the core or the MCP server of an agent.
 
 use std::ffi::OsStr;
+use std::io::BufReader;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use riggy_infrastructure::processes::signals::EndSignals;
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
+use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 
@@ -42,6 +44,9 @@ fn main() -> ExitCode {
         Ok(Invocation::Browse(url)) => RenderersBrowser
             .show(&present_settings().browser, url.as_deref())
             .map_err(Into::into),
+        Ok(Invocation::Dim) => {
+            others::dim_until_the_input_ends(BufReader::new(std::io::stdin())).map_err(Into::into)
+        }
         Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Show(state)) => show(state),
@@ -97,6 +102,7 @@ fn core(asleep: bool) -> Outcome {
                 folders::state().join("speech-server.log"),
             )),
             sound: Box::new(Loudspeakers),
+            others: Box::new(PipeWireStreams::new()),
             view: Box::new(GodotView::new(
                 std::env::var_os("RIGGY_VIEW")
                     .map_or_else(|| child::own_program("riggy-view"), Into::into),

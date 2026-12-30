@@ -41,6 +41,11 @@ impl Settings {
         } else {
             default.pause
         };
+        speech.dimming = if speech.dimming.is_finite() {
+            speech.dimming.clamp(0.0, 1.0)
+        } else {
+            default.dimming
+        };
         let EffectNoise { radio, intercom } = &mut speech.noise;
         for (noise, usual) in [
             (radio, default.noise.radio),
@@ -193,6 +198,10 @@ pub struct SpeechSettings {
     pub noise: EffectNoise,
     /// Seconds of silence between two texts.
     pub pause: f32,
+    /// What other programs play gets quieter while Riggy speaks.
+    pub dim_others: bool,
+    /// By how much, from 0 (not at all) to 1 (silent), as if their volume were turned down by this share.
+    pub dimming: f32,
     /// The languages agents may speak.
     pub languages: Vec<Language>,
     /// Whether the word list that comes with Riggy counts, too. The user's own words win over it.
@@ -214,6 +223,8 @@ impl Default for SpeechSettings {
             effect: VoiceEffect::None,
             noise: EffectNoise::default(),
             pause: 3.0,
+            dim_others: true,
+            dimming: 0.4,
             languages: vec![Language::English, Language::German],
             default_words: true,
             server: String::new(),
@@ -259,6 +270,11 @@ impl SpeechSettings {
             effect: self.effect,
             noise: noise.of(self.effect).map_or(0.0, |noise| *noise),
         }
+    }
+
+    /// How much quieter other programs get while Riggy speaks; none if they stay as they are.
+    pub fn dimming(&self) -> Option<f32> {
+        (self.dim_others && self.dimming > 0.0).then_some(self.dimming)
     }
 
     /// Whether texts are heard, with the speech server in this state. One that still starts speaks them later.

@@ -122,6 +122,8 @@ pub struct Offer {
     pub voice_files: VoiceFiles,
     /// Builds for developers may have none.
     pub has_room: bool,
+    /// Riggy can make quieter what other programs play.
+    pub can_dim: bool,
     pub servers: Servers,
     /// None while agent-web-renderer, which knows them, does not answer.
     pub browser: Option<BrowserChoices>,

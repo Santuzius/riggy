@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, Event, Servers};
-use riggy_domain::ports::{Autostart, CoreLink, Playback, SettingsStore, SoundOutput, ViewProgram};
+use riggy_domain::ports::{
+    Autostart, CoreLink, OtherSounds, Playback, SettingsStore, SoundOutput, ViewProgram,
+};
 use riggy_domain::settings::{Settings, Stage};
 use riggy_domain::speech::{Delivery, Loudness};
 use riggy_inbound::mcp::{self, speaking::Speaking};
@@ -36,6 +38,14 @@ impl Playback for Silence {
     fn played(&self) -> bool {
         true
     }
+}
+
+impl OtherSounds for Silence {
+    fn is_offered(&self) -> bool {
+        false
+    }
+
+    fn dim(&self, _: Option<f32>) {}
 }
 
 impl ViewProgram for Silence {
@@ -83,6 +93,7 @@ fn an_agent_works_asks_and_finishes() {
             store: store.clone(),
             server: Arc::new(QwenServer::new(folder.join("models"), folder.join("log"))),
             sound: Box::new(Silence),
+            others: Box::new(Silence),
             view: Box::new(Silence),
             autostart: Box::new(Silence),
             download: Box::new(QwenDownload::new(folder.join("models"))),

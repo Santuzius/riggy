@@ -11,8 +11,8 @@ use riggy_domain::agent_browser::{self, BrowserChange};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, Offer, Servers};
 use riggy_domain::ports::{
-    AgentBrowser, AgentEvents, Autostart, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
-    VoiceDownload,
+    AgentBrowser, AgentEvents, Autostart, OtherSounds, SettingsStore, SoundOutput, SpeechServer,
+    ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{Settings, Stage, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
@@ -34,6 +34,7 @@ pub struct Ports {
     pub store: Arc<dyn SettingsStore>,
     pub server: Arc<dyn SpeechServer>,
     pub sound: Box<dyn SoundOutput>,
+    pub others: Box<dyn OtherSounds>,
     pub view: Box<dyn ViewProgram>,
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
@@ -96,6 +97,7 @@ impl Riggy {
             voices: ports.server.voices(),
             voice_files: ports.download.files(&settings.speech),
             has_room: ports.view.has_room(),
+            can_dim: ports.others.is_offered(),
             servers: ports.servers,
             browser: None,
         });
@@ -106,6 +108,7 @@ impl Riggy {
         let speech = SpeechQueue::started(
             ports.server.clone(),
             ports.sound,
+            ports.others,
             audience.clone(),
             settings.clone(),
         );
@@ -636,7 +639,9 @@ mod tests {
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
-    use crate::fakes::{FakeBrowser, FakeDownload, FakeServer, FakeSound, FakeStore, FakeSwitch};
+    use crate::fakes::{
+        FakeBrowser, FakeDownload, FakeOthers, FakeServer, FakeSound, FakeStore, FakeSwitch,
+    };
 
     struct Scene {
         riggy: Arc<Riggy>,
@@ -645,6 +650,7 @@ mod tests {
         view: FakeSwitch,
         autostart: FakeSwitch,
         browser: FakeBrowser,
+        others: FakeOthers,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -667,11 +673,13 @@ mod tests {
         let server = Arc::new(FakeServer::default());
         let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
         let browser = FakeBrowser::default();
+        let others = FakeOthers::default();
         let riggy = Riggy::started(
             Ports {
                 store: store.clone(),
                 server: server.clone(),
                 sound: Box::new(FakeSound { endless }),
+                others: Box::new(others.clone()),
                 view: Box::new(view.clone()),
                 autostart: Box::new(autostart.clone()),
                 download: Box::new(FakeDownload::default()),
@@ -687,6 +695,7 @@ mod tests {
             view,
             autostart,
             browser,
+            others,
         }
     }
 
@@ -705,6 +714,32 @@ mod tests {
             state: AgentState::Working,
             user: None,
         }
+    }
+
+    #[test]
+    fn other_programs_are_quiet_until_the_last_text_has_been_spoken() {
+        let scene = scene(true);
+        let quiet = Some(Settings::default().speech.dimming);
+        let wishes = |count: usize| {
+            while scene.others.0.lock().unwrap().len() < count {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            scene.others.0.lock().unwrap().clone()
+        };
+        let events = scene.riggy.view_joined();
+        scene.riggy.spoke(&codex(), message("First"));
+        scene.riggy.spoke(&codex(), message("Second"));
+        for count in 1..=2 {
+            assert_eq!(wishes(count), vec![quiet; count]);
+            let text = std::iter::repeat_with(|| speaking(&events))
+                .flatten()
+                .next();
+            scene.riggy.dismiss(&text.unwrap());
+        }
+        assert_eq!(wishes(3), [quiet, quiet, None]);
+        scene.riggy.change_settings(|s| s.speech.dim_others = false);
+        scene.riggy.spoke(&codex(), message("Third"));
+        assert_eq!(wishes(4)[3], None);
     }
 
     #[test]

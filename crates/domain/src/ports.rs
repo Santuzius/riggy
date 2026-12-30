@@ -168,6 +168,14 @@ pub trait Playback {
     fn played(&self) -> bool;
 }
 
+/// What other programs play.
+pub trait OtherSounds: Send + Sync {
+    /// Whether Riggy can change how loud it is on this computer.
+    fn is_offered(&self) -> bool;
+    /// Makes it quieter by this share of its volume, or as loud as before again. Returns at once.
+    fn dim(&self, strength: Option<f32>);
+}
+
 /// A client's connection to the core.
 pub trait CoreLink: Send {
     fn send(&mut self, request: &Request) -> Result<(), LinkClosed>;

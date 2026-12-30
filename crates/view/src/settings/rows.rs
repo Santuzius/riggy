@@ -113,7 +113,7 @@ impl Page {
     }
 
     /// Shows the row added last, with the line above it, only while this holds.
-    pub fn only_while(&mut self, holds: impl Fn(&Settings) -> bool + 'static) {
+    pub fn only_while(&mut self, holds: impl Fn(&Desk) -> bool + 'static) {
         let Some(card) = &self.card else { return };
         let count = card.get_child_count();
         let mut parts: Vec<_> = (count - 2..count)
@@ -121,7 +121,7 @@ impl Page {
             .filter_map(|part| part.try_cast::<Control>().ok())
             .collect();
         self.keep_fresh(move |desk| {
-            let is_shown = holds(desk.settings());
+            let is_shown = holds(desk);
             for part in &mut parts {
                 part.set_visible(is_shown);
             }

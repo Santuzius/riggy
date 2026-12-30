@@ -35,6 +35,8 @@ pub enum Invocation {
     Settings,
     /// The browser of the agents, with this address in a new tab.
     Browse(Option<String>),
+    /// Riggy asks this of itself, so users are not told about it: other programs get quieter by the shares that come in as lines, until the input ends.
+    Dim,
     Mcp(Server),
     McpHelp(Server),
     Say {
@@ -80,6 +82,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
         Some("settings") => Ok(Invocation::Settings),
         Some("browse") => browse(args),
+        Some("dim") => Ok(Invocation::Dim),
         Some("say") => say(args, None),
         Some("show") => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),

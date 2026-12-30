@@ -43,6 +43,7 @@ impl Default for Desk {
                 voices: Vec::new(),
                 voice_files: VoiceFiles::Missing(0),
                 has_room: false,
+                can_dim: false,
                 servers: Servers::default(),
                 browser: None,
             },

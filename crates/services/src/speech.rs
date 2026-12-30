@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use riggy_domain::messages::Event;
-use riggy_domain::ports::{SoundOutput, SpeechServer};
+use riggy_domain::ports::{OtherSounds, SoundOutput, SpeechServer};
 use riggy_domain::settings::Settings;
 use riggy_domain::speech::{Loudness, ServerState, Spoken, Utterance};
 
@@ -57,6 +57,7 @@ impl SpeechQueue {
     pub fn started(
         server: Arc<dyn SpeechServer>,
         sound: Box<dyn SoundOutput>,
+        others: Box<dyn OtherSounds>,
         audience: Arc<Audience>,
         settings: Arc<Mutex<Settings>>,
     ) -> Self {
@@ -71,6 +72,7 @@ impl SpeechQueue {
         let speaker = Speaker {
             server,
             sound,
+            others,
             audience,
             settings,
             wanted: wanted.clone(),
@@ -107,6 +109,7 @@ impl SpeechQueue {
 struct Speaker {
     server: Arc<dyn SpeechServer>,
     sound: Box<dyn SoundOutput>,
+    others: Box<dyn OtherSounds>,
     audience: Arc<Audience>,
     settings: Arc<Mutex<Settings>>,
     wanted: Arc<Mutex<Wanted>>,
@@ -119,15 +122,24 @@ impl Speaker {
         for (speech, number) in speeches {
             let wanted = || self.wanted.lock().unwrap().has(number);
             if !wait_until(|| Instant::now() >= next, &wanted) {
+                self.leave_others_alone();
                 continue;
             }
             if let Err(err) = self.speak(&speech, &wanted) {
                 eprintln!("riggy: a text was not spoken: {err}");
             }
             self.wanted.lock().unwrap().remove(number);
+            self.leave_others_alone();
             drop(speech.waiting);
             let pause = self.settings.lock().unwrap().speech.pause;
             next = Instant::now() + Duration::from_secs_f32(pause.clamp(0.0, 60.0));
+        }
+    }
+
+    /// Other programs are as loud as before again, unless the next text already waits: they would only be so for the pause before it.
+    fn leave_others_alone(&self) {
+        if self.wanted.lock().unwrap().texts.is_empty() {
+            self.others.dim(None);
         }
     }
 
@@ -144,8 +156,12 @@ impl Speaker {
             ServerState::Failed(reason) => return Err(reason),
         }
 
-        let delivery = self.settings.lock().unwrap().speech.delivery();
+        let (delivery, dimming) = {
+            let speech = &self.settings.lock().unwrap().speech;
+            (speech.delivery(), speech.dimming())
+        };
         let mut playback = self.sound.playback(delivery, self.heard.clone())?;
+        self.others.dim(dimming);
         self.audience
             .tell(&Event::Speaking(Some(speech.spoken.clone())));
         let result = self.server.speech(&speech.utterance, &mut |samples| {
