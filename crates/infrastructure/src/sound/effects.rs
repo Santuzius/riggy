@@ -46,8 +46,8 @@ impl Effect {
         let noise = match effect {
             _ if noise <= 0.0 => None,
             VoiceEffect::Radio | VoiceEffect::RadioStrong => Some(hiss(height)),
-            VoiceEffect::Intercom | VoiceEffect::Hologram => Some(grain(height)),
-            VoiceEffect::None | VoiceEffect::Tinny => None,
+            VoiceEffect::Intercom => Some(grain(height)),
+            VoiceEffect::None | VoiceEffect::Tinny | VoiceEffect::Hologram => None,
         };
         Some(Self {
             change,
@@ -330,7 +330,7 @@ mod tests {
         for kind in ALL {
             let level = |noise| loudness(&whole(kind, noise, &silence, 4800)[4800..24_000]);
             assert!(level(0.0) < -90.0, "{kind:?}: {}", level(0.0));
-            if kind == VoiceEffect::Tinny {
+            if matches!(kind, VoiceEffect::Tinny | VoiceEffect::Hologram) {
                 assert!(level(1.0) < -90.0);
                 continue;
             }

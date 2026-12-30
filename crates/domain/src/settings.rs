@@ -41,15 +41,10 @@ impl Settings {
         } else {
             default.pause
         };
-        let EffectNoise {
-            radio,
-            intercom,
-            hologram,
-        } = &mut speech.noise;
+        let EffectNoise { radio, intercom } = &mut speech.noise;
         for (noise, usual) in [
             (radio, default.noise.radio),
             (intercom, default.noise.intercom),
-            (hologram, default.noise.hologram),
         ] {
             *noise = if noise.is_finite() {
                 noise.clamp(0.0, 1.0)
@@ -234,15 +229,13 @@ impl Default for SpeechSettings {
 pub struct EffectNoise {
     pub radio: f32,
     pub intercom: f32,
-    pub hologram: f32,
 }
 
 impl Default for EffectNoise {
     fn default() -> Self {
         Self {
-            radio: 0.35,
-            intercom: 0.7,
-            hologram: 0.0,
+            radio: 0.3,
+            intercom: 0.6,
         }
     }
 }
@@ -251,10 +244,9 @@ impl EffectNoise {
     /// The noise of this effect; none for one that has no noise.
     pub fn of(&mut self, effect: VoiceEffect) -> Option<&mut f32> {
         match effect {
-            VoiceEffect::None | VoiceEffect::Tinny => None,
+            VoiceEffect::None | VoiceEffect::Tinny | VoiceEffect::Hologram => None,
             VoiceEffect::Radio | VoiceEffect::RadioStrong => Some(&mut self.radio),
             VoiceEffect::Intercom => Some(&mut self.intercom),
-            VoiceEffect::Hologram => Some(&mut self.hologram),
         }
     }
 }
