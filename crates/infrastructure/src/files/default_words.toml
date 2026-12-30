@@ -1,7 +1,19 @@
 # How Riggy pronounces words: on the left the word as it is written, on the right as it is spoken. An entry in small letters also counts for capital ones. Changes work from the next sentence on.
 
 [en]
+Geizhals = "Gaizehals"
+todo = "to-do"
+TODO = "to-do"
+TODOs = "to-dos"
+todos = "to-dos"
 # nginx = "engine X"
 
 [de]
+Geizhals = "Geiz-hals"
+todo = "to-do"
+Stillstand = "Schtilschtand"
+H = "Haa"
+TODO = "to-do"
+TODOs = "to-doos"
+todos = "to-doos"
 # nginx = "Engine X"
