@@ -13,6 +13,8 @@ const AT_WORK: Duration = Duration::from_secs(30 * 60);
 
 /// How long Riggy itself shows that an agent has finished or waits for the user. Then it is idle.
 const SHOWN: Duration = Duration::from_secs(30);
+/// How many monitors for agents are in use. The room has more, for the time when every agent gets a Riggy.
+const MONITORS: usize = 1;
 
 #[derive(Default)]
 pub struct Sessions {
@@ -240,7 +242,7 @@ impl Sessions {
         }));
     }
 
-    /// What the monitors show: the present session on the large one, then the others, the newest first. They keep what a resting agent has said.
+    /// What the monitors show: the present session on the large one, then the others, the newest first, as far as monitors are in use. They keep what a resting agent has said.
     pub fn contents(&self) -> Vec<Content> {
         let present = self.present().map(|present| present.session);
         let large = present.clone().map_or(Content::Nobody, Content::Session);
@@ -251,6 +253,7 @@ impl Sessions {
         });
         std::iter::once(large)
             .chain(others.map(|session| Content::Session(session.clone())))
+            .take(MONITORS)
             .collect()
     }
 
@@ -332,10 +335,10 @@ mod tests {
         let shown = sessions.shown().unwrap();
         assert_eq!((shown.id, shown.state), (AgentId(1), AgentState::Question));
         assert_eq!(shown.text, "Look at this");
-        assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.agents.len(), 2);
         // The agent stays when its server goes.
         sessions.left(browser.id);
-        assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.agents.len(), 2);
     }
 
     #[test]
@@ -365,11 +368,11 @@ mod tests {
             let shown = sessions.showed(&browser, &page(PageReason::Check));
             assert_eq!(shown, AgentId(2));
         }
-        assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.agents.len(), 2);
         assert_eq!(sessions.last_said(&self::browser(4, "Zed", &[101])), None);
         sessions.spoke(&agent(3, "Claude Code"), &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().id, AgentId(3));
-        assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.agents.len(), 2);
     }
 
     #[test]
@@ -402,9 +405,9 @@ mod tests {
         for (id, name) in [(1, "Claude Code"), (2, "Codex"), (3, "OpenCode")] {
             sessions.spoke(&agent(id, name), &message(AgentState::Working));
         }
-        assert_eq!(names(&sessions), ["OpenCode", "Codex", "Claude Code"]);
+        assert_eq!(names(&sessions), ["OpenCode"]);
         sessions.try_out(None);
-        assert_eq!(names(&sessions)[..2], ["nobody", "OpenCode"]);
+        assert_eq!(names(&sessions), ["nobody"]);
     }
 
     #[test]
@@ -443,7 +446,7 @@ mod tests {
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
         wait(&mut sessions, SHOWN);
         assert_eq!(sessions.shown().unwrap().name, "Codex");
-        assert_eq!(sessions.contents().len(), 2);
+        assert_eq!(sessions.agents.len(), 2);
         sessions.spoke(&claude, &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().name, "Claude Code");
     }
