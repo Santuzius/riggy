@@ -5,6 +5,7 @@ use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use riggy_domain::settings::Dimming;
 use rustix::process::getppid;
 use serde_json::Deserializer;
 
@@ -24,7 +25,7 @@ const REST: Duration = Duration::from_secs(3600);
 
 enum News {
     /// Riggy wants everything to be this much quieter.
-    Wish(f32),
+    Wish(Dimming),
     /// Riggy has finished, or is gone.
     End,
     Objects(Vec<Object>),
@@ -32,7 +33,20 @@ enum News {
     Lost,
 }
 
-/// Makes what other programs play quieter by the last share that `wishes` has named, a line for each, and as loud as before when it ends. The program that has started this one is Riggy.
+/// What Riggy tells this program.
+pub(super) fn line(Dimming { strength, calls }: Dimming) -> String {
+    format!("{strength} {calls}")
+}
+
+fn wish(line: &str) -> Option<Dimming> {
+    let (strength, calls) = line.trim().split_once(' ')?;
+    Some(Dimming {
+        strength: strength.parse::<f32>().ok()?.clamp(0.0, 1.0),
+        calls: calls.parse().ok()?,
+    })
+}
+
+/// Makes what other programs play quieter as the last line of `wishes` says, and as loud as before when it ends. The program that has started this one is Riggy.
 pub fn dim_until_the_input_ends(wishes: impl BufRead + Send + 'static) -> Result<(), String> {
     let riggy = getppid().map_or(0, |pid| pid.as_raw_nonzero().get().cast_unsigned());
     let mut watcher = started(&WATCHER)?;
@@ -48,8 +62,8 @@ pub fn dim_until_the_input_ends(wishes: impl BufRead + Send + 'static) -> Result
     std::thread::spawn(move || watch(BufReader::new(output), &watching));
     std::thread::spawn(move || {
         for line in wishes.lines().map_while(Result::ok) {
-            if let Ok(strength) = line.trim().parse() {
-                let _ = news.send(News::Wish(strength));
+            if let Some(dimming) = wish(&line) {
+                let _ = news.send(News::Wish(dimming));
             }
         }
         let _ = news.send(News::End);
@@ -65,7 +79,10 @@ pub fn dim_until_the_input_ends(wishes: impl BufRead + Send + 'static) -> Result
             break;
         }
         match told.recv_timeout(if is_busy { STEP } else { REST }) {
-            Ok(News::Wish(strength)) => wanted = strength.clamp(0.0, 1.0),
+            Ok(News::Wish(Dimming { strength, calls })) => {
+                wanted = strength;
+                streams.include_calls(calls);
+            }
             Ok(News::End) => (wanted, is_ending) = (0.0, true),
             Ok(News::Objects(objects)) => streams.learn(objects, Instant::now()),
             Err(RecvTimeoutError::Timeout) => {}
@@ -138,6 +155,16 @@ mod tests {
         assert_eq!(nearer(0.0, 0.4, DOWN), 0.4);
         assert!((nearer(0.4, 0.0, UP / 10) - 0.3).abs() < 1e-6);
         assert_eq!(nearer(0.4, 0.0, UP), 0.0);
+    }
+
+    #[test]
+    fn a_wish_arrives_as_it_was_told() {
+        let dimming = Dimming {
+            strength: 0.4,
+            calls: true,
+        };
+        assert_eq!(wish(&line(dimming)), Some(dimming));
+        assert_eq!(wish(""), None);
     }
 
     #[test]

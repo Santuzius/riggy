@@ -168,6 +168,7 @@ Every stream in PipeWire has a second volume, `softVolumes`, which works in plac
 
 - **Strength:** counts like the volume people see, whose cube is the real factor. 40 % makes a sound 13 dB quieter.
 - **Left alone:** Riggy's own stream, and those of filters and virtual outputs, which Riggy's voice may go through.
+- **Calls:** also left alone, unless the user wants them quieter (`dim_calls`). Hardly any program marks its call with `media.role`, so one that has used the microphone since Riggy began to speak counts, with everything it plays: in a browser also the music in another tab. Its connections belong together by process number and file, since browsers have one for the microphone and others for what they play. Recording what the computer plays, as volume meters do, does not count.
 - **When:** down within a fifth of a second as soon as a text is about to be spoken, up again within half a second after the last one. While another text waits, it stays quiet.
 - **Changed by the user meanwhile:** a new volume or mute ends the second volume, so Riggy sets it anew from the new one.
 - **No leftovers:** a program of its own, `riggy dim`, does it and runs only while it is needed. It brings everything back when its input closes, so also after `kill -9` of the core. `pw-cli` forgets its last commands if it is told to quit at once, so the helper gives it 100 ms.

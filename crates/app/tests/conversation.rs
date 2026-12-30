@@ -9,7 +9,7 @@ use riggy_domain::messages::{Client, Event, Servers};
 use riggy_domain::ports::{
     Autostart, CoreLink, OtherSounds, Playback, SettingsStore, SoundOutput, ViewProgram,
 };
-use riggy_domain::settings::{Settings, Stage};
+use riggy_domain::settings::{Dimming, Settings, Stage};
 use riggy_domain::speech::{Delivery, Loudness};
 use riggy_inbound::mcp::{self, speaking::Speaking};
 use riggy_inbound::{command_line, socket};
@@ -45,7 +45,7 @@ impl OtherSounds for Silence {
         false
     }
 
-    fn dim(&self, _: Option<f32>) {}
+    fn dim(&self, _: Option<Dimming>) {}
 }
 
 impl ViewProgram for Silence {

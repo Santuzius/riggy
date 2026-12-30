@@ -13,6 +13,8 @@ const SETTLING: Duration = Duration::from_millis(500);
 #[derive(Debug, Deserialize)]
 pub struct Object {
     id: u32,
+    #[serde(rename = "type", default)]
+    kind: String,
     info: Option<Info>,
 }
 
@@ -39,11 +41,26 @@ struct Volumes {
     mute: bool,
 }
 
+/// The connection of a program to PipeWire. Browsers have one for the microphone and others for what they play.
+#[derive(Debug)]
+struct Client {
+    is_own: bool,
+    program: Option<Program>,
+    /// It has used the microphone. Some programs let go of it while the user is muted, so this stays.
+    has_listened: bool,
+}
+
+/// The number of its process and its file. In a sandbox the number alone may be that of another program.
+#[derive(Clone, Debug, PartialEq)]
+struct Program(u32, String);
+
 #[derive(Debug)]
 struct Stream {
+    client: Option<u32>,
     volumes: Volumes,
+    is_call: bool,
     since: Instant,
-    /// The usual volume has been changed, which ends the second one.
+    /// The usual volume has been changed, which ends the second one, or the second one has to be another.
     is_new: bool,
 }
 
@@ -52,50 +69,104 @@ pub struct Streams {
     /// The process of the Riggy that speaks.
     own: u32,
     /// By their numbers in PipeWire, like the streams.
-    own_clients: Vec<u32>,
+    clients: HashMap<u32, Client>,
     streams: HashMap<u32, Stream>,
+    /// Calls get quieter, too.
+    with_calls: bool,
 }
 
 impl Streams {
     pub fn new(own: u32) -> Self {
         Self {
             own,
-            own_clients: Vec::new(),
+            clients: HashMap::new(),
             streams: HashMap::new(),
+            with_calls: false,
         }
     }
 
     pub fn learn(&mut self, objects: Vec<Object>, now: Instant) {
         // A program comes before its streams, but not always in the same list.
         for object in &objects {
-            let props = object.info.as_ref().and_then(|info| info.props.as_ref());
-            if props.is_some_and(|props| self.is_own(props)) {
-                self.own_clients.push(object.id);
-            }
+            self.learn_client(object);
         }
-        for Object { id, info } in objects {
-            let volumes = info.and_then(|info| {
-                let props = info.props.unwrap_or_default();
-                let volumes = info
-                    .params
-                    .props
-                    .into_iter()
-                    .find(|volumes| !volumes.channels.is_empty());
-                volumes.filter(|_| self.is_others(&props))
-            });
-            let Some(volumes) = volumes else {
+        for Object { id, info, .. } in objects {
+            let Some(info) = info else {
+                self.streams.remove(&id);
+                continue;
+            };
+            let props = info.props.unwrap_or_default();
+            let client = number(&props, "client.id");
+            if is_microphone(&props)
+                && let Some(client) = client.and_then(|client| self.clients.get_mut(&client))
+            {
+                client.has_listened = true;
+            }
+            let mut volumes = info.params.props.into_iter();
+            let volumes = volumes.find(|volumes| !volumes.channels.is_empty());
+            let Some(volumes) = volumes.filter(|_| self.is_others(&props)) else {
                 self.streams.remove(&id);
                 continue;
             };
             let known = self.streams.get(&id);
             if known.is_none_or(|known| known.volumes != volumes) {
-                let since = known.map_or(now, |known| known.since);
                 let stream = Stream {
+                    client,
                     volumes,
-                    since,
+                    is_call: known.is_some_and(|known| known.is_call) || has_role_of_call(&props),
+                    since: known.map_or(now, |known| known.since),
                     is_new: true,
                 };
                 self.streams.insert(id, stream);
+            }
+        }
+        self.find_calls();
+    }
+
+    fn learn_client(&mut self, Object { id, kind, info }: &Object) {
+        let props = info.as_ref().and_then(|info| info.props.as_ref());
+        let Some(props) = props.filter(|_| kind == "PipeWire:Interface:Client") else {
+            // PipeWire gives the numbers of what is gone to others.
+            self.clients.remove(id);
+            return;
+        };
+        let file = props
+            .get("application.process.binary")
+            .and_then(Value::as_str);
+        let program = number(props, "application.process.id")
+            .map(|process| Program(process, file.unwrap_or_default().into()));
+        let known = self.clients.get(id);
+        let client = Client {
+            is_own: self.is_own(props),
+            program,
+            has_listened: known.is_some_and(|known| known.has_listened),
+        };
+        self.clients.insert(*id, client);
+    }
+
+    /// The user is in a call with what plays something and has also used the microphone.
+    fn find_calls(&mut self) {
+        let listeners: Vec<_> = self
+            .clients
+            .values()
+            .filter(|client| client.has_listened)
+            .filter_map(|client| client.program.as_ref())
+            .collect();
+        for stream in self.streams.values_mut().filter(|stream| !stream.is_call) {
+            let client = stream.client.and_then(|client| self.clients.get(&client));
+            let program = client.and_then(|client| client.program.as_ref());
+            if program.is_some_and(|program| listeners.contains(&program)) {
+                stream.is_call = true;
+                stream.is_new = true;
+            }
+        }
+    }
+
+    pub fn include_calls(&mut self, with_calls: bool) {
+        if self.with_calls != with_calls {
+            self.with_calls = with_calls;
+            for stream in self.streams.values_mut() {
+                stream.is_new |= stream.is_call;
             }
         }
     }
@@ -114,7 +185,9 @@ impl Streams {
         is_played == Some("Stream/Output/Audio")
             && !props.contains_key("node.link-group")
             && !self.is_own(props)
-            && !client.is_some_and(|client| self.own_clients.contains(&client))
+            && !client
+                .and_then(|client| self.clients.get(&client))
+                .is_some_and(|client| client.is_own)
     }
 
     /// Whether a stream does not have its second volume yet, or may lose it again.
@@ -125,12 +198,13 @@ impl Streams {
             .any(|stream| stream.is_new || is_settling(stream))
     }
 
-    /// What tells `pw-cli` to make everything quieter by this share of its volume; with 0 it is as loud as the user has set it.
+    /// What tells `pw-cli` to make everything quieter by this share of its volume; with 0 it is as loud as the user has set it, like calls that are left alone.
     pub fn dimmed(&mut self, strength: f32) -> String {
-        let factor = factor(strength);
         let mut lines = String::new();
         for (id, stream) in &mut self.streams {
             stream.is_new = false;
+            let is_spared = stream.is_call && !self.with_calls;
+            let factor = factor(if is_spared { 0.0 } else { strength });
             let Volumes { channels, mute } = &stream.volumes;
             let channels: Vec<_> = channels
                 .iter()
@@ -143,6 +217,24 @@ impl Streams {
         }
         lines
     }
+}
+
+/// Whether a program listens to the user here, and not to what the computer plays, as volume meters and screen recorders do.
+fn is_microphone(props: &Map<String, Value>) -> bool {
+    let is_set = |key: &str| match props.get(key) {
+        Some(Value::String(text)) => text == "true",
+        value => value == Some(&Value::Bool(true)),
+    };
+    props.get("media.class").and_then(Value::as_str) == Some("Stream/Input/Audio")
+        && !props.contains_key("node.link-group")
+        && !is_set("stream.monitor")
+        && !is_set("stream.capture.sink")
+}
+
+/// Whether a program says itself that this is a call; only few do. The second name is PulseAudio's.
+fn has_role_of_call(props: &Map<String, Value>) -> bool {
+    let role = props.get("media.role").and_then(Value::as_str);
+    matches!(role, Some("Communication" | "phone"))
 }
 
 /// How much is left of a sound whose volume is turned down by this share. The volume that people see is the cube root of the factor.
@@ -184,6 +276,68 @@ mod tests {
         })
     }
 
+    fn client(id: u32, process: u32, file: &str) -> Value {
+        let props = json!({
+            "pipewire.sec.pid": process,
+            "application.process.id": process,
+            "application.process.binary": file,
+        });
+        json!({ "id": id, "type": "PipeWire:Interface:Client", "info": { "props": props } })
+    }
+
+    fn microphone(id: u32, client: u32) -> Value {
+        let props = json!({ "media.class": "Stream/Input/Audio", "client.id": client });
+        json!({ "id": id, "type": "PipeWire:Interface:Node", "info": { "props": props } })
+    }
+
+    /// The streams that are quieter than the user has set them.
+    fn quiet(streams: &mut Streams) -> Vec<u32> {
+        let lines = streams.dimmed(1.0);
+        let mut quiet: Vec<_> = lines
+            .lines()
+            .filter(|line| line.contains("[ 0.000000"))
+            .map(|line| line.split(' ').nth(1).unwrap().parse().unwrap())
+            .collect();
+        quiet.sort();
+        quiet
+    }
+
+    #[test]
+    fn calls_stay_as_loud_as_they_are_unless_the_user_wants_it() {
+        let mut streams = Streams::new(RIGGY);
+        let now = Instant::now();
+        let later = now + SETTLING;
+        let mut marked = stream(13, 4, 1.0, false);
+        marked["info"]["props"]["media.role"] = json!("Communication");
+        let mut meter = microphone(14, 3);
+        meter["info"]["props"]["stream.capture.sink"] = json!(true);
+        let list = json!([
+            // A browser listens and plays through two connections.
+            client(1, 800, "browser"),
+            client(2, 800, "browser"),
+            client(3, 900, "player"),
+            client(4, 901, "phone"),
+            // The same number, but in a sandbox.
+            client(5, 800, "game"),
+            stream(10, 2, 1.0, false),
+            stream(11, 3, 1.0, false),
+            stream(12, 5, 1.0, false),
+            marked,
+            meter,
+        ]);
+        streams.learn(objects(list), now);
+        assert_eq!(quiet(&mut streams), [10, 11, 12]);
+        // The call begins, and then the user is muted.
+        streams.learn(objects(json!([microphone(15, 1)])), later);
+        assert!(streams.need_volumes(later));
+        assert_eq!(quiet(&mut streams), [11, 12]);
+        streams.learn(objects(json!([{ "id": 15, "info": null }])), later);
+        assert_eq!(quiet(&mut streams), [11, 12]);
+        streams.include_calls(true);
+        assert!(streams.need_volumes(later));
+        assert_eq!(quiet(&mut streams), [10, 11, 12, 13]);
+    }
+
     #[test]
     fn only_what_other_programs_play_gets_quieter() {
         let mut streams = Streams::new(RIGGY);
@@ -199,8 +353,8 @@ mod tests {
             passed_on,
             output,
             through_pulse,
-            { "id": 1, "info": { "props": { "pipewire.sec.pid": RIGGY } } },
-            { "id": 2, "info": { "props": { "pipewire.sec.pid": 800 } } },
+            client(1, RIGGY, "riggy"),
+            client(2, 800, "player"),
         ]);
         streams.learn(objects(list), Instant::now());
         assert_eq!(

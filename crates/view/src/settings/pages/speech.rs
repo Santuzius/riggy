@@ -109,6 +109,12 @@ fn others(page: &mut Page) {
         |s| &mut s.speech.dimming,
     );
     page.only_while(|desk| desk.offer().can_dim && desk.settings().speech.dim_others);
+    page.switch(
+        "Make calls quieter too",
+        "A program that uses the microphone counts as a call",
+        |s| &mut s.speech.dim_calls,
+    );
+    page.only_while(|desk| desk.offer().can_dim && desk.settings().speech.dim_others);
 }
 
 /// Whether Riggy speaks, and whether it can.

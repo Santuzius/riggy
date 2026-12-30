@@ -332,6 +332,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] Background noise with a selectable strength, kept for each kind: a hiss for the radios (30 %) and a digital grain for the intercom (60 %). "Tinny" and "Hologram" have none.
 		- [x] The effects are about as loud as the plain voice, whichever voice is chosen.
 	45. [x] Other programs get quieter while Riggy speaks, on by default, with a selectable strength (40 %) on the page "Speech". It uses a second volume of PipeWire, so the volume settings of the desktop show no change, and nothing stays quiet if Riggy crashes.
+	46. [x] Calls stay as loud as they are while Riggy speaks, unless the user switches on "Make calls quieter too". A program that uses the microphone counts as a call.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

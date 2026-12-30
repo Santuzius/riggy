@@ -182,7 +182,7 @@ mod tests {
         assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
         assert_eq!(speech.languages, Settings::default().speech.languages);
         assert_eq!((speech.noise.radio, speech.noise.intercom), (1.0, 0.6));
-        assert_eq!(speech.dimming(), Some(1.0));
+        assert_eq!(speech.dimming, 1.0);
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 

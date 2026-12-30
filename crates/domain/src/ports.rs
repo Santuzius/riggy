@@ -10,7 +10,9 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
-use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
+use crate::settings::{
+    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, WordChange, Words,
+};
 use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// What Riggy learns from an agent, whatever way it takes.
@@ -172,8 +174,8 @@ pub trait Playback {
 pub trait OtherSounds: Send + Sync {
     /// Whether Riggy can change how loud it is on this computer.
     fn is_offered(&self) -> bool;
-    /// Makes it quieter by this share of its volume, or as loud as before again. Returns at once.
-    fn dim(&self, strength: Option<f32>);
+    /// Makes it quieter, or as loud as before again. Returns at once.
+    fn dim(&self, dimming: Option<Dimming>);
 }
 
 /// A client's connection to the core.

@@ -202,6 +202,8 @@ pub struct SpeechSettings {
     pub dim_others: bool,
     /// By how much, from 0 (not at all) to 1 (silent), as if their volume were turned down by this share.
     pub dimming: f32,
+    /// Whether that includes the programs the user is in a call with.
+    pub dim_calls: bool,
     /// The languages agents may speak.
     pub languages: Vec<Language>,
     /// Whether the word list that comes with Riggy counts, too. The user's own words win over it.
@@ -225,6 +227,7 @@ impl Default for SpeechSettings {
             pause: 3.0,
             dim_others: true,
             dimming: 0.4,
+            dim_calls: false,
             languages: vec![Language::English, Language::German],
             default_words: true,
             server: String::new(),
@@ -232,6 +235,15 @@ impl Default for SpeechSettings {
             model_folder: String::new(),
         }
     }
+}
+
+/// How much quieter other programs are to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dimming {
+    /// From 0 (as loud as ever) to 1 (silent).
+    pub strength: f32,
+    /// Whether calls get quieter, too.
+    pub calls: bool,
 }
 
 /// How strong the background noise of the voice effects is, from 0 (none) to 1. Those that share one are the same device.
@@ -273,8 +285,11 @@ impl SpeechSettings {
     }
 
     /// How much quieter other programs get while Riggy speaks; none if they stay as they are.
-    pub fn dimming(&self) -> Option<f32> {
-        (self.dim_others && self.dimming > 0.0).then_some(self.dimming)
+    pub fn dimming(&self) -> Option<Dimming> {
+        (self.dim_others && self.dimming > 0.0).then_some(Dimming {
+            strength: self.dimming,
+            calls: self.dim_calls,
+        })
     }
 
     /// Whether texts are heard, with the speech server in this state. One that still starts speaks them later.

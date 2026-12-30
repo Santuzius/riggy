@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn other_programs_are_quiet_until_the_last_text_has_been_spoken() {
         let scene = scene(true);
-        let quiet = Some(Settings::default().speech.dimming);
+        let quiet = Settings::default().speech.dimming();
         let wishes = |count: usize| {
             while scene.others.0.lock().unwrap().len() < count {
                 std::thread::sleep(Duration::from_millis(5));

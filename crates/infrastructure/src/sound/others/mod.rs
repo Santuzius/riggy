@@ -11,6 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use riggy_domain::ports::OtherSounds;
+use riggy_domain::settings::Dimming;
 
 use crate::processes::tools;
 
@@ -26,7 +27,7 @@ fn command(words: &[&str]) -> Result<Command, String> {
 }
 
 pub struct PipeWireStreams {
-    wishes: Sender<Option<f32>>,
+    wishes: Sender<Option<Dimming>>,
 }
 
 impl PipeWireStreams {
@@ -48,18 +49,18 @@ impl OtherSounds for PipeWireStreams {
         command(&WATCHER).is_ok() && command(&CHANGER).is_ok()
     }
 
-    fn dim(&self, strength: Option<f32>) {
-        let _ = self.wishes.send(strength);
+    fn dim(&self, dimming: Option<Dimming>) {
+        let _ = self.wishes.send(dimming);
     }
 }
 
-fn fulfil(wished: &Receiver<Option<f32>>) {
+fn fulfil(wished: &Receiver<Option<Dimming>>) {
     let mut helper: Option<Child> = None;
     while let Ok(wish) = wished.recv() {
         // Only the latest one counts.
         let wish = wished.try_iter().last().unwrap_or(wish);
         let result = match wish {
-            Some(strength) => tell(&mut helper, strength),
+            Some(dimming) => tell(&mut helper, dimming),
             None => helper.take().map_or(Ok(()), end),
         };
         if let Err(err) = result {
@@ -71,7 +72,7 @@ fn fulfil(wished: &Receiver<Option<f32>>) {
 }
 
 /// Tells the helper how much quieter everything has to be, and starts it if it does not run.
-fn tell(helper: &mut Option<Child>, strength: f32) -> std::io::Result<()> {
+fn tell(helper: &mut Option<Child>, dimming: Dimming) -> std::io::Result<()> {
     if let Some(running) = helper
         && running.try_wait()?.is_some()
     {
@@ -82,7 +83,7 @@ fn tell(helper: &mut Option<Child>, strength: f32) -> std::io::Result<()> {
         None => helper.insert(started()?),
     };
     match &mut helper.stdin {
-        Some(input) => writeln!(input, "{strength}"),
+        Some(input) => writeln!(input, "{}", helper::line(dimming)),
         None => Ok(()),
     }
 }

@@ -9,7 +9,9 @@ use riggy_domain::ports::{
     AgentBrowser, Autostart, OtherSounds, Playback, SettingsStore, SoundOutput, SpeechServer,
     ViewProgram, VoiceDownload,
 };
-use riggy_domain::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
+use riggy_domain::settings::{
+    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, WordChange, Words,
+};
 use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// Keeps the settings in memory.
@@ -122,15 +124,15 @@ impl Playback for FakePlayback {
 
 /// Keeps what was wished.
 #[derive(Clone, Default)]
-pub struct FakeOthers(pub Arc<Mutex<Vec<Option<f32>>>>);
+pub struct FakeOthers(pub Arc<Mutex<Vec<Option<Dimming>>>>);
 
 impl OtherSounds for FakeOthers {
     fn is_offered(&self) -> bool {
         true
     }
 
-    fn dim(&self, strength: Option<f32>) {
-        self.0.lock().unwrap().push(strength);
+    fn dim(&self, dimming: Option<Dimming>) {
+        self.0.lock().unwrap().push(dimming);
     }
 }
 
