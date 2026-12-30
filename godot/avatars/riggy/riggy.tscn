@@ -250,8 +250,7 @@ tracks/2/keys = {
 
 [sub_resource type="Animation" id="plan"]
 resource_name = "plan"
-length = 9
-loop_mode = 1
+length = 2.2
 tracks/0/type = "value"
 tracks/0/imported = false
 tracks/0/enabled = true
@@ -259,7 +258,7 @@ tracks/0/path = NodePath("Pose:rotation")
 tracks/0/interp = 2
 tracks/0/loop_wrap = true
 tracks/0/keys = {
-"times": PackedFloat32Array(0, 0.5, 1.1, 1.7, 9),
+"times": PackedFloat32Array(0, 0.5, 1.1, 1.7, 2.2),
 "transitions": PackedFloat32Array(1, 1, 1, 1, 1),
 "update": 0,
 "values": [Vector3(0, 0, 0), Vector3(-0.12, 0, 0), Vector3(0.09, 0, 0), Vector3(0, 0, 0), Vector3(0, 0, 0)]
@@ -271,10 +270,10 @@ tracks/1/path = NodePath("Pose/Body/Model/riggy/lid_upper:rotation:x")
 tracks/1/interp = 2
 tracks/1/loop_wrap = true
 tracks/1/keys = {
-"times": PackedFloat32Array(0, 0.5, 1.1, 9),
+"times": PackedFloat32Array(0, 0.5, 1.1, 2.2),
 "transitions": PackedFloat32Array(1, 1, 1, 1),
 "update": 0,
-"values": [0.16, 0.1, 0.16, 0.16]
+"values": [0.2, 0.1, 0.16, 0.2]
 }
 tracks/2/type = "value"
 tracks/2/imported = false
@@ -283,10 +282,10 @@ tracks/2/path = NodePath("Pose/Body/Model/riggy/lid_lower:rotation:x")
 tracks/2/interp = 2
 tracks/2/loop_wrap = true
 tracks/2/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
+"times": PackedFloat32Array(0, 0.5, 1.1, 2.2),
+"transitions": PackedFloat32Array(1, 1, 1, 1),
 "update": 0,
-"values": [-0.2]
+"values": [-0.24, -0.18, -0.2, -0.24]
 }
 
 [sub_resource type="Animation" id="done"]

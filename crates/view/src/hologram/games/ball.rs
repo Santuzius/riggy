@@ -13,20 +13,22 @@ const PADDLE: f32 = 0.11;
 const PADDLE_WIDTH: f32 = 0.05;
 const PADDLE_AT: f32 = 0.7;
 /// How fast a paddle can move.
-const PADDLE_SPEED: f32 = 0.75;
+const PADDLE_SPEED: f32 = 1.6;
+/// How far the paddle that waits goes along with the ball, from 0 to 1.
+const ALONG: f32 = 0.45;
 /// How far a paddle aims beside the ball at most. It misses from about 0.155 on.
 const ERROR: f32 = 0.18;
 
 /// The ball at the start, how much faster each hit makes it, and its limit.
-const SPEED: f32 = 0.7;
-const FASTER: f32 = 1.06;
-const FASTEST: f32 = 1.35;
+const SPEED: f32 = 1.15;
+const FASTER: f32 = 1.07;
+const FASTEST: f32 = 2.1;
 /// How steep it flies at most, and how much steeper it gets at the end of a paddle.
-const STEEPEST: f32 = 0.9;
-const TURN: f32 = 0.7;
+const STEEPEST: f32 = 1.2;
+const TURN: f32 = 0.9;
 
 /// Seconds until the next ball comes.
-const PAUSE: f32 = 0.7;
+const PAUSE: f32 = 0.45;
 
 /// All places count from the middle of the space.
 pub struct Ball {
@@ -66,11 +68,11 @@ impl Ball {
 
     fn move_paddles(&mut self, delta: f32) {
         for (paddle, side) in self.paddles.iter_mut().zip([-1.0, 1.0]) {
-            // The other one goes back to the middle.
+            // The other one stays closer to the middle.
             let goal = if self.speed.x * side > 0.0 {
                 self.place.y + self.error
             } else {
-                0.0
+                self.place.y * ALONG
             };
             let limit = HALF.y - PADDLE - 0.04;
             let way = goal.clamp(-limit, limit) - *paddle;

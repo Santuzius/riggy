@@ -139,8 +139,8 @@ pub struct Drone {
     hinted: Option<AgentState>,
     hint_drawn: f32,
     speaking: bool,
-    /// A question has just come, and it has not leaned its head yet.
-    leans: bool,
+    /// The question or plan that has just come, until its movement is over.
+    announces: Option<AgentState>,
     still: bool,
     travel: Travel,
     /// Where something is that it would look at if it were idle: to the right and up.
@@ -241,7 +241,10 @@ impl INode3D for Drone {
 impl AvatarRig for Drone {
     fn work_for(&mut self, agent: Option<&Present>) {
         self.mood = Mood::of(agent, &mut self.rng);
-        self.leans = self.mood.act() == Act::Shows(AgentState::Question);
+        self.announces = match self.mood.act() {
+            Act::Shows(state @ (AgentState::Question | AgentState::Plan)) => Some(state),
+            _ => None,
+        };
     }
 
     fn is_lively(&self) -> bool {
@@ -358,23 +361,23 @@ impl Drone {
     }
 
     fn animate(&mut self) {
-        let asks = AgentState::Question.name();
-        if self.playing == asks && !self.moods.is_playing() || self.still {
-            self.leans = false;
+        let is_over = |state: AgentState| self.playing == state.name() && !self.moods.is_playing();
+        if self.still || self.announces.is_some_and(is_over) {
+            self.announces = None;
         }
         let name = if self.still {
             STILL
-        } else if self.leans && !self.leaves() {
-            // Once for each question, and to the end even if the voice begins meanwhile.
-            asks
+        } else if let Some(state) = self.announces.filter(|_| !self.leaves()) {
+            // Once for each question or plan, and to the end even if the voice begins meanwhile.
+            state.name()
         } else if self.speaking {
             SPEAKING
         } else {
             match self.act() {
                 // Whoever waits, for the user too, or plays is as relaxed as without work.
-                Act::Idle | Act::Plays | Act::Shows(AgentState::Waiting | AgentState::Question) => {
-                    IDLE
-                }
+                Act::Idle
+                | Act::Plays
+                | Act::Shows(AgentState::Waiting | AgentState::Question | AgentState::Plan) => IDLE,
                 Act::Shows(state) => state.name(),
             }
         };
