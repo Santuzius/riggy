@@ -3,10 +3,11 @@
 [ext_resource type="PackedScene" path="res://avatars/riggy/riggy.tscn" id="riggy"]
 [ext_resource type="PackedScene" path="res://avatars/studio.tscn" id="studio"]
 
-[node name="Preview" type="Preview" node_paths=PackedStringArray("avatar")]
-mouse_filter = 2
+[node name="Preview" type="Preview" node_paths=PackedStringArray("avatar", "figure", "camera")]
 stretch = true
-avatar = NodePath("Picture/Riggy")
+avatar = NodePath("Picture/Figure/Riggy")
+figure = NodePath("Picture/Figure")
+camera = NodePath("Picture/Camera")
 
 [node name="Picture" type="SubViewport" parent="."]
 own_world_3d = true
@@ -22,4 +23,6 @@ transform = Transform3D(0.88295, 0, 0.46947, 0, 1, 0, -0.46947, 0, 0.88295, 2.9,
 fov = 19.0
 current = true
 
-[node name="Riggy" parent="Picture" instance=ExtResource("riggy")]
+[node name="Figure" type="Node3D" parent="Picture"]
+
+[node name="Riggy" parent="Picture/Figure" instance=ExtResource("riggy")]
