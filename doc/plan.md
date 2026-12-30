@@ -318,6 +318,11 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	33. [x] A bubble stays as long as the mouse pointer is on it, also after its 30 seconds, and goes shortly after the pointer has left. Riggy does not look at the pointer meanwhile. The × still closes it at once, and a new message takes its place.
 	34. [x] The Riggy on the page "Avatar" can be turned with the right mouse button, in the window and in the room. That is not kept.
 	35. [x] Only the large monitor shows an agent, the one that spoke last. The others stay off for now; more of them come with several Riggies.
+	36. [x] The eyelids are half closed in every mood instead of wide open, also at a question. Wide open eyes are kept for a surprise, which does not exist yet.
+	37. [x] Riggy follows the mouse pointer calmly: hardly at the edge of the distance, more the closer it is, and slower. "Movement in place" sets that, too.
+	38. [x] "Listen" in the word list works with the first click after a word was changed. Before, the change rebuilt the list while the button was pressed.
+	39. [x] The hologram gets brighter with the light around Riggy, up to twice as bright in front of a white screen.
+	40. [x] At a question Riggy leans its head once, not every 9 seconds.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

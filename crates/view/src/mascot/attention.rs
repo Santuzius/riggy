@@ -2,6 +2,8 @@
 
 use godot::builtin::Vector2;
 
+/// From which part of the distance on the pointer catches the whole eye. Further out it does so ever less, so that Riggy does not start when the pointer appears.
+const WHOLLY: f32 = 0.5;
 /// How long a resting pointer stays interesting, in seconds.
 const INTERESTING: f32 = 4.0;
 
@@ -12,7 +14,7 @@ pub struct Attention {
 }
 
 impl Attention {
-    /// What Riggy looks at `delta` seconds later while the pointer is at `place`, if that is less than `near` away from its middle: how far it is to the right and up, in the sizes of Riggy.
+    /// What Riggy looks at `delta` seconds later while the pointer is at `place`, if that is less than `near` away from its middle: how far it is to the right and up, in the sizes of Riggy. The less the pointer catches its eye, the closer to the middle that is.
     pub fn after(
         &mut self,
         place: Option<(i32, i32)>,
@@ -29,7 +31,9 @@ impl Attention {
         self.seen = Some(((x, y), rests));
         let away = (Vector2::new(x as f32, y as f32) - middle) / size.max(1.0);
         let is_interesting = away.length() < near && rests < INTERESTING;
-        is_interesting.then_some(Vector2::new(away.x, -away.y))
+        let part = ((near - away.length()) / (near * (1.0 - WHOLLY))).clamp(0.0, 1.0);
+        let caught = part * part * (3.0 - 2.0 * part);
+        is_interesting.then_some(Vector2::new(away.x, -away.y) * caught)
     }
 }
 
@@ -42,9 +46,19 @@ mod tests {
     #[test]
     fn only_a_near_pointer_counts() {
         let look = |place| Attention::default().after(place, MIDDLE, 400.0, 1.0, 0.1);
-        assert_eq!(look(Some((1200, 700))), Some(Vector2::new(0.5, -0.5)));
+        assert_eq!(look(Some((1100, 600))), Some(Vector2::new(0.25, -0.25)));
         assert_eq!(look(Some((1500, 500))), None);
         assert_eq!(look(None), None);
+    }
+
+    #[test]
+    fn a_pointer_that_appears_hardly_counts_at_first() {
+        let look = |x| {
+            let place = Attention::default().after(Some((x, 500)), MIDDLE, 400.0, 1.0, 0.1);
+            place.map_or(0.0, |place| place.x)
+        };
+        assert!(look(1399) > 0.0 && look(1399) < 0.01);
+        assert!(look(1350) < look(1300) && look(1300) < look(1250));
     }
 
     #[test]

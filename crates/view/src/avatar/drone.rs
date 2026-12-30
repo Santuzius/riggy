@@ -47,8 +47,9 @@ const RING_BESIDE_HINT: f32 = 0.85;
 /// How fast it turns by itself, and when the user wants it to look straight ahead.
 const TURN_RATE: f32 = 3.5;
 const STILL_RATE: f32 = 7.0;
-/// The same while it follows what catches its eye.
-const NOTICING_RATE: f32 = 5.0;
+/// The same while it follows what catches its eye and moves as much as designed, and at least.
+const NOTICING_RATE: f32 = 3.5;
+const SLOWEST_NOTICING: f32 = 1.5;
 
 /// How far it looks up or down, turns and leans to where it flies, in radians, when it is very fast.
 const FLIGHT: Vector3 = Vector3::new(0.35, 0.7, 0.4);
@@ -69,6 +70,9 @@ const LIDS_SEEN_FROM: f32 = 0.35;
 
 /// The light around it until it is told another one: that of a dark desktop.
 const DIM: f32 = 0.05;
+/// How much brighter the main hologram is in front of a white screen than on a dark desktop, as a part of its usual light, and how fast it gets there.
+const BRIGHTER: f32 = 1.0;
+const BRIGHTER_RATE: f32 = 2.0;
 
 /// How fast the light follows a voice that gets louder or quieter.
 const VOICE_RISE: f32 = 25.0;
@@ -135,6 +139,8 @@ pub struct Drone {
     hinted: Option<AgentState>,
     hint_drawn: f32,
     speaking: bool,
+    /// A question has just come, and it has not leaned its head yet.
+    leans: bool,
     still: bool,
     travel: Travel,
     /// Where something is that it would look at if it were idle: to the right and up.
@@ -188,6 +194,8 @@ struct Lights {
     speaking: f32,
     drawn: f32,
     turning: bool,
+    /// How much of the additional light it has that its surroundings call for.
+    brighter: f32,
 }
 
 /// What the shaders need to know to draw the hologram on the glass.
@@ -233,6 +241,7 @@ impl INode3D for Drone {
 impl AvatarRig for Drone {
     fn work_for(&mut self, agent: Option<&Present>) {
         self.mood = Mood::of(agent, &mut self.rng);
+        self.leans = self.mood.act() == Act::Shows(AgentState::Question);
     }
 
     fn is_lively(&self) -> bool {
@@ -349,14 +358,23 @@ impl Drone {
     }
 
     fn animate(&mut self) {
+        let asks = AgentState::Question.name();
+        if self.playing == asks && !self.moods.is_playing() || self.still {
+            self.leans = false;
+        }
         let name = if self.still {
             STILL
+        } else if self.leans && !self.leaves() {
+            // Once for each question, and to the end even if the voice begins meanwhile.
+            asks
         } else if self.speaking {
             SPEAKING
         } else {
             match self.act() {
-                // Whoever waits or plays is as relaxed as without work.
-                Act::Idle | Act::Plays | Act::Shows(AgentState::Waiting) => IDLE,
+                // Whoever waits, for the user too, or plays is as relaxed as without work.
+                Act::Idle | Act::Plays | Act::Shows(AgentState::Waiting | AgentState::Question) => {
+                    IDLE
+                }
                 Act::Shows(state) => state.name(),
             }
         };
@@ -411,9 +429,8 @@ impl Drone {
         if let Some(place) = self.follows() {
             let (closest, further) = NOTICED_SIGHT;
             self.sight = closest + further * place.length();
-            // Whoever wants it to move less than half as much as designed wants it to follow less, too.
-            goal = turned_to(place, turned) * (2.0 * self.look.movement).min(1.0);
-            rate = NOTICING_RATE;
+            goal = turned_to(place, turned) * self.look.movement.min(1.0);
+            rate = (NOTICING_RATE * self.look.movement).max(SLOWEST_NOTICING);
         }
         self.to_the_left = self.to_the_left.towards(goal.x, rate, delta);
         self.down = self.down.towards(goal.y, rate, delta);
@@ -483,6 +500,11 @@ impl Drone {
             speaking: follow(now.speaking, part(self.speaking), SPEAKING_RATE),
             drawn: self.hologram.drawn(),
             turning: self.hologram.shown() == Shown::Loading,
+            brighter: follow(
+                now.brighter,
+                ((self.light - DIM) / (1.0 - DIM)).clamp(0.0, 1.0),
+                BRIGHTER_RATE,
+            ),
         };
         if lights != now {
             self.lights = lights;
@@ -616,7 +638,8 @@ impl Drone {
     fn hologram_strength(&self) -> f32 {
         let (dark, bright) = VOICE_LIGHT;
         let voice = dark + (bright - dark) * self.lights.voice;
-        self.look.holo_strength * (1.0 + (voice - 1.0) * self.lights.speaking)
+        let surroundings = 1.0 + BRIGHTER * self.lights.brighter;
+        self.look.holo_strength * surroundings * (1.0 + (voice - 1.0) * self.lights.speaking)
     }
 
     /// Sets the light of the main hologram. All other lights are constant.
