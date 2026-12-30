@@ -323,6 +323,8 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	38. [x] "Listen" in the word list works with the first click after a word was changed. Before, the change rebuilt the list while the button was pressed.
 	39. [x] The hologram gets brighter with the light around Riggy, up to twice as bright in front of a white screen.
 	40. [x] At a question Riggy leans its head once, not every 9 seconds.
+	41. [x] At a plan Riggy nods once, too, not every 9 seconds.
+	42. [x] The ball game is livelier: the ball is about one and a half times as fast and flies steeper, the paddles are quicker, and the one that waits goes along a little. The next ball comes sooner.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.
