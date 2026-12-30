@@ -182,6 +182,8 @@ pub struct SpeechSettings {
     pub pause: f32,
     /// The languages agents may speak.
     pub languages: Vec<Language>,
+    /// Whether the word list that comes with Riggy counts, too. The user's own words win over it.
+    pub default_words: bool,
     /// The address of a running speech server; empty for Riggy's own.
     pub server: String,
     /// What Riggy's own server speaks with.
@@ -198,6 +200,7 @@ impl Default for SpeechSettings {
             tempo: 1.25,
             pause: 3.0,
             languages: vec![Language::English, Language::German],
+            default_words: true,
             server: String::new(),
             model: VoiceModel::Large,
             model_folder: String::new(),

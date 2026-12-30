@@ -18,7 +18,7 @@ use riggy_domain::settings::{Settings, Stage, View, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
-use crate::pronunciation::spoken_text;
+use crate::pronunciation::{spoken_text, with_defaults};
 use crate::sessions::Sessions;
 use crate::sleep::Sleep;
 use crate::speech::{Speech, SpeechQueue};
@@ -511,7 +511,11 @@ impl Riggy {
         if let ServerState::Failed(reason) = self.server.state() {
             return Err(Silence::NoVoice(reason));
         }
-        let words = self.store.words().remove(&language).unwrap_or_default();
+        let mut words = self.store.words().remove(&language).unwrap_or_default();
+        if speech.default_words {
+            let defaults = self.store.default_words().remove(&language);
+            words = with_defaults(words, defaults.unwrap_or_default());
+        }
         let spoken = spoken_text(text, language, &words);
         if spoken.is_empty() {
             return Err(Silence::NoWord);
@@ -623,11 +627,12 @@ impl AgentEvents for Riggy {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use riggy_domain::agent::PageReason;
     use riggy_domain::agent_browser::InstalledBrowser;
-    use riggy_domain::settings::Bubbles;
+    use riggy_domain::settings::{Bubbles, Words};
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
@@ -1114,6 +1119,26 @@ mod tests {
         let played = riggy.say("nginx", Language::English).unwrap();
         let _ = played.recv_timeout(Duration::from_secs(5));
         assert_eq!(server.said.lock().unwrap()[0].text, "engine X.");
+    }
+
+    #[test]
+    fn the_default_words_count_unless_they_are_off() {
+        let Scene {
+            riggy,
+            server,
+            store,
+            ..
+        } = scene(false);
+        let words = BTreeMap::from([("Geizhals".to_string(), "Gaizehals".to_string())]);
+        *store.default_words.lock().unwrap() = Words::from([(Language::English, words)]);
+        for is_on in [true, false] {
+            riggy.change_settings(|settings| settings.speech.default_words = is_on);
+            let played = riggy.say("Geizhals", Language::English).unwrap();
+            let _ = played.recv_timeout(Duration::from_secs(5));
+        }
+        let said = server.said.lock().unwrap();
+        let texts: Vec<&str> = said.iter().map(|said| said.text.as_str()).collect();
+        assert_eq!(texts, ["Gaizehals.", "Geizhals."]);
     }
 
     #[test]

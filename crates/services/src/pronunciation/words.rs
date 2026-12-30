@@ -1,8 +1,20 @@
-//! Stage 2: the user's word list.
+//! Stage 2: the word list.
 
 use std::collections::BTreeMap;
 
 use regex::Regex;
+
+/// The user's `own` words, and the default ones that none of them covers.
+pub fn with_defaults(
+    own: BTreeMap<String, String>,
+    defaults: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut words = defaults;
+    // An own entry in small letters counts in any case, so no other spelling of it may stay.
+    words.retain(|word, _| !own.contains_key(&word.to_lowercase()));
+    words.extend(own);
+    words
+}
 
 /// Replaces every whole word of the list by its spoken form. An entry in small letters counts in any case, another one only as it is written.
 pub fn with_words(text: &str, words: &BTreeMap<String, String>) -> String {
@@ -52,6 +64,21 @@ fn entry_pattern(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_words_win_over_the_default_ones() {
+        let list = |entries: &[(&str, &str)]| -> BTreeMap<String, String> {
+            let entries = entries.iter();
+            entries
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        let defaults = list(&[("GIF", "jiff"), ("TODO", "to-do"), ("nginx", "engine X")]);
+        let own = list(&[("todo", "todo"), ("NGINX", "N G"), ("GIF", "gif")]);
+        let words = with_defaults(own, defaults);
+        let text = "A GIF, TODO, nginx, NGINX";
+        assert_eq!(with_words(text, &words), "A gif, todo, engine X, N G");
+    }
 
     #[test]
     fn whole_words_get_their_spoken_form() {

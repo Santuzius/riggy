@@ -325,6 +325,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	40. [x] At a question Riggy leans its head once, not every 9 seconds.
 	41. [x] At a plan Riggy nods once, too, not every 9 seconds.
 	42. [x] The ball game is livelier: the ball is about one and a half times as fast and flies steeper, the paddles are quicker, and the one that waits goes along a little. The next ball comes sooner.
+	43. [x] Riggy comes with a default word list for the voice (`default_words.toml`).
+		- [x] Switch "Default word list" on the page "Word list", on by default. The user's own words are kept separately and win over it; a note says so while it is on.
+		- [x] `words.toml` in the settings folder may be a symbolic link. The author's points to the default list, so changes in the settings show up in git. The author commits the list.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

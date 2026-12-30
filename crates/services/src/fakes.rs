@@ -17,6 +17,7 @@ use riggy_domain::speech::{Loudness, ServerState, Utterance, VoiceFiles};
 pub struct FakeStore {
     pub settings: Mutex<Settings>,
     pub words: Mutex<Words>,
+    pub default_words: Mutex<Words>,
 }
 
 impl SettingsStore for FakeStore {
@@ -31,6 +32,10 @@ impl SettingsStore for FakeStore {
 
     fn words(&self) -> Words {
         self.words.lock().unwrap().clone()
+    }
+
+    fn default_words(&self) -> Words {
+        self.default_words.lock().unwrap().clone()
     }
 
     fn change_word(&self, change: &WordChange) -> Result<(), String> {

@@ -17,6 +17,19 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     let shown = Rc::new(Cell::new(Language::English));
 
+    page.group("Default words");
+    page.switch(
+        "Default word list",
+        "Comes with Riggy and says how names and abbreviations are spoken",
+        |s| &mut s.speech.default_words,
+    );
+    let mut note = label(
+        "Your own words are kept separately and win over the default ones. To leave out a default word, add it below with the same text on both sides.",
+        "Hint",
+    );
+    page.add_below(&note);
+    page.keep_fresh(move |state| note.set_visible(state.settings().speech.default_words));
+
     page.group("New entry");
     let mut languages = option_button();
     for language in Language::ALL {

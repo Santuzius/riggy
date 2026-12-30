@@ -10,6 +10,7 @@ use serde::Deserialize;
 use toml_edit::DocumentMut;
 
 const NEW_WORDS: &str = include_str!("words.toml");
+const DEFAULT_WORDS: &str = include_str!("default_words.toml");
 
 pub struct SettingsFiles {
     folder: PathBuf,
@@ -67,14 +68,29 @@ impl SettingsStore for SettingsFiles {
                 Words::new()
             }),
             Err(_) => {
-                let _ = replace(&file, NEW_WORDS);
+                // A link whose target is away for the moment stays.
+                if !file.is_symlink() {
+                    let _ = replace(&file, NEW_WORDS);
+                }
                 Words::new()
             }
         }
     }
 
+    fn default_words(&self) -> Words {
+        toml::from_str(DEFAULT_WORDS).unwrap_or_else(|err| {
+            eprintln!("riggy: the default word list: {err}");
+            Words::new()
+        })
+    }
+
     fn change_word(&self, change: &WordChange) -> Result<(), String> {
-        let file = self.words_file();
+        let mut file = self.words_file();
+        if file.is_symlink() {
+            // The list may be kept elsewhere: the target changes, and the link stays.
+            file = std::fs::canonicalize(&file)
+                .map_err(|err| format!("Cannot change {}: {err}", file.display()))?;
+        }
         let fault = |err: &dyn Display| format!("Cannot change {}: {err}", file.display());
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
@@ -202,6 +218,36 @@ mod tests {
         store.keep(&Settings::default()).unwrap();
         assert_eq!(store.settings(), Ok(Settings::default()));
         assert!(store.folder.join("settings.toml.broken").exists());
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
+    fn the_default_word_list_can_be_read() {
+        assert!(toml::from_str::<Words>(DEFAULT_WORDS).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_word_list_changes_where_it_is_kept() {
+        let store = store("linked");
+        let kept = store.folder.join("elsewhere.toml");
+        std::fs::create_dir_all(&store.folder).unwrap();
+        std::os::unix::fs::symlink(&kept, store.words_file()).unwrap();
+        let change = WordChange {
+            language: Language::English,
+            written: "nginx".into(),
+            spoken: Some("engine X".into()),
+        };
+        // While the target is away, nothing takes the place of the link.
+        assert!(store.words().is_empty());
+        assert!(store.change_word(&change).is_err());
+        assert!(store.words_file().is_symlink());
+
+        std::fs::write(&kept, NEW_WORDS).unwrap();
+        store.change_word(&change).unwrap();
+        assert!(store.words_file().is_symlink());
+        assert!(!kept.is_symlink());
+        assert_eq!(store.words()[&Language::English]["nginx"], "engine X");
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 

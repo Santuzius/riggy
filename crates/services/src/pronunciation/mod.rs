@@ -14,9 +14,11 @@ use std::collections::BTreeMap;
 
 use riggy_domain::language::Language;
 
+pub use words::with_defaults;
+
 use tongue::Tongue;
 
-/// `text` as it is spoken; empty if nothing in it can be spoken. `words` is the user's word list in this language.
+/// `text` as it is spoken; empty if nothing in it can be spoken. `words` is the word list in this language.
 pub fn spoken_text(text: &str, language: Language, words: &BTreeMap<String, String>) -> String {
     let text = plain::plain_text(text);
     let text = words::with_words(&text, words);

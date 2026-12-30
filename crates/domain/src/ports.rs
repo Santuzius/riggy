@@ -33,6 +33,8 @@ pub trait SettingsStore: Send + Sync {
     fn keep(&self, settings: &Settings) -> Result<(), String>;
     /// The user's own word list. It is read each time, since the user may edit it at any moment.
     fn words(&self) -> Words;
+    /// The word list that comes with Riggy.
+    fn default_words(&self) -> Words;
     /// Changes one entry of the word list and leaves everything else in it as it is.
     fn change_word(&self, change: &WordChange) -> Result<(), String>;
 }
