@@ -1,6 +1,6 @@
 //! The user's own word list: how names, abbreviations and foreign words are spoken.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -58,21 +58,27 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut list = VBoxContainer::new_alloc();
     page.add(&list);
     let desk = page.desk();
-    let mut present: Option<(Language, BTreeMap<String, String>)> = None;
+    let mut present: Option<Language> = None;
+    let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     page.keep_fresh(move |state| {
         let language = shown.get();
         let words = state.words().get(&language).cloned().unwrap_or_default();
-        let now = Some((language, words));
-        if present == now {
+        if present == Some(language) && entries.keys().eq(words.keys()) {
+            // The lines stay: the user may be pressing a button in one of them just now.
+            for (entry, sound) in entries.values_mut().zip(words.values()) {
+                entry.sounds_like(sound);
+            }
             return;
         }
-        present = now;
+        present = Some(language);
+        entries.clear();
         for mut old in list.get_children().iter_shared() {
             old.queue_free();
         }
-        let words = &present.as_ref().expect("it was just set").1;
-        for (word, sound) in words {
-            list.add_child(&known(&desk, language, word, sound));
+        for (word, sound) in &words {
+            let entry = Entry::new(&desk, language, word, sound);
+            list.add_child(&entry.line);
+            entries.insert(word.clone(), entry);
         }
         if words.is_empty() {
             let nothing = format!("There is no word for {language} yet.");
@@ -83,31 +89,55 @@ pub fn page(desk: SharedDesk) -> Page {
 }
 
 /// An entry of the list, which can be changed, heard and removed.
-fn known(desk: &SharedDesk, language: Language, word: &str, sound: &str) -> Gd<HBoxContainer> {
-    let (mut written, mut spoken) = (field(""), field(""));
-    written.set_text(word);
-    written.set_editable(false);
-    spoken.set_text(sound);
-    let (changing, before, name) = (desk.clone(), sound.to_owned(), word.to_owned());
-    when_finished(&spoken, move |text| {
-        if !text.is_empty() && text != before {
-            keep(&changing, language, &name, Some(text));
-        }
-    });
-    let (listening, name) = (desk.clone(), word.to_owned());
-    let listen = button("Listen", move || {
-        // A change of the field counts already, since it has lost the focus.
-        listening.borrow_mut().ask(Request::Say {
-            text: name.clone(),
-            language,
+struct Entry {
+    line: Gd<HBoxContainer>,
+    spoken: Gd<LineEdit>,
+    /// How the core knows it.
+    sound: Rc<RefCell<String>>,
+}
+
+impl Entry {
+    fn new(desk: &SharedDesk, language: Language, word: &str, sound: &str) -> Self {
+        let (mut written, mut spoken) = (field(""), field(""));
+        written.set_text(word);
+        written.set_editable(false);
+        spoken.set_text(sound);
+        let sound = Rc::new(RefCell::new(sound.to_owned()));
+        let (changing, before, name) = (desk.clone(), sound.clone(), word.to_owned());
+        when_finished(&spoken, move |text| {
+            if !text.is_empty() && text != *before.borrow() {
+                keep(&changing, language, &name, Some(text));
+            }
         });
-    });
-    let (removing, name) = (desk.clone(), word.to_owned());
-    let mut line = line(&[&written, &spoken], listen);
-    line.add_child(&button("Remove", move || {
-        keep(&removing, language, &name, None);
-    }));
-    line
+        let (listening, name) = (desk.clone(), word.to_owned());
+        let listen = button("Listen", move || {
+            // A change of the field counts already, since it has lost the focus.
+            listening.borrow_mut().ask(Request::Say {
+                text: name.clone(),
+                language,
+            });
+        });
+        let (removing, name) = (desk.clone(), word.to_owned());
+        let mut line = line(&[&written, &spoken], listen);
+        line.add_child(&button("Remove", move || {
+            keep(&removing, language, &name, None);
+        }));
+        Self {
+            line,
+            spoken,
+            sound,
+        }
+    }
+
+    /// The core knows it like this now.
+    fn sounds_like(&mut self, sound: &str) {
+        if *self.sound.borrow() != sound {
+            *self.sound.borrow_mut() = sound.to_owned();
+            if !self.spoken.has_focus() {
+                self.spoken.set_text(sound);
+            }
+        }
+    }
 }
 
 fn keep(desk: &SharedDesk, language: Language, written: &str, spoken: Option<String>) {
