@@ -10,7 +10,7 @@ use riggy_domain::ports::{
     VoiceDownload,
 };
 use riggy_domain::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
-use riggy_domain::speech::{Loudness, ServerState, Utterance, VoiceFiles};
+use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// Keeps the settings in memory.
 #[derive(Default)]
@@ -99,7 +99,7 @@ pub struct FakeSound {
 }
 
 impl SoundOutput for FakeSound {
-    fn playback(&self, _: f32, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+    fn playback(&self, _: Delivery, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
         Ok(Box::new(FakePlayback {
             endless: self.endless,
         }))

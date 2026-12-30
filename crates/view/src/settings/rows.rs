@@ -112,6 +112,22 @@ impl Page {
         }
     }
 
+    /// Shows the row added last, with the line above it, only while this holds.
+    pub fn only_while(&mut self, holds: impl Fn(&Settings) -> bool + 'static) {
+        let Some(card) = &self.card else { return };
+        let count = card.get_child_count();
+        let mut parts: Vec<_> = (count - 2..count)
+            .filter_map(|place| card.get_child(place))
+            .filter_map(|part| part.try_cast::<Control>().ok())
+            .collect();
+        self.keep_fresh(move |desk| {
+            let is_shown = holds(desk.settings());
+            for part in &mut parts {
+                part.set_visible(is_shown);
+            }
+        });
+    }
+
     /// Adds a [`row`].
     pub fn row(&mut self, name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) {
         self.add(&row(name, hint, control));

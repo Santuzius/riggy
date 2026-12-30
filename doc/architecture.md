@@ -62,7 +62,7 @@ And those of the adapters:
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one |
-| `sound/` | loudspeakers, tempo, loudness |
+| `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 
@@ -155,6 +155,13 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 
 ### Tempo
 `signalsmith-stretch` changes the tempo inside the core, piece by piece: 9 seconds of speech take 37 ms, with a delay of 108 ms, the same loudness as with ffmpeg and no shift. By ear neither stood out against the other. Building it needs `libclang` (in Nix `rustPlatform.bindgenHook`).
+
+### Voice effects
+The effects change the voice inside the core after the tempo, sample by sample, so they delay nothing: 6.5 seconds of speech take about 30 ms.
+
+- **Loudness:** with one fixed gain an effect would be up to 7 dB louder or quieter depending on the voice. `Level` therefore compares the plain and the changed voice while they are spoken. The effects are 2 to 5 dB louder than the plain voice for all nine voices, because at equal measured loudness they were heard as quieter.
+- **Noise:** radios hiss evenly. Intercom and hologram have the grain of an 8-bit recording, by default about 30 dB below the voice for the intercom and off for the hologram.
+- **Movement:** Riggy moves with the plain voice, so an effect changes nothing about it.
 
 ### AppImage
 Tried with Godot's export, the Rust extension, the speech server and a small stand-in for the core, built in an Ubuntu 22.04 container (glibc 2.35): 66 MB with the avatar.

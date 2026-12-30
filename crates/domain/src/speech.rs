@@ -14,6 +14,35 @@ pub struct Utterance {
     pub voice: String,
 }
 
+/// How the sound of a text is played.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Delivery {
+    /// How many times as fast as it was made.
+    pub tempo: f32,
+    pub effect: VoiceEffect,
+    /// The background noise of the effect, from 0 (none) to 1.
+    pub noise: f32,
+}
+
+/// What the voice sounds as if it came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VoiceEffect {
+    /// The voice as it is.
+    #[default]
+    None,
+    /// An old valve radio.
+    Radio,
+    /// The same with more distortion.
+    RadioStrong,
+    /// A small loudspeaker in a metal body.
+    Tinny,
+    /// A digital ship's radio.
+    Intercom,
+    /// A clear voice in a faint, very short room.
+    Hologram,
+}
+
 /// The text Riggy is saying, as it was written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spoken {

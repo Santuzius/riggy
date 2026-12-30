@@ -144,8 +144,8 @@ impl Speaker {
             ServerState::Failed(reason) => return Err(reason),
         }
 
-        let tempo = self.settings.lock().unwrap().speech.tempo;
-        let mut playback = self.sound.playback(tempo, self.heard.clone())?;
+        let delivery = self.settings.lock().unwrap().speech.delivery();
+        let mut playback = self.sound.playback(delivery, self.heard.clone())?;
         self.audience
             .tell(&Event::Speaking(Some(speech.spoken.clone())));
         let result = self.server.speech(&speech.utterance, &mut |samples| {

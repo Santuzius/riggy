@@ -1,5 +1,7 @@
 //! The loudspeakers. Every text gets a stream of its own, so nothing runs while Riggy is silent.
 
+mod effects;
+mod filters;
 mod loudness;
 mod tempo;
 mod track;
@@ -11,8 +13,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SampleFormat, SizedSample, StreamConfig};
 use riggy_domain::ports::{Playback, SAMPLE_RATE, SoundOutput};
-use riggy_domain::speech::Loudness;
+use riggy_domain::speech::{Delivery, Loudness};
 
+use effects::Effect;
 use loudness::{Measure, Meter};
 use tempo::Tempo;
 use track::Track;
@@ -20,13 +23,18 @@ use track::Track;
 pub struct Loudspeakers;
 
 impl SoundOutput for Loudspeakers {
-    fn playback(&self, tempo: f32, heard: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+    fn playback(
+        &self,
+        delivery: Delivery,
+        heard: Sender<Loudness>,
+    ) -> Result<Box<dyn Playback>, String> {
         let track = Arc::new(Mutex::new(Track::default()));
         let stream =
             stream(track.clone(), heard).map_err(|err| format!("no sound output: {err}"))?;
         Ok(Box::new(Played {
             track,
-            tempo: Tempo::new(tempo),
+            tempo: Tempo::new(delivery.tempo),
+            effect: Effect::new(delivery.effect, delivery.noise),
             meter: Meter::new(),
             _stream: stream,
         }))
@@ -36,15 +44,26 @@ impl SoundOutput for Loudspeakers {
 struct Played {
     track: Arc<Mutex<Track>>,
     tempo: Tempo,
+    effect: Option<Effect>,
     meter: Meter,
     _stream: cpal::Stream,
 }
 
 impl Played {
-    fn add(&mut self, samples: &[f32], complete: bool) {
-        let measures = self.meter.measures(samples);
+    /// `samples` are the plain voice: Riggy moves with it, whatever it sounds like.
+    fn add(&mut self, samples: Vec<f32>, complete: bool) {
+        let mut measures = self.meter.measures(&samples);
+        let mut samples = match &mut self.effect {
+            Some(effect) => effect.changed(&samples),
+            None => samples,
+        };
+        if let (true, Some(effect)) = (complete, &mut self.effect) {
+            let rest = effect.rest();
+            measures.extend(self.meter.measures(&vec![0.0; rest.len()]));
+            samples.extend(rest);
+        }
         let mut track = self.track.lock().unwrap();
-        track.samples.extend_from_slice(samples);
+        track.samples.append(&mut samples);
         track.measures.extend(measures);
         track.complete = complete;
     }
@@ -53,12 +72,12 @@ impl Played {
 impl Playback for Played {
     fn push(&mut self, samples: &[f32]) {
         let samples = self.tempo.changed(samples);
-        self.add(&samples, false);
+        self.add(samples, false);
     }
 
     fn finish(&mut self) {
         let rest = self.tempo.rest();
-        self.add(&rest, true);
+        self.add(rest, true);
     }
 
     fn played(&self) -> bool {

@@ -8,7 +8,7 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, Event, Servers};
 use riggy_domain::ports::{Autostart, CoreLink, Playback, SettingsStore, SoundOutput, ViewProgram};
 use riggy_domain::settings::{Settings, Stage};
-use riggy_domain::speech::Loudness;
+use riggy_domain::speech::{Delivery, Loudness};
 use riggy_inbound::mcp::{self, speaking::Speaking};
 use riggy_inbound::{command_line, socket};
 use riggy_infrastructure::agent_browser::RenderersBrowser;
@@ -25,7 +25,7 @@ mod fake_server;
 struct Silence;
 
 impl SoundOutput for Silence {
-    fn playback(&self, _: f32, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+    fn playback(&self, _: Delivery, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
         Ok(Box::new(Silence))
     }
 }

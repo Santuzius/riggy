@@ -6,13 +6,22 @@ use godot::prelude::*;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Request;
 use riggy_domain::settings::VoiceModel;
-use riggy_domain::speech::{ServerState, VoiceFiles};
+use riggy_domain::speech::{ServerState, VoiceEffect, VoiceFiles};
 
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button};
 
 const MODELS: [(&str, VoiceModel); 2] =
     [("Large", VoiceModel::Large), ("Small", VoiceModel::Small)];
+
+const EFFECTS: [(&str, VoiceEffect); 6] = [
+    ("None", VoiceEffect::None),
+    ("Radio", VoiceEffect::Radio),
+    ("Radio, strong", VoiceEffect::RadioStrong),
+    ("Tinny", VoiceEffect::Tinny),
+    ("Intercom", VoiceEffect::Intercom),
+    ("Hologram", VoiceEffect::Hologram),
+];
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
@@ -26,6 +35,7 @@ pub fn page(desk: SharedDesk) -> Page {
         written: |value| format!("{value:.2}×"),
     };
     page.slider("Tempo", "", tempo, |s| &mut s.speech.tempo);
+    effect(&mut page);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -43,6 +53,38 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Where the voice comes from");
     source(&mut page);
     page
+}
+
+/// What the voice sounds like, and how much noise is behind it.
+fn effect(page: &mut Page) {
+    page.choice(
+        "Voice effect",
+        "\"Listen\" above plays the voice with it",
+        &EFFECTS,
+        |s| &mut s.speech.effect,
+    );
+    let noise = Scale {
+        from: 0.0,
+        to: 1.0,
+        step: 0.05,
+        written: |value| format!("{:.0} %", value * 100.0),
+    };
+    page.slider_for(
+        "Background noise",
+        "Every kind of effect keeps its own strength",
+        noise,
+        |settings| settings.speech.delivery().noise,
+        |settings, value| {
+            let speech = &mut settings.speech;
+            if let Some(noise) = speech.noise.of(speech.effect) {
+                *noise = value;
+            }
+        },
+    );
+    page.only_while(|settings| {
+        let speech = &settings.speech;
+        { speech.noise }.of(speech.effect).is_some()
+    });
 }
 
 /// Whether Riggy speaks, and whether it can.

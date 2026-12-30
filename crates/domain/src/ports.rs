@@ -11,7 +11,7 @@ use crate::light::SideLight;
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{BrowserSettings, Settings, SpeechSettings, Stage, WordChange, Words};
-use crate::speech::{Loudness, ServerState, Utterance, VoiceFiles};
+use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// What Riggy learns from an agent, whatever way it takes.
 pub trait AgentEvents: Send + Sync {
@@ -151,8 +151,12 @@ pub const SAMPLE_RATE: u32 = 24_000;
 
 /// The loudspeakers.
 pub trait SoundOutput: Send + Sync {
-    /// Opens them for one text that is played `tempo` times as fast as it was made. How loud it is goes to `heard`.
-    fn playback(&self, tempo: f32, heard: Sender<Loudness>) -> Result<Box<dyn Playback>, String>;
+    /// Opens them for one text. How loud it is goes to `heard`.
+    fn playback(
+        &self,
+        delivery: Delivery,
+        heard: Sender<Loudness>,
+    ) -> Result<Box<dyn Playback>, String>;
 }
 
 /// A text being played. Dropping it ends the sound.

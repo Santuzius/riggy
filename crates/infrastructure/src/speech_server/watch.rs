@@ -61,7 +61,7 @@ impl Watch {
             };
             match wishes.recv_timeout(pause) {
                 Ok(settings) => {
-                    // Voice and tempo belong to each text; only the rest concerns the server itself.
+                    // Voice, tempo and effect belong to each text; only the rest concerns the server itself.
                     let changed = wish.as_ref().is_none_or(|w| {
                         (w.on, &w.server, w.model, &w.model_folder)
                             != (

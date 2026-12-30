@@ -174,13 +174,14 @@ mod tests {
     fn values_that_cannot_work_are_replaced() {
         let store = store("usable");
         std::fs::create_dir_all(&store.folder).unwrap();
-        let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\n";
+        let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\nnoise = { radio = 7, intercom = nan }\n";
         std::fs::write(store.settings_file(), text).unwrap();
         let speech = store.settings().unwrap().speech;
         // Whoever has written them needs no setup.
         assert!(store.settings().unwrap().set_up);
         assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
         assert_eq!(speech.languages, Settings::default().speech.languages);
+        assert_eq!((speech.noise.radio, speech.noise.intercom), (1.0, 0.7));
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 

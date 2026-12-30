@@ -328,6 +328,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	43. [x] Riggy comes with a default word list for the voice (`default_words.toml`).
 		- [x] Switch "Default word list" on the page "Word list", on by default. The user's own words are kept separately and win over it; a note says so while it is on.
 		- [x] `words.toml` in the settings folder may be a symbolic link. The author's points to the default list, so changes in the settings show up in git. The author commits the list.
+	44. [x] Voice effects, off by default: "Radio", "Radio, strong", "Tinny", "Intercom" and "Hologram" on the page "Speech". Chosen by ear from samples.
+		- [x] Background noise with a selectable strength, kept for each kind: a hiss for the radios (35 %), a digital grain for the intercom (70 %) and the hologram (off). "Tinny" has none.
+		- [x] The effects are about as loud as the plain voice, whichever voice is chosen.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

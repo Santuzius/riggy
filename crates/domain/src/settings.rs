@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::language::Language;
 use crate::look::Look;
 use crate::screens::Scheme;
-use crate::speech::ServerState;
+use crate::speech::{Delivery, ServerState, VoiceEffect};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,6 +41,22 @@ impl Settings {
         } else {
             default.pause
         };
+        let EffectNoise {
+            radio,
+            intercom,
+            hologram,
+        } = &mut speech.noise;
+        for (noise, usual) in [
+            (radio, default.noise.radio),
+            (intercom, default.noise.intercom),
+            (hologram, default.noise.hologram),
+        ] {
+            *noise = if noise.is_finite() {
+                noise.clamp(0.0, 1.0)
+            } else {
+                usual
+            };
+        }
         if speech.languages.is_empty() {
             speech.languages = default.languages;
         }
@@ -178,6 +194,8 @@ pub struct SpeechSettings {
     pub voice: String,
     /// 1 is as fast as the server speaks.
     pub tempo: f32,
+    pub effect: VoiceEffect,
+    pub noise: EffectNoise,
     /// Seconds of silence between two texts.
     pub pause: f32,
     /// The languages agents may speak.
@@ -198,6 +216,8 @@ impl Default for SpeechSettings {
             on: true,
             voice: "serena".into(),
             tempo: 1.25,
+            effect: VoiceEffect::None,
+            noise: EffectNoise::default(),
             pause: 3.0,
             languages: vec![Language::English, Language::German],
             default_words: true,
@@ -208,7 +228,47 @@ impl Default for SpeechSettings {
     }
 }
 
+/// How strong the background noise of the voice effects is, from 0 (none) to 1. Those that share one are the same device.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EffectNoise {
+    pub radio: f32,
+    pub intercom: f32,
+    pub hologram: f32,
+}
+
+impl Default for EffectNoise {
+    fn default() -> Self {
+        Self {
+            radio: 0.35,
+            intercom: 0.7,
+            hologram: 0.0,
+        }
+    }
+}
+
+impl EffectNoise {
+    /// The noise of this effect; none for one that has no noise.
+    pub fn of(&mut self, effect: VoiceEffect) -> Option<&mut f32> {
+        match effect {
+            VoiceEffect::None | VoiceEffect::Tinny => None,
+            VoiceEffect::Radio | VoiceEffect::RadioStrong => Some(&mut self.radio),
+            VoiceEffect::Intercom => Some(&mut self.intercom),
+            VoiceEffect::Hologram => Some(&mut self.hologram),
+        }
+    }
+}
+
 impl SpeechSettings {
+    pub fn delivery(&self) -> Delivery {
+        let mut noise = self.noise;
+        Delivery {
+            tempo: self.tempo,
+            effect: self.effect,
+            noise: noise.of(self.effect).map_or(0.0, |noise| *noise),
+        }
+    }
+
     /// Whether texts are heard, with the speech server in this state. One that still starts speaks them later.
     pub fn have_voice(&self, server: &ServerState) -> bool {
         self.on && !matches!(server, ServerState::Failed(_))
@@ -554,6 +614,17 @@ pub struct WordChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_effect_is_played_with_its_own_noise() {
+        let mut speech = SpeechSettings::default();
+        assert_eq!(speech.delivery().noise, 0.0);
+        speech.effect = VoiceEffect::RadioStrong;
+        *speech.noise.of(VoiceEffect::Radio).unwrap() = 0.5;
+        assert_eq!(speech.delivery().noise, 0.5);
+        speech.effect = VoiceEffect::Hologram;
+        assert_eq!(speech.delivery().noise, 0.0);
+    }
 
     #[test]
     fn changes_hold_only_what_was_touched() {
