@@ -76,7 +76,7 @@ Only while click-through is off in the tray, and only on Riggy itself; clicks be
 | wheel | changes the size |
 | click on the × of a bubble | closes it: the message counts as seen, so Riggy goes on to the small sign, and it is not spoken any further. Texts of other agents are still spoken |
 
-The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `look_at_pointer` (on) lets an idle Riggy look at the mouse pointer while that moves near it, also on Plasma only; `pointer_distance` (0.75) is how far from the middle of Riggy that is, in widths of Riggy. `bubbles` (`always`, `without-voice` or `never`) shows what Riggy is told to say in a text bubble above it, for 30 seconds, in letters of `bubble_text` (17) pixels; `without-voice` means while speech is off or the voice does not work. `[view.look]` holds its colours and strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
+The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `look_at_pointer` (on) lets an idle Riggy look at the mouse pointer while that moves near it, also on Plasma only; `pointer_distance` (0.75) is how far from the middle of Riggy that is, in widths of Riggy. `bubbles` (`always`, `without-voice` or `never`) shows what Riggy is told to say in a text bubble above it, for 30 seconds, in letters of `bubble_text` (17) pixels; on Plasma it stays longer while the mouse pointer is on it, and Riggy does not look at the pointer then; `without-voice` means while speech is off or the voice does not work. `[view.look]` holds its colours and strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
 
 ## Settings
 "Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.
@@ -86,7 +86,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 | Setup | what a new Riggy needs: its voice with the download of the model, the entries for AI agents to copy, where Riggy is seen and when it starts |
 | Speech | voice, tempo, pause, languages, voice model, address of another speech server |
 | Word list | how words are spoken, per language, with a button to hear each |
-| Avatar | colours, brightness and movement in place, with a Riggy that shows them |
+| Avatar | colours, brightness and movement in place, with a Riggy that shows them and can be turned with the right mouse button; that turns only this one and is not kept |
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
 | Agents | what Riggy tells the agents |
 | Start | whether Riggy wakes with a greeting and with the first agent, start at login |
@@ -111,7 +111,7 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 | drag Riggy with the right button | turns it; beside Riggy the button does nothing |
 | close the window | puts Riggy to sleep, like a click on the tray icon |
 
-The large monitor shows the agent that spoke last: its name, state and last message. Further agents follow on the monitors of the console, the newest first. Monitors for which there is nothing are off; only the large one shows Riggy's ring while no agent is connected.
+The large monitor shows the agent that spoke last: its name, state and last message. While no agent is connected, it shows Riggy's ring. The other monitors are off until every agent has a Riggy of its own; `MONITORS` in `services/src/sessions.rs` says how many are in use.
 
 The ring in front of the agent's name and the line below it have the colour of Riggy's hologram: this is the agent that Riggy shows. The colour of the state is on the right.
 

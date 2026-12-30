@@ -32,6 +32,17 @@ impl Area {
         self.y + self.height
     }
 
+    /// The smallest area that holds both.
+    pub fn joined_with(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Self {
+            x,
+            y,
+            width: self.right().max(other.right()) - x,
+            height: self.bottom().max(other.bottom()) - y,
+        }
+    }
+
     /// What both have in common; without width or height if that is nothing.
     pub fn shared_with(self, other: Self) -> Self {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));

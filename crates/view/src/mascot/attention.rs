@@ -25,8 +25,8 @@ impl Attention {
             (Some((before, rests)), Some(now)) if before == now => rests + delta,
             _ => 0.0,
         };
-        self.seen = place.map(|place| (place, rests));
         let (x, y) = place?;
+        self.seen = Some(((x, y), rests));
         let away = (Vector2::new(x as f32, y as f32) - middle) / size.max(1.0);
         let is_interesting = away.length() < near && rests < INTERESTING;
         is_interesting.then_some(Vector2::new(away.x, -away.y))
@@ -54,5 +54,15 @@ mod tests {
         let looked = (0..10).filter(|_| look(900).is_some()).count();
         assert_eq!(looked, 4);
         assert!(look(901).is_some());
+    }
+
+    #[test]
+    fn a_boring_pointer_stays_boring_after_nobody_told_where_it_is() {
+        let mut attention = Attention::default();
+        let mut look = |place| attention.after(place, MIDDLE, 400.0, 1.0, 5.0);
+        assert!(look(Some((900, 500))).is_some());
+        assert!(look(Some((900, 500))).is_none());
+        assert!(look(None).is_none());
+        assert!(look(Some((900, 500))).is_none());
     }
 }

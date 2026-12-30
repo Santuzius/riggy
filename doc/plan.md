@@ -315,6 +315,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 		- [x] The window moves by a clock of its own, so it flies evenly even when the pictures come late.
 	31. [x] A message of one or two short sentences is spoken as it is and no longer repeats itself in a `🔊` line. Longer messages keep the line.
 	32. [x] Each projector draws only what lies in the third of the circle around it, and the thirds turn with the ring. Before, all three shared the lines of every picture equally, so even the small tick in the corner came from several of them.
+	33. [x] A bubble stays as long as the mouse pointer is on it, also after its 30 seconds, and goes shortly after the pointer has left. Riggy does not look at the pointer meanwhile. The × still closes it at once, and a new message takes its place.
+	34. [x] The Riggy on the page "Avatar" can be turned with the right mouse button, in the window and in the room. That is not kept.
+	35. [x] Only the large monitor shows an agent, the one that spoke last. The others stay off for now; more of them come with several Riggies.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

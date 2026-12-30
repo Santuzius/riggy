@@ -23,6 +23,8 @@ use crate::themes::theme;
 
 /// How long a text can be read. An agent's question stays on Riggy for the same time.
 const READING: Duration = Duration::from_secs(30);
+/// How long the bubble stays after the pointer has left it. It also bridges the moment in which nobody tells where the pointer is because another area is watched.
+const RELEASING: Duration = Duration::from_millis(800);
 /// How long the window manager gets to know the new window.
 const OPENING: Duration = Duration::from_millis(700);
 /// How fast the bubble appears and vanishes.
@@ -78,6 +80,8 @@ pub struct Bubble {
     /// The latest text, and when it came if it can still be read.
     text_shown: Option<Spoken>,
     said: Option<Instant>,
+    /// When the pointer was last on the bubble, which stays for the user then.
+    held: Option<Instant>,
     /// The user may close the bubble, and has just closed the one with this text.
     can_close: bool,
     closed: Option<Spoken>,
@@ -125,6 +129,7 @@ impl Bubble {
         }
         self.opened = None;
         self.said = None;
+        self.held = None;
         if on {
             start::open_without_focus();
         }
@@ -177,8 +182,37 @@ impl Bubble {
         self.said = Some(Instant::now());
     }
 
+    /// The text does not count any more. It stays as long as the pointer is on it.
     pub fn fall_silent(&mut self) {
         self.said = None;
+    }
+
+    /// The text can still be read, because it is new or the user holds it with the pointer.
+    fn is_read(&self) -> bool {
+        let lasts = |since: Option<Instant>, time| since.is_some_and(|it| it.elapsed() < time);
+        lasts(self.said, READING) || lasts(self.held, RELEASING)
+    }
+
+    /// Where the panel is on the screens while it can be read.
+    pub fn area(&self) -> Option<Area> {
+        let window = self.opened.as_ref()?.area?;
+        if !self.is_read() || self.opacity == 0.0 {
+            return None;
+        }
+        let (corner, size) = (self.panel.get_position(), self.panel.get_size());
+        Some(Area {
+            x: window.x + corner.x as i32,
+            y: window.y + corner.y as i32,
+            width: size.x as i32,
+            height: size.y as i32,
+        })
+    }
+
+    /// The pointer is on the bubble.
+    pub fn hold(&mut self) {
+        if self.is_read() {
+            self.held = Some(Instant::now());
+        }
     }
 
     /// Whether there is a cross with which the user can close the bubble.
@@ -188,7 +222,8 @@ impl Bubble {
     }
 
     fn close(&mut self) {
-        self.fall_silent();
+        self.said = None;
+        self.held = None;
         self.closed = self.text_shown.clone();
     }
 
@@ -221,6 +256,7 @@ impl Bubble {
     /// Goes on by one picture, at a Riggy of this size with its middle there. None while Riggy is not seen.
     pub fn go_on(&mut self, riggy: Option<(Vector2, f32)>, screens: &[Screen], delta: f32) {
         let is_sized = self.base().get_size() == self.space;
+        let reads = self.is_read();
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -228,7 +264,6 @@ impl Bubble {
         if let (true, Some(moves)) = (knows, &mut opened.moves) {
             moves.tell(!is_sized);
         }
-        let reads = self.said.is_some_and(|said| said.elapsed() < READING);
         let shown = riggy.filter(|_| knows && reads);
         let before = self.opacity;
         self.opacity = eased(before, f32::from(shown.is_some()), FADING, delta);

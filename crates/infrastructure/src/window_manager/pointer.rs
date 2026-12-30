@@ -159,7 +159,7 @@ fn keep_watching(
     }
 }
 
-/// Reports to `reader` where the pointer is in this area, and once when it has left it. Takes itself out of KWin when nobody answers, because a view that crashes cannot do that.
+/// Reports to `reader` where the pointer is in this area, also if it rests there already, and once when it has left it. Takes itself out of KWin when nobody answers, because a view that crashes cannot do that.
 fn script_for(area: Area, scale: f64, reader: &str, name: &str) -> String {
     let units = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
     let (left, right) = (units(area.x), units(area.right()));
@@ -181,6 +181,7 @@ function report() {{
     callDBus("{reader}", "{PATH}", "io.github.santuzius.Riggy.Pointer", "At", Math.round(place.x), Math.round(place.y), () => unanswered = 0);
 }}
 workspace.cursorPosChanged.connect(report);
+report();
 "#
     )
 }

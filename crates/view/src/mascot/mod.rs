@@ -113,7 +113,7 @@ pub struct MascotWindow {
     lit_from: Option<Area>,
     #[init(val = OnReady::manual())]
     pointer: OnReady<Box<dyn Pointer>>,
-    /// Where the pointer is near enough to be looked at.
+    /// Where the pointer matters: near Riggy and on its bubble.
     noticed_in: Option<Area>,
     attention: Attention,
     /// What Riggy looks at, to its right and up as the user sees it, in its own sizes.
@@ -556,26 +556,38 @@ impl MascotWindow {
         self.side_shining.fade(light, delta);
     }
 
-    /// Looks where the mouse pointer is, if the user wants that. Only a Riggy that stays where it is does, so the area seldom changes.
+    /// Looks where the mouse pointer is, if the user wants that, unless it is on the bubble, which stays then. Only a Riggy that stays where it is does, so the area seldom changes.
     fn look_around(&mut self, delta: f32) {
         let settings = self.settings.as_ref();
         let near = settings.map_or(0.0, |kept| kept.pointer_distance);
-        let is_wanted = settings.is_some_and(|kept| kept.look_at_pointer)
-            && self.figure.is_visible()
+        let looks = settings.is_some_and(|kept| kept.look_at_pointer);
+        let stays = self.figure.is_visible()
             && self.windows.rest()
             && self.entrance.is_none()
             && !self.is_handled()
             && !self.surroundings.locked;
         let middle = self.middle();
-        let area = is_wanted.then(|| {
+        let around = (stays && looks).then(|| {
             let side = (self.size * 2.0 * near) as i32;
             Area::around(whole(middle), side)
         });
+        let bubble = self.bubble.bind().area().filter(|_| stays);
+        let area = match (around, bubble) {
+            (Some(around), Some(bubble)) => Some(around.joined_with(bubble)),
+            (around, bubble) => around.or(bubble),
+        };
         if area != self.noticed_in {
             self.noticed_in = area;
             self.pointer.watch(area);
         }
-        let place = self.pointer.place();
+        let mut place = self.pointer.place();
+        if let (Some(at), Some(bubble)) = (place, bubble)
+            && bubble.closest(at) == at
+        {
+            self.bubble.bind_mut().hold();
+            place = None;
+        }
+        let place = place.filter(|_| looks);
         self.noticed = self.attention.after(place, middle, self.size, near, delta);
     }
 
