@@ -21,6 +21,6 @@
 - The step in the [plan](plan.md) is ticked in the same commit.
 
 ## Files
-- Models, textures and scenes in this repository must allow being passed on; their credits are committed with them. Anything else belongs in `assets/private/`, which git ignores.
+- Models, textures and scenes in this repository must allow being passed on; their credits and license text are committed with them, in the same folder, and [LICENSING.md](../LICENSING.md) lists them. That file must not be called `LICENSE.md`, or GitHub no longer lists Riggy as AGPL. Anything else belongs in `assets/private/`, which git ignores.
 - Temporary files go to `temp/`, also ignored, one dated folder per task.
 - `archive/*` branches and the tag `bevy-final` are read-only: the version before the rebuild. Code taken over from there is named in the commit.

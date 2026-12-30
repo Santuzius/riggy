@@ -9,4 +9,4 @@ The model in this folder (`riggy.blend` and `textures/`) combines changed parts 
 
 The camera with its projectors and the hologram are Riggy's own; its lenses and the lines on its metal are drawn by [draw_camera.py](../../../scripts/draw_camera.py).
 
-The combined model, including the changes, is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) as well ([full text](../../../LICENSE-AVATAR)), not under the AGPL of the program. Whoever passes it on names the two authors above and Riggy (https://github.com/Santuzius/riggy).
+The combined model, including the changes, is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) as well ([full text](LICENSE)), not under the AGPL of the program. Whoever passes it on names the two authors above and Riggy (https://github.com/Santuzius/riggy).

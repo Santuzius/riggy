@@ -27,7 +27,4 @@ Start with [doc/architecture.md](doc/architecture.md); [doc/README.md](doc/READM
 
 ## License
 
-- **Code:** © 2026 Alexander Menzel, [GNU AGPL 3 or later](LICENSE)
-- **Avatar** (everything in `assets/avatars/riggy/`): [CC BY 4.0](LICENSE-AVATAR), made from the work of [two authors](assets/avatars/riggy/CREDITS.md)
-- **Room** (only in the released program, not in this repository): made from the [Sci-fi Starter Kit by Creepy Cat](assets/rooms/CREDITS.md) ©, not under the AGPL
-- **Display** in the room (`assets/rooms/display/`): [CC BY 4.0](LICENSE-AVATAR), made from the [work of g33](assets/rooms/display/CREDITS.md)
+Riggy is under the [GNU AGPL 3 or later](LICENSE). The avatar and the room have licenses of their own, see [`LICENSING.md`](LICENSING.md).
