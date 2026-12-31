@@ -49,6 +49,7 @@ fn main() -> ExitCode {
         }
         Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say { text, language }) => say(text, language),
+        Ok(Invocation::Repeat) => repeat(),
         Ok(Invocation::Show(state)) => show(state),
         Ok(Invocation::McpHelp(server)) => {
             let help = match server {
@@ -223,6 +224,12 @@ fn settings() -> Outcome {
 fn show(state: Option<AgentState>) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
     command_line::try_out(&mut link, state)?;
+    Ok(())
+}
+
+fn repeat() -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    command_line::repeat(&mut link)?;
     Ok(())
 }
 

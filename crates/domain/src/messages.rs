@@ -49,6 +49,8 @@ pub enum Request {
         text: String,
         language: Language,
     },
+    /// Riggy says again what an agent has said last, and shows its state again. The core answers as for [`Request::Say`].
+    Repeat,
     /// The user wants to see Riggy elsewhere, or nowhere.
     Show(View),
     /// The user has closed Riggy's window, and wants to be left alone.

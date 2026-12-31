@@ -7,20 +7,21 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
 
-pub const USAGE: &str = "\
-Usage:
+pub const USAGE: &str = r#"Usage:
   riggy                                start Riggy
   riggy --asleep                       the same, but Riggy sleeps until the user or an agent wakes it
-  riggy say [--language CODE] TEXT     speak TEXT and wait until it has been played (CODE: en, de, ...; default en)
+  riggy say "TEXT" [in LANGUAGE]       speak TEXT and wait until it has been played, for example: riggy say "Hallo" in German (without LANGUAGE in English)
+  riggy say [--language CODE] TEXT     the same with the code of the language (en, de, ...)
+  riggy repeat                         say again what an agent has said last, and show its state again
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
-  riggy show speaking [--language CODE] [TEXT]
+  riggy show speaking ["TEXT"] [in LANGUAGE]
                                        the same as say, with a text of its own if there is none
   riggy mcp                            MCP server (stdio) for an AI agent, also available as riggy-mcp
   riggy mcp --help                     what the MCP server tells the agent
   riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages, also available as riggy-browser
-  riggy mcp browser --help             what that one tells the agent";
+  riggy mcp browser --help             what that one tells the agent"#;
 
 /// How long to wait for the core at a time.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -43,6 +44,8 @@ pub enum Invocation {
         text: String,
         language: Language,
     },
+    /// What an agent has said last, once more.
+    Repeat,
     Show(Option<AgentState>),
     Help,
 }
@@ -84,6 +87,10 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("browse") => browse(args),
         Some("dim") => Ok(Invocation::Dim),
         Some("say") => say(args, None),
+        Some("repeat") => match args.next() {
+            None => Ok(Invocation::Repeat),
+            Some(more) => Err(format!("{more:?} is too much: repeat takes nothing")),
+        },
         Some("show") => show(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
@@ -115,16 +122,25 @@ fn say(
     mut args: impl Iterator<Item = String>,
     otherwise: Option<&str>,
 ) -> Result<Invocation, String> {
-    let mut language = Language::English;
+    let mut language = None;
     let mut words = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--language" | "-l" => {
-                language = args.next().ok_or("--language needs a value")?.parse()?;
+                let code = args.next().ok_or("--language needs a value")?;
+                language = Some(code.parse()?);
             }
             _ => words.push(arg),
         }
     }
+    // With the option everything else is text.
+    if language.is_none() {
+        language = language_at_the_end(&words);
+        if language.is_some() {
+            words.truncate(words.len() - 2);
+        }
+    }
+    let language = language.unwrap_or(Language::English);
     let mut text = words.join(" ");
     if text.trim().is_empty() {
         text = otherwise.ok_or("say needs a text")?.into();
@@ -132,9 +148,29 @@ fn say(
     Ok(Invocation::Say { text, language })
 }
 
+/// The language that the last two words name, as in "in German". Codes do not count, because "in it" is no language.
+fn language_at_the_end(words: &[String]) -> Option<Language> {
+    let [.., word, name] = words else {
+        return None;
+    };
+    let mut languages = Language::ALL.into_iter();
+    languages.find(|language| word == "in" && language.name().eq_ignore_ascii_case(name))
+}
+
 /// Has the core speak `text` and returns once it has been played.
 pub fn speak(link: &mut dyn CoreLink, text: String, language: Language) -> Result<(), LinkClosed> {
     link.send(&Request::Say { text, language })?;
+    listen(link)
+}
+
+/// Has the core say again what an agent has said last, and returns once it has been played.
+pub fn repeat(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
+    link.send(&Request::Repeat)?;
+    listen(link)
+}
+
+/// Waits until the text that was asked for has been played.
+fn listen(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
     let mut speaking = false;
     loop {
         match link.event(PATIENCE)? {
@@ -225,6 +261,49 @@ mod tests {
         assert_eq!(parsed("riggy say Hello"), said("Hello", Language::English));
         assert!(parsed("riggy say").is_err());
         assert!(parsed("riggy say -l tlh Hi").is_err());
+    }
+
+    #[test]
+    fn the_language_can_follow_the_text() {
+        let said = |args: &[&str]| {
+            let args = ["riggy"].iter().chain(args).map(|arg| arg.to_string());
+            match invocation(args) {
+                Ok(Invocation::Say { text, language }) => (text, language),
+                other => panic!("{other:?}"),
+            }
+        };
+        let expected = |text: &str, language| (text.to_string(), language);
+        let (english, german) = (Language::English, Language::German);
+        assert_eq!(
+            said(&["say", "Hallo", "in", "German"]),
+            expected("Hallo", german)
+        );
+        assert_eq!(
+            said(&["say", "Hallo", "Welt", "in", "german"]),
+            expected("Hallo Welt", german)
+        );
+        assert_eq!(
+            said(&["show", "speaking", "Hallo", "in", "German"]),
+            expected("Hallo", german)
+        );
+        assert_eq!(said(&["show", "speaking", "in", "German"]).1, german);
+        // These are texts to the end.
+        for text in ["Say it in German", "in German"] {
+            assert_eq!(said(&["say", text]), expected(text, english));
+        }
+        for text in ["I live in Berlin", "I believe in it"] {
+            let words: Vec<_> = ["say"].into_iter().chain(text.split(' ')).collect();
+            assert_eq!(said(&words), expected(text, english));
+        }
+        let words = ["say", "-l", "en", "Say", "it", "in", "German"];
+        assert_eq!(said(&words), expected("Say it in German", english));
+        assert!(parsed("riggy say in German").is_err());
+    }
+
+    #[test]
+    fn repeat_takes_nothing_else() {
+        assert_eq!(parsed("riggy repeat"), Ok(Invocation::Repeat));
+        assert!(parsed("riggy repeat twice").is_err());
     }
 
     #[test]

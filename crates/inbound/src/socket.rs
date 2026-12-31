@@ -11,7 +11,7 @@ use std::sync::mpsc::Receiver;
 use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::messages::{Client, Event, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
-use riggy_services::Riggy;
+use riggy_services::{Riggy, Silence};
 
 /// Makes this the only core on the socket at `path` for as long as the file is held; none if another one runs. The system lets go of it even after a crash.
 pub fn only_core(path: &Path) -> io::Result<Option<File>> {
@@ -131,17 +131,8 @@ fn serve_terminal(
 ) -> io::Result<()> {
     while let Some(request) = next_request(&mut requests)? {
         match request {
-            Request::Say { text, language } => {
-                match riggy.say(&text, language) {
-                    Ok(played) => {
-                        send(stream, &Event::Saying)?;
-                        // It ends without a message.
-                        let _ = played.recv();
-                        send(stream, &Event::Played)?;
-                    }
-                    Err(silence) => send(stream, &Event::Trouble(silence.to_string()))?,
-                }
-            }
+            Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,
+            Request::Repeat => follow(stream, riggy.repeat())?,
             Request::OpenSettings => {
                 riggy.open_settings();
                 send(stream, &Event::OpenSettings)?;
@@ -154,6 +145,19 @@ fn serve_terminal(
         }
     }
     Ok(())
+}
+
+/// Tells the client that its text will be spoken and when it has been played, or why it will not be.
+fn follow(stream: &UnixStream, played: Result<Receiver<()>, Silence>) -> io::Result<()> {
+    match played {
+        Ok(played) => {
+            send(stream, &Event::Saying)?;
+            // It ends without a message.
+            let _ = played.recv();
+            send(stream, &Event::Played)
+        }
+        Err(silence) => send(stream, &Event::Trouble(silence.to_string())),
+    }
 }
 
 fn serve_view(

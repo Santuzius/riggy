@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::{
     AgentId, AgentSession, AgentState, Caller, Message, Page, Present, Said,
 };
+use riggy_domain::language::Language;
 use riggy_domain::monitors::Content;
 use riggy_domain::speech::Spoken;
 
@@ -21,6 +22,15 @@ pub struct Sessions {
     /// Ordered by their latest message, the newest last.
     agents: Vec<Connected>,
     trial: Option<Trial>,
+    /// The latest message of all, also if its agent has left.
+    last: Option<Last>,
+}
+
+/// What an agent has said last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Last {
+    pub session: AgentSession,
+    pub language: Language,
 }
 
 struct Connected {
@@ -108,7 +118,13 @@ impl Sessions {
                     .first()
                     .is_some_and(|program| known.ancestors.contains(program)))
         });
-        self.take_over(agent, message.state, Instant::now(), &message.text, false);
+        self.take_over(
+            agent,
+            message.state,
+            Instant::now(),
+            (&message.text, message.language),
+            false,
+        );
     }
 
     /// An agent shows the user a page, through a server of its own. Returns the agent it belongs to: the one that was started by the same program, or else a new one.
@@ -129,7 +145,13 @@ impl Sessions {
         } else {
             (state, said)
         };
-        self.take_over(&agent, state, said, &page.text, only_browses);
+        self.take_over(
+            &agent,
+            state,
+            said,
+            (&page.text, page.language),
+            only_browses,
+        );
         agent.id
     }
 
@@ -157,7 +179,7 @@ impl Sessions {
         agent: &Caller,
         state: AgentState,
         said: Instant,
-        text: &str,
+        (text, language): (&str, Language),
         only_browses: bool,
     ) {
         self.left(agent.id);
@@ -168,11 +190,38 @@ impl Sessions {
             state,
             text: text.into(),
         };
+        self.last = Some(Last {
+            session: session.clone(),
+            language,
+        });
         self.agents.push(Connected {
             ancestors: agent.ancestors.clone(),
             only_browses,
             ..Connected::new(session, said)
         });
+    }
+
+    /// Shows the latest message of all as if it were new, and returns it; none if no agent has said anything yet. When the agent said it does not change.
+    pub fn repeat(&mut self) -> Option<Last> {
+        let last = self.last.clone()?;
+        let mut agents = self.agents.iter();
+        let connected = agents.position(|known| known.session.id == last.session.id);
+        self.trial = match connected {
+            Some(place) => {
+                let agent = self.agents.remove(place);
+                self.agents.push(Connected {
+                    seen: None,
+                    known: false,
+                    ..agent
+                });
+                None
+            }
+            None => {
+                let again = Connected::new(last.session.clone(), Instant::now());
+                Some(Trial::State(again))
+            }
+        };
+        Some(last)
     }
 
     /// Lets the agents rest whose latest message has been shown long enough.
@@ -273,7 +322,6 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use riggy_domain::agent::PageReason;
-    use riggy_domain::language::Language;
 
     use super::*;
 
@@ -483,6 +531,31 @@ mod tests {
         assert_eq!(sessions.shown(), None);
         sessions.spoke(&agent(1, "Codex"), &message(AgentState::Done));
         assert_eq!(sessions.shown().unwrap().state, AgentState::Done);
+    }
+
+    #[test]
+    fn the_last_message_can_be_repeated_even_if_its_agent_has_left() {
+        let mut sessions = Sessions::default();
+        assert_eq!(sessions.repeat(), None);
+        sessions.spoke(&agent(1, "Zed"), &message(AgentState::Working));
+        sessions.spoke(&agent(2, "Codex"), &message(AgentState::Question));
+        let said = sessions.agents[1].said;
+        // The user has seen it, so Riggy shows the other agent, and then something they try out.
+        for _ in 0..2 {
+            sessions.see();
+            sessions.appear();
+        }
+        assert_eq!(sessions.present().unwrap().session.name, "Zed");
+        sessions.try_out(Some(AgentState::Plan));
+        let last = sessions.repeat().unwrap();
+        assert_eq!(last.session.text, "I am at question");
+        assert_eq!(sessions.shown(), Some(last.session.clone()));
+        assert_eq!(sessions.agents[1].said, said);
+        sessions.left(AgentId(2));
+        assert_eq!(sessions.present().unwrap().session.name, "Zed");
+        assert_eq!(sessions.repeat(), Some(last.clone()));
+        assert_eq!(sessions.shown(), Some(last.session));
+        assert_eq!(sessions.agents.len(), 1);
     }
 
     #[test]

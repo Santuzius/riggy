@@ -19,7 +19,7 @@ use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
 use crate::pronunciation::{spoken_text, with_defaults};
-use crate::sessions::Sessions;
+use crate::sessions::{Last, Sessions};
 use crate::sleep::Sleep;
 use crate::speech::{Speech, SpeechQueue};
 
@@ -488,20 +488,48 @@ impl Riggy {
         Ok(played)
     }
 
+    /// Says again what an agent has said last, and shows its state again. The receiver ends when the text has been played, or at once if the user can only read it.
+    pub fn repeat(&self) -> Result<Receiver<()>, Silence> {
+        if self.is_asleep() {
+            return Err(Silence::Asleep);
+        }
+        let (mut last, mut unchanged) = (None, None);
+        self.change_sessions(|sessions| {
+            let before = sessions.present();
+            last = sessions.repeat();
+            unchanged = before.filter(|before| Some(before) == sessions.present().as_ref());
+        });
+        let Last { session, language } = last.ok_or(Silence::NothingYet)?;
+        // It is shown already, but its bubble may be gone.
+        if unchanged.is_some() {
+            self.audience.tell(&Event::Shown(unchanged));
+        }
+        let (waiting, played) = mpsc::channel();
+        match self.speak(Some(session.id), &session.text, language, Some(waiting)) {
+            Err(silence) if !self.can_be_read() => Err(silence),
+            _ => Ok(played),
+        }
+    }
+
     /// Speaks what an agent says, and tells whether the user gets it, in whatever way.
     fn deliver(&self, agent: AgentId, text: &str, language: Language) -> Answer {
         let silence = match self.speak(Some(agent), text, language, None) {
             Ok(()) => return Answer::Delivered,
             Err(silence) => silence,
         };
-        if self.in_effect().show_texts(&self.server.state()) && self.is_coming_in_sight() {
+        if self.can_be_read() {
             return Answer::Delivered;
         }
         Answer::NotDelivered(match silence {
             Silence::NoWord => Some(silence.to_string()),
             // That is up to the user.
-            Silence::Asleep | Silence::Off | Silence::NoVoice(_) => None,
+            Silence::Asleep | Silence::Off | Silence::NoVoice(_) | Silence::NothingYet => None,
         })
+    }
+
+    /// Whether the user sees what the agents say, now or in a moment.
+    fn can_be_read(&self) -> bool {
+        self.in_effect().show_texts(&self.server.state()) && self.is_coming_in_sight()
     }
 
     fn speak(
@@ -576,6 +604,8 @@ pub enum Silence {
     NoVoice(String),
     /// Nothing in the text can be spoken.
     NoWord,
+    /// There is nothing to repeat.
+    NothingYet,
 }
 
 impl fmt::Display for Silence {
@@ -587,6 +617,7 @@ impl fmt::Display for Silence {
             Self::Off => f.write_str("Speech is switched off."),
             Self::NoVoice(reason) => write!(f, "Riggy has no voice: {reason}."),
             Self::NoWord => f.write_str("There is no word in the text."),
+            Self::NothingYet => f.write_str("No agent has said anything since Riggy was started."),
         }
     }
 }
@@ -912,6 +943,46 @@ mod tests {
         assert_eq!(silence("Hi"), "Riggy has no voice: the model is missing.");
         riggy.change_settings(|settings| settings.speech.on = false);
         assert_eq!(silence("Hi"), "Speech is switched off.");
+    }
+
+    #[test]
+    fn the_last_message_is_spoken_and_shown_again() {
+        let Scene { riggy, server, .. } = scene(false);
+        assert_eq!(riggy.repeat().unwrap_err(), Silence::NothingYet);
+        let message = Message {
+            language: Language::German,
+            state: AgentState::Question,
+            ..message("Hallo")
+        };
+        riggy.spoke(&codex(), message);
+        // What the user has Riggy say is no message of an agent.
+        let played = riggy.say("Hi", Language::English).unwrap();
+        assert!(played.recv().is_err());
+        let events = riggy.view_joined();
+        assert!(riggy.repeat().unwrap().recv().is_err());
+        let said = server.said.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(
+            (said.text.as_str(), said.language),
+            ("Hallo.", Language::German)
+        );
+        let shown = |events: &Receiver<Event>| {
+            let shown = events.try_iter().filter_map(|event| match event {
+                Event::Shown(Some(present)) => Some((present.session.state, present.known)),
+                _ => None,
+            });
+            shown.last()
+        };
+        assert_eq!(shown(&events), Some((AgentState::Question, false)));
+        // Without a voice it can still be read.
+        riggy.change_settings(|settings| settings.speech.on = false);
+        riggy.show(View::Window);
+        events.try_iter().for_each(drop);
+        assert!(riggy.repeat().is_ok());
+        assert_eq!(shown(&events), Some((AgentState::Question, false)));
+        riggy.show(View::Off);
+        assert_eq!(riggy.repeat().unwrap_err(), Silence::Off);
+        riggy.fall_asleep();
+        assert_eq!(riggy.repeat().unwrap_err(), Silence::Asleep);
     }
 
     #[test]

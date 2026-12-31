@@ -57,12 +57,14 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | Command | Effect |
 |---|---|
 | `riggy` | starts the core; a second one ends at once |
-| `riggy say [--language CODE] TEXT` | speaks a text and waits until it has been played |
+| `riggy say "TEXT" [in LANGUAGE]` | speaks a text and waits until it has been played, for example `riggy say "Hallo" in German`; without a language in English. Without the quotation marks a text that itself ends in "in German" loses these words |
+| `riggy say [--language CODE] TEXT` | the same with a code such as `de`; here all other words are text |
+| `riggy repeat` | says again what an agent has said last, in its language, and shows its state again, also if the agent has left meanwhile; texts of `riggy say` do not count |
 | `riggy --asleep` | starts Riggy, but it sleeps until something wakes it |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
-| `riggy show speaking [--language CODE] [TEXT]` | the same as `say`, with a text of its own if there is none |
+| `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp`, `riggy-mcp` | the MCP server with the voice; it starts the core if `with_agent` is set |
 | `riggy mcp browser`, `riggy-browser` | the MCP server for web pages; the same applies |
 

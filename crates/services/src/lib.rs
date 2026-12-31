@@ -9,4 +9,4 @@ mod sessions;
 mod sleep;
 mod speech;
 
-pub use riggy::{Ports, Riggy};
+pub use riggy::{Ports, Riggy, Silence};
