@@ -48,7 +48,8 @@ pub struct About {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Task {
     pub number: u32,
-    from: AgentId,
+    /// None once this agent is gone; nobody gets the reports then.
+    from: Option<AgentId>,
     /// The name of the agent that sends it.
     pub sender: String,
     pub text: String,
@@ -109,7 +110,7 @@ impl State {
         let mut employees = self.employees.iter();
         employees.any(|employee| {
             let mut tasks = employee.open.iter().chain(&employee.tasks);
-            tasks.any(|task| task.from == id)
+            tasks.any(|task| task.from == Some(id))
         })
     }
 
@@ -142,13 +143,16 @@ impl State {
     }
 
     fn tell(&mut self, employee: String, task: &Task, kind: ReportKind, text: String) {
+        let Some(sender) = task.from else {
+            return;
+        };
         let report = Report {
             task: task.number,
             employee,
             kind,
             text,
         };
-        self.reports.push((task.from, report));
+        self.reports.push((sender, report));
     }
 }
 
@@ -220,7 +224,7 @@ impl Employees {
         }
     }
 
-    /// The employee tells how its present task goes. Returns the texts that have been sent to it since; an error if it has no task.
+    /// The employee tells how its present task goes. Returns how many more tasks wait for it; an error if it has no task.
     pub fn progress(&self, id: AgentId, text: String) -> Result<usize, String> {
         let mut state = self.state();
         let employee = state.employee(id);
@@ -252,7 +256,7 @@ impl Employees {
         };
         employee.tasks.push_back(Task {
             number,
-            from: caller.id,
+            from: Some(caller.id),
             sender: caller.name.clone(),
             text,
         });
@@ -306,7 +310,10 @@ impl Employees {
             }
         }
         for employee in &mut state.employees {
-            employee.tasks.retain(|task| task.from != id);
+            employee.tasks.retain(|task| task.from != Some(id));
+            if let Some(open) = employee.open.as_mut().filter(|open| open.from == Some(id)) {
+                open.from = None;
+            }
         }
         state.reports.retain(|(whose, _)| *whose != id);
         self.changed.notify_all();
@@ -418,5 +425,154 @@ mod tests {
             asks(&employees, &codex, None, SHORT),
             Next::Nothing(_)
         ));
+    }
+
+    #[test]
+    fn waiting_ends_when_the_patience_is_over() {
+        let employees = Employees::default();
+        let codex = agent(2, "Codex");
+        let before = Instant::now();
+        let Next::Nothing(idle) = asks(&employees, &codex, None, SHORT) else {
+            panic!("got a task");
+        };
+        assert!(before.elapsed() >= SHORT);
+        assert!(idle >= SHORT);
+    }
+
+    #[test]
+    fn a_second_task_waits_until_the_first_is_reported() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        asks(&employees, &codex, None, Duration::ZERO);
+        assert_eq!(employees.send(&main, "Codex", "Count".into()), Ok(1));
+        assert_eq!(employees.send(&main, "Codex", "Sort".into()), Ok(2));
+        let Next::Task(first) = asks(&employees, &codex, None, SHORT) else {
+            panic!("no first task");
+        };
+        assert_eq!(first.text, "Count");
+        assert_eq!(asks(&employees, &codex, None, SHORT), Next::Again(first));
+        let Next::Task(second) = asks(&employees, &codex, Some("Done"), SHORT) else {
+            panic!("no second task");
+        };
+        assert_eq!((second.number, second.text.as_str()), (2, "Sort"));
+    }
+
+    #[test]
+    fn progress_says_how_many_tasks_wait_behind_the_present_one() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        asks(&employees, &codex, None, Duration::ZERO);
+        for text in ["Count", "Sort", "Check"] {
+            employees.send(&main, "Codex", text.into()).unwrap();
+        }
+        assert!(matches!(
+            asks(&employees, &codex, None, SHORT),
+            Next::Task(_)
+        ));
+        assert_eq!(employees.progress(codex.id, "Half".into()), Ok(2));
+        assert_eq!(
+            employees.reports(main.id, Duration::ZERO),
+            [Report {
+                task: 1,
+                employee: "Codex".into(),
+                kind: ReportKind::Progress,
+                text: "Half".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn tasks_open_or_waiting_come_back_as_left_when_an_employee_leaves() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees.send(&main, "Codex", "Sort".into()).unwrap();
+        assert!(matches!(
+            asks(&employees, &codex, None, SHORT),
+            Next::Task(_)
+        ));
+        employees.left(codex.id);
+        assert_eq!(
+            employees.reports(main.id, Duration::ZERO),
+            [
+                Report {
+                    task: 1,
+                    employee: "Codex".into(),
+                    kind: ReportKind::Left,
+                    text: String::new(),
+                },
+                Report {
+                    task: 2,
+                    employee: "Codex".into(),
+                    kind: ReportKind::Left,
+                    text: String::new(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_employer_that_leaves_drops_its_reports_and_unbegun_tasks_but_keeps_open_ones() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        assert!(matches!(
+            asks(&employees, &codex, None, SHORT),
+            Next::Task(_)
+        ));
+        employees.progress(codex.id, "Half".into()).unwrap();
+        employees.send(&main, "Codex", "Sort".into()).unwrap();
+        employees.left(main.id);
+        assert!(employees.reports(main.id, Duration::ZERO).is_empty());
+        let outline = employees.outlines().remove(0);
+        assert_eq!((outline.task, outline.queued), (Some(1), 0));
+        assert_eq!(
+            employees.task(codex.id).map(|task| task.text),
+            Some("Count".into())
+        );
+        asks(&employees, &codex, Some("Seven"), Duration::ZERO);
+        assert!(employees.reports(main.id, Duration::ZERO).is_empty());
+    }
+
+    #[test]
+    fn outlines_show_an_employee_its_task_and_what_waits() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let about = About {
+            model: "Flash".into(),
+            folder: "/work".into(),
+        };
+        std::thread::scope(|scope| {
+            let waiting_about = about.clone();
+            let waiting = scope.spawn(|| employees.next(&codex, waiting_about, None, LONG));
+            while !employees.outlines().iter().any(|outline| outline.waits) {
+                std::thread::yield_now();
+            }
+            let outline = employees.outlines().remove(0);
+            assert_eq!((outline.name.as_str(), outline.about), ("Codex", about));
+            assert_eq!(
+                (outline.task, outline.queued, outline.waits),
+                (None, 0, true)
+            );
+            assert!(outline.silence < LONG);
+            employees.send(&main, "Codex", "Count".into()).unwrap();
+            let Next::Task(task) = waiting.join().unwrap() else {
+                panic!("no task");
+            };
+            assert_eq!(task.number, 1);
+            let outline = employees.outlines().remove(0);
+            assert_eq!(
+                (outline.task, outline.queued, outline.waits),
+                (Some(1), 0, false)
+            );
+            employees.send(&main, "Codex", "Sort".into()).unwrap();
+            let outline = employees.outlines().remove(0);
+            assert_eq!(
+                (outline.task, outline.queued, outline.waits),
+                (Some(1), 1, false)
+            );
+        });
     }
 }
