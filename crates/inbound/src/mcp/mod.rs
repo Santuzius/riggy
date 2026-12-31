@@ -4,6 +4,7 @@
 
 use std::io::{self, BufRead, Write};
 use std::sync::{Condvar, Mutex};
+use std::thread::Scope;
 
 use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::language::Language;
@@ -11,7 +12,10 @@ use riggy_domain::ports::AgentEvents;
 use riggy_domain::settings::Settings;
 use serde_json::{Value, json};
 
+use calls::Calls;
+
 pub mod browsing;
+mod calls;
 mod passing;
 pub mod relay;
 pub mod speaking;
@@ -111,8 +115,8 @@ pub trait Tools: Sync {
     fn instructions(&self) -> Option<String>;
     /// The tools there are now, and whether more may come.
     fn tools(&self) -> (Vec<Value>, bool);
-    /// Returns once no more tools come, and whether there are any new ones.
-    fn all_there(&self) -> bool {
+    /// Returns once no more tools come, and whether they are other ones than those the agent was `told`.
+    fn all_there(&self, _told: &[Value]) -> bool {
         false
     }
     /// The result of a call; none if there is no such tool.
@@ -138,36 +142,10 @@ pub fn serve<T: Tools>(
     input: impl BufRead,
     output: impl Write + Send,
 ) -> io::Result<()> {
-    let output = Mutex::new(output);
-    let send = |message: Value| {
-        // In one piece, since each write to a socket costs time.
-        let line = format!("{message}\n");
-        let mut output = output.lock().unwrap();
-        output.write_all(line.as_bytes())?;
-        output.flush()
-    };
-    let tell_of_tools =
-        || send(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
-    let answer = |id: Value, method: String, params: Value| {
-        let (reply, more_come) = match result(tools, &method, &params) {
-            Ok((result, more_come)) => (
-                json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                more_come,
-            ),
-            Err(Failure {
-                code,
-                message,
-                data,
-            }) => (
-                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message, "data": data } }),
-                false,
-            ),
-        };
-        send(reply)?;
-        if more_come && tools.all_there() {
-            tell_of_tools()?;
-        }
-        Ok(())
+    let conversation = Conversation {
+        tools,
+        calls: Calls::default(),
+        output: Mutex::new(output),
     };
     std::thread::scope(|scope| {
         scope.spawn(|| tools.look_after());
@@ -175,11 +153,12 @@ pub fn serve<T: Tools>(
             while changes.next() {
                 // If the agent is gone, the input ends too.
                 if tools.adapt() {
-                    let _ = tell_of_tools();
+                    let _ = conversation.tell_of_tools();
                 }
             }
         });
         let _leaving = Leaving(tools, changes);
+        let conversation = &conversation;
         for line in input.lines() {
             let Ok(mut message) = serde_json::from_str::<Value>(&line?) else {
                 continue;
@@ -195,9 +174,9 @@ pub fn serve<T: Tools>(
             let slow = matches!(method.as_str(), "tools/list" | "tools/call");
             if T::SIDE_BY_SIDE && slow {
                 // If the agent is gone, the input ends too.
-                scope.spawn(move || -> io::Result<()> { answer(id, method, params) });
+                scope.spawn(move || conversation.answer(scope, &id, &method, &params));
             } else {
-                answer(id, method, params)?;
+                conversation.answer(scope, &id, &method, &params)?;
             }
         }
         Ok(())
@@ -214,59 +193,125 @@ impl<T: Tools> Drop for Leaving<'_, T> {
     }
 }
 
-/// The result of a request, and whether more tools than those in it may come.
-fn result<T: Tools>(tools: &T, method: &str, params: &Value) -> Result<(Value, bool), Failure> {
-    let version = params["_meta"][VERSION].as_str();
-    if let Some(version) = version
-        && version != MODERN_VERSION
+/// What the server says to one agent.
+struct Conversation<'a, T, W> {
+    tools: &'a T,
+    calls: Calls,
+    output: Mutex<W>,
+}
+
+impl<'a, T: Tools, W: Write + Send> Conversation<'a, T, W> {
+    fn send(&self, message: &Value) -> io::Result<()> {
+        // In one piece, since each write to a socket costs time.
+        let line = format!("{message}\n");
+        let mut output = self.output.lock().unwrap();
+        output.write_all(line.as_bytes())?;
+        output.flush()
+    }
+
+    fn tell_of_tools(&self) -> io::Result<()> {
+        self.send(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }))
+    }
+
+    fn answer<'scope>(
+        &self,
+        scope: &'scope Scope<'scope, '_>,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> io::Result<()>
+    where
+        'a: 'scope,
     {
-        let data = json!({ "supported": [MODERN_VERSION], "requested": version });
-        return Err(Failure {
-            code: UNSUPPORTED_VERSION,
-            message: "Unsupported protocol version".into(),
-            data,
-        });
-    }
-    for client in [
-        &params["_meta"]["io.modelcontextprotocol/clientInfo"],
-        &params["clientInfo"],
-    ] {
-        if let Some(name) = client["title"].as_str().or(client["name"].as_str()) {
-            tools.meet(&agent_name(name));
+        let mut more_come = false;
+        match self.result(scope, method, params, &mut more_come) {
+            Ok(result) => {
+                self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))?;
+                let told = result["tools"].as_array().filter(|_| more_come);
+                if told.is_some_and(|told| self.tools.all_there(told)) {
+                    self.tell_of_tools()?;
+                }
+                Ok(())
+            }
+            Err(Failure {
+                code,
+                message,
+                data,
+            }) => self.send(
+                &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message, "data": data } }),
+            ),
         }
     }
-    let mut more_come = false;
-    let mut result = match method {
-        "initialize" => handshake::<T>(params["protocolVersion"].as_str().unwrap_or_default()),
-        "server/discover" => discovery::<T>(),
-        "ping" => json!({}),
-        "tools/list" => {
-            let (list, incomplete) = tools.tools();
-            more_come = incomplete;
-            json!({ "tools": list })
-        }
-        "tools/call" => {
-            let tool = params["name"].as_str().unwrap_or_default();
-            tools
-                .call(tool, &params["arguments"])
-                .ok_or_else(|| unknown(format!("Unknown tool: {tool}")))?
-        }
-        _ => return Err(unknown(format!("Unknown method: {method}"))),
-    };
-    if matches!(method, "initialize" | "server/discover")
-        && let Some(text) = tools.instructions()
+
+    /// The result of a request. `more_come` becomes true if it is a list of tools that may not be the last word.
+    fn result<'scope>(
+        &self,
+        scope: &'scope Scope<'scope, '_>,
+        method: &str,
+        params: &Value,
+        more_come: &mut bool,
+    ) -> Result<Value, Failure>
+    where
+        'a: 'scope,
     {
-        result["instructions"] = text.into();
-    }
-    if version.is_some() {
-        result["resultType"] = "complete".into();
-        if matches!(method, "server/discover" | "tools/list") {
-            // The settings may change while the agent runs, so nothing is kept.
-            result["ttlMs"] = 0.into();
-            result["cacheScope"] = "private".into();
+        let tools = self.tools;
+        let version = params["_meta"][VERSION].as_str();
+        if let Some(version) = version
+            && version != MODERN_VERSION
+        {
+            let data = json!({ "supported": [MODERN_VERSION], "requested": version });
+            return Err(Failure {
+                code: UNSUPPORTED_VERSION,
+                message: "Unsupported protocol version".into(),
+                data,
+            });
         }
+        for client in [
+            &params["_meta"]["io.modelcontextprotocol/clientInfo"],
+            &params["clientInfo"],
+        ] {
+            if let Some(name) = client["title"].as_str().or(client["name"].as_str()) {
+                tools.meet(&agent_name(name));
+            }
+        }
+        let mut result = match method {
+            "initialize" => handshake::<T>(params["protocolVersion"].as_str().unwrap_or_default()),
+            "server/discover" => discovery::<T>(),
+            "ping" => json!({}),
+            "tools/list" => {
+                let (list, incomplete) = tools.tools();
+                *more_come = incomplete;
+                json!({ "tools": list })
+            }
+            "tools/call" => {
+                let tool = params["name"].as_str().unwrap_or_default();
+                let arguments = &params["arguments"];
+                let result = if T::SIDE_BY_SIDE {
+                    let call = (tool.to_owned(), arguments.clone());
+                    self.calls
+                        .result(scope, tool, arguments, move || tools.call(&call.0, &call.1))
+                } else {
+                    tools.call(tool, arguments)
+                };
+                result.ok_or_else(|| unknown(format!("Unknown tool: {tool}")))?
+            }
+            _ => return Err(unknown(format!("Unknown method: {method}"))),
+        };
+        if matches!(method, "initialize" | "server/discover")
+            && let Some(text) = tools.instructions()
+        {
+            result["instructions"] = text.into();
+        }
+        if version.is_some() {
+            result["resultType"] = "complete".into();
+            if matches!(method, "server/discover" | "tools/list") {
+                // The settings may change while the agent runs, so nothing is kept.
+                result["ttlMs"] = 0.into();
+                result["cacheScope"] = "private".into();
+            }
+        }
+        Ok(result)
     }
-    Ok((result, more_come))
 }
 
 fn unknown(message: String) -> Failure {

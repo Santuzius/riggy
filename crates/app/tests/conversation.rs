@@ -103,7 +103,15 @@ fn an_agent_works_asks_and_finishes() {
         },
         false,
     );
-    let nothing = || Box::new(|_: &_| Arc::new(PipedProgram::new("Nothing", Vec::new())) as _);
+    let nothing = || {
+        Box::new(|_: &_| {
+            Arc::new(PipedProgram::new(
+                "Nothing",
+                Vec::new(),
+                std::env::temp_dir(),
+            )) as _
+        })
+    };
     let programs = Programs::new(nothing(), nothing(), Box::new(RenderersBrowser));
     let agents = Arc::new(socket::Agents::new(programs));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));

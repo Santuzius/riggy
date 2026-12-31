@@ -365,8 +365,8 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Each tool says whether it only reads or also changes something. Without that, Codex asks the user before each call, and pages are read one after the other instead of side by side.
 		- [ ] `speak`, `search` and `read_page` are there from the start in Claude Code ([`alwaysLoad`](https://code.claude.com/docs/en/mcp)) instead of being looked for first.
 			- [x] `speak`
-		- [ ] Each server lists its tools at once, even while the program behind it still starts. Codex waits only [one second](https://learn.chatgpt.com/docs/extend/mcp) for them.
-		- [ ] Each call ends within 50 seconds, since Codex gives up after [60](https://learn.chatgpt.com/docs/extend/mcp). What is not ready by then comes with the next call.
+		- [x] Each server lists its tools at once, even while the program behind it still starts. Codex waits only [one second](https://learn.chatgpt.com/docs/extend/mcp) for them.
+		- [x] Each call ends within 50 seconds, since Codex gives up after [60](https://learn.chatgpt.com/docs/extend/mcp). What is not ready by then comes with the next call.
 	7. [ ] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
 	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
 	9. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install

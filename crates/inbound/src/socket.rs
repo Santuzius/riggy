@@ -85,9 +85,13 @@ impl Agents {
     }
 
     /// Lets the servers of all agents follow the settings, for as long as the core runs.
-    fn follow_settings(&self, riggy: &Riggy) {
+    fn follow_settings(self: &Arc<Self>, riggy: &Riggy) {
         for event in riggy.settings_joined() {
-            if matches!(event, Event::Settings(_)) {
+            if let Event::Settings(settings) = event {
+                if settings.servers.browsing {
+                    let agents = self.clone();
+                    std::thread::spawn(move || agents.programs.learn(&settings.browser));
+                }
                 for connected in self.connected.lock().unwrap().values() {
                     connected.changes.tell();
                 }

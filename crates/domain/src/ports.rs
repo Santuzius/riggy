@@ -5,6 +5,8 @@ use std::io::{BufRead, Write};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use serde_json::Value;
+
 use crate::agent::{AgentId, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::light::SideLight;
@@ -140,6 +142,9 @@ pub trait ToolProgram: Send + Sync {
     fn is_installed(&self) -> bool;
     /// Starts it. It ends when its input is closed, at the latest together with Riggy.
     fn start(&self) -> Result<Pipes, String>;
+    /// The tools it had when it ran last, as it describes them, so that agents do not have to wait until it has started.
+    fn known_tools(&self) -> Option<Vec<Value>>;
+    fn keep_tools(&self, tools: &[Value]);
 }
 
 /// The two ends of a running [`ToolProgram`].

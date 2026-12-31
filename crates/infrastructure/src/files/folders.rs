@@ -36,6 +36,11 @@ pub fn state() -> PathBuf {
     xdg("XDG_STATE_HOME", ".local/state").join("riggy")
 }
 
+/// Riggy's folder for what it can find out again, by default `~/.cache/riggy`.
+pub fn cache() -> PathBuf {
+    xdg("XDG_CACHE_HOME", ".cache").join("riggy")
+}
+
 /// The socket the core listens on: `RIGGY_SOCKET`, or `riggy.sock` in [`runtime`].
 pub fn socket() -> PathBuf {
     std::env::var_os("RIGGY_SOCKET")

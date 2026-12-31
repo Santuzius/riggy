@@ -17,10 +17,12 @@ use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language,
 const READING: &str = include_str!("reading.md");
 const CLICKING: &str = include_str!("clicking.md");
 const SHOWING: &str = include_str!("showing.md");
-/// How long an agent waits for the list of tools. What is not there by then is announced later.
-const LIST: Duration = Duration::from_secs(20);
-/// How long a call waits for a program that still starts.
+/// How long an agent waits for tools that are not known yet. What is not there by then is announced later. Codex gives a server [10 seconds](https://learn.chatgpt.com/docs/extend/mcp) to start.
+const LIST: Duration = Duration::from_secs(8);
+/// How long a call goes on trying while a program still starts. The agent itself waits less at a time.
 const START: Duration = Duration::from_secs(120);
+/// How long a program may take to start for the first time, when it may load parts of itself from the net.
+const LEARNING: Duration = Duration::from_secs(300);
 /// How long the extension of a browser that was just started may take to connect.
 const CONNECTING: Duration = Duration::from_secs(20);
 /// How long to wait for that before a browser that asks for the user's permission counts as the agents' one.
@@ -47,6 +49,8 @@ pub struct Programs {
     browser: Box<dyn AgentBrowser>,
     /// The renderer that runs as long as an agent is connected, and the settings that chose it.
     shared: Mutex<(BrowserSettings, Weak<PassedOn>)>,
+    /// The settings for which [`Programs::learn`] was called last.
+    learned: Mutex<Option<BrowserSettings>>,
 }
 
 impl Programs {
@@ -56,6 +60,31 @@ impl Programs {
             browser_mcp,
             browser,
             shared: Mutex::default(),
+            learned: Mutex::default(),
+        }
+    }
+
+    /// Starts each program once whose tools are not known yet, so that the first agent does not have to wait for them. Returns when they are known or cannot be learned.
+    pub fn learn(&self, settings: &BrowserSettings) {
+        if self
+            .learned
+            .lock()
+            .unwrap()
+            .replace(settings.clone())
+            .as_ref()
+            == Some(settings)
+        {
+            return;
+        }
+        for choice in [&self.renderer, &self.browser_mcp] {
+            let program = choice(settings);
+            if program.known_tools().is_none()
+                && let Some(program) = installed(program)
+            {
+                program.start("Riggy");
+                let _ = program.running(Instant::now() + LEARNING);
+                program.end();
+            }
         }
     }
 
@@ -117,6 +146,29 @@ impl Behind {
         }
     }
 
+    /// All tools as the agent gets them, and whether that may not be the last word. A program whose tools are not known yet gets until `until`.
+    fn tools(&self, until: Instant) -> (Vec<Value>, bool) {
+        let mut tools = Vec::new();
+        let mut more_come = false;
+        for program in self.programs() {
+            let effect = if self.is_browser_mcp(program) {
+                Effect::Anything
+            } else {
+                Effect::Nothing
+            };
+            let (list, may_change) = program.tools(until);
+            more_come |= may_change;
+            tools.extend(list.into_iter().map(|mut tool| {
+                // What the program says itself counts.
+                if tool["annotations"].is_null() {
+                    tool["annotations"] = annotations(effect);
+                }
+                tool
+            }));
+        }
+        (tools, more_come)
+    }
+
     /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
     fn close_tabs(&self) {
         let program = self.browser_mcp.as_ref();
@@ -172,12 +224,21 @@ impl<'a> Browsing<'a> {
         self.behind.lock().unwrap().clone()
     }
 
+    /// The tools behind this server and its own, and whether more may come.
+    fn offered(&self, behind: &Behind, until: Instant) -> (Vec<Value>, bool) {
+        let (mut tools, more_come) = behind.tools(until);
+        if behind.renderer.is_some() {
+            tools.push(show_page_tool(&(self.settings)().speech.languages));
+        }
+        (tools, more_come)
+    }
+
     /// The result of a tool of another program; none if no program has it.
     fn passed_on(&self, behind: &Behind, tool: &str, arguments: &Value) -> Option<Value> {
         behind.start(&self.agent.caller().name);
         let until = Instant::now() + START;
         let mut missing = Vec::new();
-        for program in behind.programs() {
+        for program in behind.programs().filter(|program| program.may_have(tool)) {
             match program.running(until) {
                 Ok(running) if running.has(tool) => {
                     let call = || {
@@ -287,46 +348,20 @@ impl Tools for Browsing<'_> {
             return (Vec::new(), false);
         };
         behind.start(&self.agent.caller().name);
-        let until = Instant::now() + LIST;
-        let mut tools = Vec::new();
-        let mut more_come = false;
-        for program in behind.programs() {
-            match program.running(until) {
-                Ok(running) => {
-                    let effect = if behind.is_browser_mcp(program) {
-                        Effect::Anything
-                    } else {
-                        Effect::Nothing
-                    };
-                    tools.extend(running.tools.iter().map(|tool| {
-                        let mut tool = tool.clone();
-                        // What the program says itself counts.
-                        if tool["annotations"].is_null() {
-                            tool["annotations"] = annotations(effect);
-                        }
-                        tool
-                    }));
-                }
-                Err(Absence::StillStarting) => more_come = true,
-                Err(Absence::Failed(_)) => {}
-            }
-        }
-        if behind.renderer.is_some() {
-            tools.push(show_page_tool(&(self.settings)().speech.languages));
-        }
-        (tools, more_come)
+        self.offered(&behind, Instant::now() + LIST)
     }
 
-    fn all_there(&self) -> bool {
+    fn all_there(&self, told: &[Value]) -> bool {
+        let Some(behind) = self.behind() else {
+            // The agent hears of it from the settings.
+            return false;
+        };
         // Starting ends by itself, one way or the other.
         let until = Instant::now() + Duration::from_secs(3600);
-        let running = |behind: Arc<Behind>| {
-            let programs = behind.programs();
-            programs
-                .filter(|program| program.running(until).is_ok())
-                .count()
-        };
-        self.behind().map_or(0, running) > 0
+        for program in behind.programs() {
+            let _ = program.running(until);
+        }
+        self.offered(&behind, Instant::now()).0 != told
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
@@ -569,6 +604,10 @@ mod tests {
         agent_browser: FakeBrowser,
         /// What `browser` was asked to do, without the questions.
         commands: Arc<Mutex<Vec<String>>>,
+        /// The tools it had when it ran last.
+        known: Mutex<Option<Vec<Value>>>,
+        /// It starts once this is free.
+        held: Mutex<()>,
     }
 
     impl FakeProgram {
@@ -579,6 +618,8 @@ mod tests {
                 starts: AtomicUsize::new(0),
                 agent_browser: FakeBrowser::default(),
                 commands: Arc::default(),
+                known: Mutex::default(),
+                held: Mutex::default(),
             }
         }
     }
@@ -594,6 +635,7 @@ mod tests {
 
         fn start(&self) -> Result<Pipes, String> {
             self.starts.fetch_add(1, Ordering::Relaxed);
+            drop(self.held.lock().unwrap());
             let (requests, input) = std::io::pipe().unwrap();
             let (output, mut answers) = std::io::pipe().unwrap();
             let (tools, agent_browser) = (self.tools, self.agent_browser.clone());
@@ -647,6 +689,18 @@ mod tests {
                 output: Box::new(BufReader::new(output)),
             })
         }
+
+        fn known_tools(&self) -> Option<Vec<Value>> {
+            self.known.lock().unwrap().clone()
+        }
+
+        fn keep_tools(&self, tools: &[Value]) {
+            *self.known.lock().unwrap() = Some(tools.to_vec());
+        }
+    }
+
+    fn named(name: &str) -> Value {
+        json!({ "name": name })
     }
 
     /// Is there for the program once it has been started. The user's own browser always is, and was used last.
@@ -780,6 +834,50 @@ mod tests {
     }
 
     #[test]
+    fn known_tools_are_offered_while_the_programs_still_start() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser", "new"]));
+        renderer.keep_tools(&[named("render_page")]);
+        browser_mcp.keep_tools(&[named("browser")]);
+        let events = FakeEvents::default();
+        let programs = programs(&renderer, &browser_mcp);
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let browsing = Browsing::new(agent, &Settings::default, &programs);
+        let names = |tools: &[Value]| -> Vec<String> {
+            let name = |tool: &Value| tool["name"].as_str().unwrap().to_owned();
+            tools.iter().map(name).collect()
+        };
+        let held = [&renderer, &browser_mcp].map(|program| program.held.lock().unwrap());
+        let (told, more_come) = browsing.tools();
+        assert_eq!(names(&told), ["render_page", "browser", "show_page"]);
+        assert_eq!(told[1]["annotations"]["destructiveHint"], true);
+        assert!(more_come);
+        // Without waiting for either of them.
+        assert_eq!(browsing.call("nowhere", &Value::Null), None);
+        drop(held);
+        // One of them was updated meanwhile.
+        assert!(browsing.all_there(&told));
+        let (told, more_come) = browsing.tools();
+        assert_eq!(names(&told), ["render_page", "browser", "new", "show_page"]);
+        assert!(!more_come && !browsing.all_there(&told));
+        assert_eq!(browser_mcp.known_tools().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn tools_are_learned_once() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        renderer.keep_tools(&[named("render_page")]);
+        let programs = programs(&renderer, &browser_mcp);
+        for _ in 0..2 {
+            programs.learn(&BrowserSettings::default());
+        }
+        assert_eq!(browser_mcp.known_tools().unwrap(), [named("browser")]);
+        let starts = [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
+        assert_eq!(starts, [0, 1]);
+    }
+
+    #[test]
     fn a_slow_call_holds_no_other_up() {
         let renderer = Arc::new(FakeProgram::new(&["slow", "fast"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["other"]));
@@ -815,7 +913,9 @@ mod tests {
         let connected = |id| {
             let agent = Agent::new(&events, AgentId(id), Vec::new());
             let browsing = Browsing::new(agent, &Settings::default, &programs);
-            assert_eq!(browsing.tools().0.len(), 3);
+            // Not always the last word, since the tools are known after the first time.
+            let (tools, _) = browsing.tools();
+            assert!(tools.len() == 3 && !browsing.all_there(&tools));
             browsing
         };
         let starts = || [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));

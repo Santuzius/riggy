@@ -1,24 +1,44 @@
 //! Programs of others that agents reach through Riggy.
 
-use std::io::BufReader;
+use std::io::{self, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 
 use riggy_domain::ports::{Pipes, ToolProgram};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::child::bound_child;
+use crate::files::replace;
 
 pub struct PipedProgram {
     name: &'static str,
     /// The program with its arguments.
     command: Vec<String>,
+    /// Where its tools are kept.
+    folder: PathBuf,
+}
+
+/// The tools of a program in their file. Another command is another program, with other tools.
+#[derive(Serialize, Deserialize)]
+struct Known {
+    command: Vec<String>,
+    tools: Vec<Value>,
 }
 
 impl PipedProgram {
-    pub fn new(name: &'static str, command: Vec<String>) -> Self {
-        Self { name, command }
+    pub fn new(name: &'static str, command: Vec<String>, folder: PathBuf) -> Self {
+        Self {
+            name,
+            command,
+            folder,
+        }
+    }
+
+    fn tools_file(&self) -> PathBuf {
+        self.folder.join(format!("{}.json", self.name))
     }
 }
 
@@ -56,6 +76,25 @@ impl ToolProgram for PipedProgram {
         });
         pipes.recv().map_err(|err| err.to_string())?
     }
+
+    fn known_tools(&self) -> Option<Vec<Value>> {
+        let text = std::fs::read_to_string(self.tools_file()).ok()?;
+        let known: Known = serde_json::from_str(&text).ok()?;
+        (known.command == self.command).then_some(known.tools)
+    }
+
+    fn keep_tools(&self, tools: &[Value]) {
+        let known = Known {
+            command: self.command.clone(),
+            tools: tools.to_vec(),
+        };
+        let written = serde_json::to_string(&known)
+            .map_err(io::Error::from)
+            .and_then(|text| replace(&self.tools_file(), &text));
+        if let Err(err) = written {
+            eprintln!("riggy: cannot keep the tools of {}: {err}", self.name);
+        }
+    }
 }
 
 /// `words` as a command, or the name of the program that is not installed. Programs that the desktop starts often lack the user's own folder in `PATH`, where `uv tool install` puts them.
@@ -92,7 +131,22 @@ mod tests {
     use super::*;
 
     fn program(words: &[&str]) -> PipedProgram {
-        PipedProgram::new("Test", words.iter().map(|&word| word.into()).collect())
+        let folder = std::env::temp_dir().join(format!("riggy-tools-{}", std::process::id()));
+        PipedProgram::new(
+            "Test",
+            words.iter().map(|&word| word.into()).collect(),
+            folder,
+        )
+    }
+
+    #[test]
+    fn the_tools_are_kept_for_this_command_only() {
+        let tools = [serde_json::json!({ "name": "browser" })];
+        assert_eq!(program(&["one"]).known_tools(), None);
+        program(&["one"]).keep_tools(&tools);
+        assert_eq!(program(&["one"]).known_tools().unwrap(), tools);
+        assert_eq!(program(&["one", "more"]).known_tools(), None);
+        std::fs::remove_dir_all(program(&[]).folder).unwrap();
     }
 
     #[test]

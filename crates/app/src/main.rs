@@ -187,7 +187,7 @@ fn mcp_server(server: McpServer) -> Outcome {
 
 /// The programs behind the browser tools.
 fn programs() -> Programs {
-    let program = |name, command| Arc::new(PipedProgram::new(name, command));
+    let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
     Programs::new(
         Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),

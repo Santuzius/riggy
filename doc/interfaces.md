@@ -29,7 +29,9 @@ Every tool of Riggy's servers says what it can change ([hints](https://modelcont
 | `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
 | `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
 
-Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. The core starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
+Tools whose program is missing are not offered. The list comes at once, even while the programs still start, since the core keeps the tools they had the last time in `~/.cache/riggy`; if they have other ones now, the agent hears of it with `notifications/tools/list_changed`. To learn them, the core starts each program once as soon as the tools for web pages are switched on.
+
+Calls run side by side, so a slow page holds no other up. An agent waits at most 50 seconds for a call. What takes longer runs on, and the agent gets the result when it calls again with the same arguments; five minutes after it was ready, such a call starts anew. The core starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
 
 | `show_page` | |
 |---|---|

@@ -2,12 +2,14 @@
 
 use std::fmt::Display;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use riggy_domain::ports::SettingsStore;
 use riggy_domain::settings::{Settings, VoiceModel, WordChange, Words};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
+
+use super::replace;
 
 const NEW_WORDS: &str = include_str!("words.toml");
 /// Those for the large voice model and for the small one.
@@ -152,16 +154,6 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
         return Ok(settings);
     }
     toml::from_str(text)
-}
-
-/// Writes the file in one step, so that a crash or a full disk leaves the old one.
-fn replace(file: &Path, text: &str) -> io::Result<()> {
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let new = file.with_extension("toml.new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(new, file)
 }
 
 #[cfg(test)]

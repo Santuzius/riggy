@@ -49,6 +49,34 @@ impl PassedOn {
         self.program.name()
     }
 
+    /// The tools of the program, and whether that may not be the last word because it still starts. Those it had the last time count until then; if they are not known, it gets until `until`.
+    pub fn tools(&self, until: Instant) -> (Vec<Value>, bool) {
+        let absence = match self.running(Instant::now()) {
+            Ok(running) => return (running.tools.clone(), false),
+            Err(absence) => absence,
+        };
+        let is_starting = matches!(absence, Absence::StillStarting);
+        if let Some(known) = self.program.known_tools() {
+            return (known, is_starting);
+        }
+        match self.running(until) {
+            Ok(running) => (running.tools.clone(), false),
+            Err(Absence::StillStarting) => (Vec::new(), true),
+            Err(Absence::Failed(_)) => (Vec::new(), false),
+        }
+    }
+
+    /// Whether the program has this tool, as far as that is known.
+    pub fn may_have(&self, tool: &str) -> bool {
+        match self.running(Instant::now()) {
+            Ok(running) => running.has(tool),
+            Err(_) => self
+                .program
+                .known_tools()
+                .is_none_or(|known| has(&known, tool)),
+        }
+    }
+
     /// Starts the program unless it runs or starts already. Returns at once.
     pub fn start(self: &Arc<Self>, agent: &str) {
         let mut state = self.state.lock().unwrap();
@@ -67,6 +95,11 @@ impl PassedOn {
                 .program
                 .start()
                 .and_then(|pipes| Running::greeted(pipes, &agent));
+            if let Ok(running) = &started
+                && starting.program.known_tools().as_ref() != Some(&running.tools)
+            {
+                starting.program.keep_tools(&running.tools);
+            }
             let mut state = starting.state.lock().unwrap();
             if matches!(*state, State::Ended) {
                 return;
@@ -158,7 +191,7 @@ impl Running {
     }
 
     pub fn has(&self, tool: &str) -> bool {
-        self.tools.iter().any(|known| known["name"] == tool)
+        has(&self.tools, tool)
     }
 
     /// The result as the program gives it, however long it takes: the agent has a limit of its own.
@@ -183,6 +216,10 @@ impl Running {
     fn end(&self) {
         *self.link.input.lock().unwrap() = Box::new(std::io::sink());
     }
+}
+
+fn has(tools: &[Value], tool: &str) -> bool {
+    tools.iter().any(|known| known["name"] == tool)
 }
 
 /// The listening thread holds the link too, so its input would stay open.
