@@ -127,6 +127,12 @@ for moving in ('camera_ring', 'camera_tube'):
     bpy.data.objects[moving].animation_data_clear()
 bpy.data.objects['camera_ring'].rotation_euler.y = 0
 bpy.context.view_layer.update()
+
+# Give the focus scale its own material so Godot can colour it separately from the fixed index.
+scale = bpy.data.objects['camera_scale'].material_slots[0]
+scale.material = scale.material.copy()
+scale.material.name = 'camera_scale'
+
 for moving in ('camera_ring', 'camera_tube', 'camera_fixed'):
     joined(moving)
 # Of each projector only the place is left from which its light comes.

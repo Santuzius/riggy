@@ -129,7 +129,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 ## Settings
 "Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.
 
-The mascots of Codex and OpenCode have the look of the first one except for two colours, by default those of the agent's logo: the hologram (Codex `#717EFD`, OpenCode `#FFFFFF`), also used for the body lights, the bubble frame and the ring of the tray icon, and the second colour of the body (Codex `#FFFFFF`, OpenCode `#4B4646`). On a light panel a nearly white ring is drawn in grey. What the user changes on the page Avatar is kept as `holo_color` and `paint_secondary` under `[view.agent_colors.codex]` and `[view.agent_colors.opencode]`; size, direction and positions under `[view.agent_places.codex]` and `[view.agent_places.opencode]`, beside those of the first mascot in `[view.mascot]`.
+The mascots of Codex and OpenCode have the look of the first one except for two colours, by default those of the agent's logo: the hologram (Codex `#717EFD`, OpenCode `#FFFFFF`), also used for the body lights, the camera's focus scale, the bubble frame and the ring of the tray icon, and the second colour of the body (Codex `#FFFFFF`, OpenCode `#4B4646`). On a light panel a nearly white ring is drawn in grey. What the user changes on the page Avatar is kept as `holo_color` and `paint_secondary` under `[view.agent_colors.codex]` and `[view.agent_colors.opencode]`; size, direction and positions under `[view.agent_places.codex]` and `[view.agent_places.opencode]`, beside those of the first mascot in `[view.mascot]`.
 
 | Page | Content |
 |---|---|

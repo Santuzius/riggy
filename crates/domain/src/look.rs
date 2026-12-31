@@ -52,13 +52,13 @@ impl TryFrom<String> for Rgb {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
-    /// The hologram and the lights on the body.
+    /// The hologram, the lights on the body and the camera's focus scale.
     pub holo_color: Rgb,
     pub paint_primary: Rgb,
     pub paint_secondary: Rgb,
     pub lid_color: Rgb,
     pub nozzle_color: Rgb,
-    /// Arrows, stickers and the valve.
+    /// Eyelid arrows, the fixed focus index, stickers, the valve and nozzle details.
     pub marking_color: Rgb,
     pub stripe_color: Rgb,
     pub stripe_dark_color: Rgb,

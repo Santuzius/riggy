@@ -4,5 +4,5 @@
 
 [resource]
 shader = ExtResource("shader")
-shader_parameter/is_marking = false
+shader_parameter/follows_body_light = true
 shader_parameter/brightness = 0.7

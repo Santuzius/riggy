@@ -1,11 +1,13 @@
-// What shines on the camera: the light behind the slots in the colour of the hologram, or the scales in that of the markings.
+// The slots and focus scale take the hologram colour. The fixed focus index uses the marking paint.
 shader_type spatial;
 render_mode unshaded;
 #include "look.gdshaderinc"
 
-uniform bool is_marking = false;
+uniform bool use_marking_color = false;
+uniform bool follows_body_light = false;
 uniform float brightness = 0.7;
 
 void fragment() {
-	ALBEDO = brightness * (is_marking ? marking_color : holo_color * body_light_strength);
+	vec3 tint = use_marking_color ? marking_color : holo_color;
+	ALBEDO = brightness * tint * (follows_body_light ? body_light_strength : 1.0);
 }

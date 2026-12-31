@@ -4,5 +4,5 @@
 
 [resource]
 shader = ExtResource("shader")
-shader_parameter/is_marking = true
+shader_parameter/use_marking_color = true
 shader_parameter/brightness = 0.35

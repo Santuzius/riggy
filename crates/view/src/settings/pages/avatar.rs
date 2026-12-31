@@ -47,9 +47,11 @@ pub fn page(desk: SharedDesk) -> Page {
     });
     page.colour("Eyelids", "", |s| &mut s.view.look.lid_color);
     page.colour("Nozzles", "", |s| &mut s.view.look.nozzle_color);
-    page.colour("Markings", "Arrows, stickers and the valve", |s| {
-        &mut s.view.look.marking_color
-    });
+    page.colour(
+        "Markings",
+        "Eyelid arrows, the fixed focus index, stickers, the valve and nozzle details",
+        |s| &mut s.view.look.marking_color,
+    );
     page.colour("Light stripes", "", |s| &mut s.view.look.stripe_color);
     page.colour("Dark stripes", "", |s| &mut s.view.look.stripe_dark_color);
 

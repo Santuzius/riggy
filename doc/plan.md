@@ -549,7 +549,8 @@ Priority still open:
 | Body: primary paint, eyelids | `#212121` |
 | Body: secondary paint | `#763613` |
 | Nozzles, dark stripes | `#0C0C0C` |
-| Arrows, stickers, valve, light stripes | `#FA9708` |
+| Camera focus scale | colour of the hologram |
+| Eyelid arrows, fixed focus index, stickers, valve, nozzle markings, light stripes | `#FA9708` |
 | Plain eyelids, stripes, nozzles | off |
 
 ## States
