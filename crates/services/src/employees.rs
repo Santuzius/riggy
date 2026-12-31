@@ -44,6 +44,8 @@ struct Employee {
     heard: Instant,
     /// How many of its calls and commands wait for a task now.
     waiting: usize,
+    /// It has said that it goes on only after the user has answered, and has not called since.
+    waits_for_user: bool,
 }
 
 /// What an employee says about itself.
@@ -116,6 +118,8 @@ pub struct Outline {
     pub queued: usize,
     /// Whether it asks for a task just now.
     pub waits: bool,
+    /// Whether it goes on with its task only after the user has answered.
+    pub waits_for_user: bool,
     /// How long ago it called last.
     pub silence: Duration,
 }
@@ -171,6 +175,7 @@ impl State {
         if let Some(employee) = self.employee(caller.id) {
             employee.about = about;
             employee.heard = now;
+            employee.waits_for_user = false;
             employee.idle.get_or_insert(now);
             return;
         }
@@ -185,6 +190,7 @@ impl State {
             idle: Some(now),
             heard: now,
             waiting: 0,
+            waits_for_user: false,
         });
     }
 
@@ -321,13 +327,19 @@ impl Employees {
         }
     }
 
-    /// The employee tells how its present task goes. Returns how many more tasks wait for it; an error if it has no task.
-    pub fn progress(&self, id: AgentId, text: String) -> Result<usize, String> {
+    /// The employee tells how its present task goes, and whether it goes on only after the user has answered. Returns how many more tasks wait for it; an error if it has no task.
+    pub fn progress(
+        &self,
+        id: AgentId,
+        text: String,
+        waits_for_user: bool,
+    ) -> Result<usize, String> {
         let mut state = self.state();
         let employee = state.employee(id);
         let employee = employee.ok_or("You do not work for another agent yet")?;
         employee.heard = Instant::now();
         let task = employee.open.clone().ok_or("You have no task")?;
+        employee.waits_for_user = waits_for_user;
         let (name, queued) = (employee.name.clone(), employee.tasks.len());
         state.tell(name, &task, ReportKind::Progress, text);
         self.changed.notify_all();
@@ -375,7 +387,7 @@ impl Employees {
         mine.map(|(_, report)| report).collect()
     }
 
-    /// Waits until a task of the employer with this name has ended, or an employee that has one is silent for `patience`. `hand_over` returns whether the employer has got the news; if not, its reports stay.
+    /// Waits until a task of the employer with this name has ended, or an employee that has one is silent for `patience` without waiting for the user. `hand_over` returns whether the employer has got the news; if not, its reports stay.
     pub fn wait_for(
         &self,
         employer: &str,
@@ -389,8 +401,14 @@ impl Employees {
                 break None;
             }
             let heard = |employee: &&Employee| employee.heard.max(start);
-            let Some(quietest) = state.busy_for(employer).min_by_key(heard) else {
+            if state.busy_for(employer).next().is_none() {
                 break None;
+            }
+            let on_its_own = |employee: &&Employee| !employee.waits_for_user;
+            let busy = state.busy_for(employer).filter(on_its_own);
+            let Some(quietest) = busy.min_by_key(heard) else {
+                state = self.changed.wait_timeout(state, patience).unwrap().0;
+                continue;
             };
             let left = patience.saturating_sub(heard(&quietest).elapsed());
             if left.is_zero() {
@@ -424,6 +442,7 @@ impl Employees {
             task: employee.open.as_ref().map(|task| task.number),
             queued: employee.tasks.len(),
             waits: employee.waiting > 0,
+            waits_for_user: employee.waits_for_user,
             silence: employee.heard.elapsed(),
         };
         state.employees.iter().map(outline).collect()
@@ -497,7 +516,7 @@ mod tests {
             );
             // It may have missed it, as when the user interrupts it.
             assert_eq!(asks(&employees, &codex, None, LONG), Next::Again(task));
-            assert_eq!(employees.progress(codex.id, "Half".into()), Ok(0));
+            assert_eq!(employees.progress(codex.id, "Half".into(), false), Ok(0));
             assert_eq!(
                 employees.reports(main.id, LONG)[0].kind,
                 ReportKind::Progress
@@ -512,7 +531,7 @@ mod tests {
         });
         // Nothing is open any more, so nobody waits.
         assert!(employees.reports(main.id, LONG).is_empty());
-        assert!(employees.progress(codex.id, "More".into()).is_err());
+        assert!(employees.progress(codex.id, "More".into(), false).is_err());
     }
 
     /// What the employer learns that waits this long, whether it takes it or not.
@@ -539,7 +558,7 @@ mod tests {
         assert_eq!(news(&employees, "OpenCode", LONG, true), News::Nothing);
         std::thread::scope(|scope| {
             let waiting = scope.spawn(|| waits(LONG, false));
-            employees.progress(codex.id, "Half".into()).unwrap();
+            employees.progress(codex.id, "Half".into(), false).unwrap();
             std::thread::sleep(SHORT);
             assert!(!waiting.is_finished());
             asks(&employees, &codex, Some("Seven"), Duration::ZERO);
@@ -573,6 +592,30 @@ mod tests {
                 assert_eq!(matches!(news, News::Reports(_)), is_told, "{news:?}");
             });
         }
+    }
+
+    #[test]
+    fn who_waits_for_the_user_is_not_silent() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        asks(&employees, &codex, None, SHORT);
+        let half = employees.progress(codex.id, "Half".into(), true);
+        assert_eq!(half, Ok(0));
+        assert!(employees.outlines()[0].waits_for_user);
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| news(&employees, "Claude Code", SHORT, true));
+            std::thread::sleep(5 * SHORT);
+            assert!(!waiting.is_finished());
+            // Its next call shows that the user has answered.
+            assert!(matches!(
+                asks(&employees, &codex, None, SHORT),
+                Next::Again(_)
+            ));
+            assert_eq!(waiting.join().unwrap(), News::Silent("Codex".into()));
+        });
+        assert!(!employees.outlines()[0].waits_for_user);
     }
 
     #[test]
@@ -711,7 +754,7 @@ mod tests {
             asks(&employees, &codex, None, SHORT),
             Next::Task(_)
         ));
-        assert_eq!(employees.progress(codex.id, "Half".into()), Ok(2));
+        assert_eq!(employees.progress(codex.id, "Half".into(), false), Ok(2));
         assert_eq!(
             employees.reports(main.id, Duration::ZERO),
             [Report {
@@ -764,7 +807,7 @@ mod tests {
             asks(&employees, &codex, None, SHORT),
             Next::Task(_)
         ));
-        employees.progress(codex.id, "Half".into()).unwrap();
+        employees.progress(codex.id, "Half".into(), false).unwrap();
         employees.send(&main, "Codex", "Sort".into()).unwrap();
         employees.left(main.id);
         assert!(employees.reports(main.id, Duration::ZERO).is_empty());

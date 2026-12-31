@@ -6,7 +6,7 @@ use std::time::Duration;
 use riggy_domain::agent::AgentState;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{McpServer, Servers, quoted};
-use riggy_domain::settings::Role;
+use riggy_domain::settings::{Role, Suggestions};
 use riggy_services::employees::{About, Employees, News, Next, Outline, Report, ReportKind, Task};
 use serde_json::{Value, json};
 
@@ -19,6 +19,7 @@ const CALLING: &str = include_str!("calling.md");
 const IN_BACKGROUND: &str = include_str!("in_background.md");
 const ON_THE_LINE: &str = include_str!("on_the_line.md");
 const EMPLOYEE: &str = include_str!("employee.md");
+const COMPACTING: &str = include_str!("employee_compacting.md");
 
 /// How long a call waits. Shorter than agents wait for a call, and than [`super::calls`] does.
 const PATIENCE: Duration = Duration::from_secs(45);
@@ -170,10 +171,10 @@ impl<'a> Delegating<'a> {
             Next::Again(_) | Next::Nothing(_) | Next::Over => {}
         }
         text(match next {
-            Next::Task(task) => handed(&task),
+            Next::Task(task) => self.handed(&task),
             Next::Again(task) => format!(
                 "You have not reported on this task yet. If it is done, call `wait_for_task` again with your `report`.\n\n{}",
-                handed(&task)
+                self.handed(&task)
             ),
             Next::Nothing(idle) if idle >= longest => "No task has come for a long time. Stop waiting and end your turn. Tell the user to write to you when you should wait for tasks again.".into(),
             Next::Nothing(_) => {
@@ -187,11 +188,26 @@ impl<'a> Delegating<'a> {
         })
     }
 
+    /// The task with what counts for every one. Not all agents have read their instructions to the end.
+    fn handed(&self, task: &Task) -> String {
+        let task = handed(task);
+        if (self.settings)().agents.compacting == Suggestions::Off {
+            task
+        } else {
+            format!("{task}\n\n---\n\n{COMPACTING}")
+        }
+    }
+
     fn report_progress(&self, arguments: &Value) -> Value {
         let Some(said) = written(arguments, "text") else {
             return failed("`text` is missing.");
         };
-        match self.employees.progress(self.agent.caller().id, said) {
+        let waits_for_user = arguments["waits_for_user"].as_bool().unwrap_or_default();
+        let id = self.agent.caller().id;
+        match self.employees.progress(id, said, waits_for_user) {
+            Ok(_) if waits_for_user => text(
+                "Delivered. Now ask the user in your message and end your turn. Go on with the task when they have answered.",
+            ),
             Ok(0) => text("Delivered. Go on."),
             Ok(_) => text("Delivered. Go on; more tasks wait for you after this one."),
             Err(reason) => failed(format!("{reason}.")),
@@ -415,6 +431,7 @@ fn outlined(employee: &Outline) -> String {
         task,
         queued,
         waits,
+        waits_for_user,
         silence,
     } = employee;
     let model = if model.is_empty() {
@@ -423,6 +440,9 @@ fn outlined(employee: &Outline) -> String {
         model
     };
     let does = match task {
+        Some(number) if *waits_for_user => {
+            format!("has stopped in task {number} until the user has answered it")
+        }
         Some(number) => format!(
             "works on task {number}, last heard of {} min ago",
             silence.as_secs() / 60
@@ -463,7 +483,13 @@ fn tools(role: Role) -> Vec<Value> {
             tool(
                 "report_progress",
                 "As an employee: tell the agent you work for how the present task goes, or what blocks you. You go on with it.",
-                json!({ "text": string("What it should know.") }),
+                json!({
+                    "text": string("What it should know."),
+                    "waits_for_user": {
+                        "type": "boolean",
+                        "description": "True if you go on only after the user has answered you in your own conversation.",
+                    },
+                }),
                 &["text"],
                 Effect::Riggy,
             ),
@@ -506,14 +532,14 @@ fn tools(role: Role) -> Vec<Value> {
 /// The help of `riggy mcp agents`.
 pub fn help() -> String {
     format!(
-        "riggy mcp agents: MCP server (stdio) with which agents hand work to each other.\n\nUsage: riggy mcp agents [--help]\n\n# Instructions for the employer\n\n{}\n# Instructions for its employees\n\n{EMPLOYEE}",
+        "riggy mcp agents: MCP server (stdio) with which agents hand work to each other.\n\nUsage: riggy mcp agents [--help]\n\n# Instructions for the employer\n\n{}\n# Instructions for its employees\n\n{EMPLOYEE}\n# With every task, if agents suggest compacting\n\n{COMPACTING}",
         instructions(Role::Employer, true, Waiting::InBackground("no `timeout`"))
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use riggy_domain::agent::AgentId;
+    use riggy_domain::agent::{AgentId, Caller};
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
@@ -634,6 +660,38 @@ mod tests {
         let gone = wait_for_tasks(&employees, "Codex", || true);
         assert!(gone.starts_with("No employee called Codex"));
         assert!(wait_for_tasks(&employees, "OpenCode", || false).starts_with("Call"));
+    }
+
+    #[test]
+    fn an_employee_can_stop_for_the_user_between_two_parts() {
+        let (events, employees) = (FakeEvents::default(), Employees::default());
+        let suggestions = std::sync::Mutex::new(Suggestions::SuggestAloud);
+        let present = || {
+            let mut settings = settings(true);
+            settings.agents.compacting = *suggestions.lock().unwrap();
+            settings
+        };
+        let agent = Agent::new(&events, AgentId(2), Vec::new());
+        agent.meet("OpenCode");
+        let server = Delegating::new(agent, &present, &employees, servers());
+        server.call("wait_for_task", &json!({}));
+        let employer = Caller {
+            id: AgentId(1),
+            name: "Claude Code".into(),
+            ancestors: Vec::new(),
+        };
+        let sent = employees.send(&employer, "OpenCode", "Count".into());
+        assert_eq!(sent, Ok(1));
+        let task = || server.call("wait_for_task", &json!({})).unwrap();
+        assert!(said(&task()).ends_with(COMPACTING));
+        *suggestions.lock().unwrap() = Suggestions::Off;
+        assert!(!said(&task()).contains(COMPACTING));
+        let half = json!({ "text": "Half is done.", "waits_for_user": true });
+        let told = server.call("report_progress", &half).unwrap();
+        assert!(said(&told).contains("end your turn"));
+        assert!(server.list().contains("until the user has answered it"));
+        server.call("report_progress", &json!({ "text": "On again." }));
+        assert!(server.list().contains("works on task 1"));
     }
 
     #[test]

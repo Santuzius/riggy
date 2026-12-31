@@ -415,6 +415,11 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- OpenCode 2.7.0 is woken by the end of a background command like Claude Code. A `timeout` that is given stops the command, so it gets none. As an employee it ends its turn and wakes with the next task, however long that takes.
 			- Codex 0.179.0 is not woken. It stays in its turn with one command, where one look lasts up to 5 minutes: 7 minutes needed two or three requests to its model. As an employee it stops after an hour without a task.
 			- Corrected on the way: an employee that had stopped waiting and was asked to go on was told to stop again after its first call.
+		- [x] Compacting between the parts of a task (user, 2026-12-31): when an employee has finished a part and its context is at least about half full, or it cannot tell how full it is, it reports the result so far to the employer, suggests compacting in its chat and with `speak`, and stops. The user compacts or lets it go on.
+			- [x] The employer sees that the employee waits for the user, and does not take the silence for a fault.
+			- [ ] Seen with a real agent in Zed
+		- [x] Each Riggy on its own (user, 2026-12-31; built by Codex): `riggy "OpenCode" show up`, `appear`, `show STATE` and `say` address one Riggy, also before its agent is connected. A click on a tray icon, "View" and "Click-through" in its menu count only for this Riggy; speech stays one switch for all.
+			- An agent's message still wakes its Riggy if "Wake up: With the first AI agent" is on, so one that was clicked away comes back when its agent next has something to say.
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent
 		- Other ways, not taken: Riggy starts the employees itself over ACP; it works, but nobody sees them. With Riggy between Zed and the main agent, employees could be [cards in its thread](https://github.com/zed-industries/zed/pull/66078), which is still behind Zed's switch `acp-beta`.
 	7. [x] A third Riggy for OpenCode (user, 2026-12-31): colour, voice, place on the desktop and tray icon as in 5.
