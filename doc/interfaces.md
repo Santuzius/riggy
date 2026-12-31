@@ -85,7 +85,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 |---|---|
 | Setup | what a new Riggy needs: its voice with the download of the model, the entries for AI agents to copy, where Riggy is seen and when it starts |
 | Speech | voice, tempo, voice effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise, pause, whether and how much other programs get quieter while Riggy speaks (on, 40 %; needs PipeWire with `pw-dump` and `pw-cli`) and whether calls do, too (off), languages, voice model, address of another speech server |
-| Word list | how words are spoken, per language, with a button to hear each; switch for the [default word list](../crates/infrastructure/src/files/default_words.toml) that comes with Riggy. The user's own words win over it, and one with the same text on both sides leaves a default word as it is. |
+| Word list | how words are spoken, per voice model and language, with a button to hear each; switch for the default word list that comes with Riggy ([large model](../crates/infrastructure/src/files/default_words.toml), [small model](../crates/infrastructure/src/files/default_words_small.toml)). The user's own words win over it, and one with the same text on both sides leaves a default word as it is. |
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them and can be turned with the right mouse button; that turns only this one and is not kept |
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
 | Agents | what Riggy tells the agents |
@@ -142,7 +142,7 @@ A click puts Riggy to sleep, voice and view together, or wakes it. The menu of t
 | File | Content |
 |---|---|
 | `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
-| `~/.config/riggy/words.toml` | the user's word list: how words are pronounced, per language. The settings change single entries and leave remarks as they are. The file may be a symbolic link: the settings then change its target. |
+| `~/.config/riggy/words.toml`, `words_small.toml` | the user's word lists for the large and the small voice model: how words are pronounced, per language. The settings change single entries and leave remarks as they are. A file may be a symbolic link: the settings then change its target. `words_small.toml` begins as a copy of `words.toml`, unless that is a link. |
 | `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
 | `~/.local/share/qwentts/models/` | the voice model; files that end in `.part` are not complete yet |
 | `~/.local/state/riggy/speech-server.log` | what the speech server reports |

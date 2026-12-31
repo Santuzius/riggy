@@ -14,7 +14,7 @@ use riggy_domain::ports::{
     AgentBrowser, AgentEvents, Autostart, OtherSounds, SettingsStore, SoundOutput, SpeechServer,
     ViewProgram, VoiceDownload,
 };
-use riggy_domain::settings::{Settings, Stage, View, WordChange};
+use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -165,7 +165,7 @@ impl Riggy {
         let mut present = vec![
             Event::Settings(Box::new(settings.clone())),
             Event::Asleep(self.sleep.lock().unwrap().is_deep()),
-            Event::Words(self.store.words()),
+            Event::Words(self.store.words(settings.speech.model)),
             Event::Offer(self.offer.lock().unwrap().clone()),
             Event::Shown(sessions.present()),
             Event::Monitors(sessions.contents()),
@@ -269,7 +269,7 @@ impl Riggy {
     pub fn open_settings(&self) {
         // A window that is open already comes to the front.
         self.audience.tell(&Event::OpenSettings);
-        self.audience.tell(&Event::Words(self.store.words()));
+        self.tell_words(self.settings().speech.model);
         let view = self.in_effect().view;
         if view.shown.is_room() {
             *self.settings_asked.lock().unwrap() = Some(Instant::now());
@@ -358,13 +358,18 @@ impl Riggy {
         }
     }
 
-    /// Changes the word list and keeps it.
+    /// Changes the word list of the present voice model and keeps it.
     pub fn change_word(&self, change: &WordChange) {
-        if let Err(err) = self.store.change_word(change) {
+        let model = self.settings().speech.model;
+        if let Err(err) = self.store.change_word(model, change) {
             self.audience.tell(&Event::Trouble(err));
         }
         // Also after a mistake, so that nobody shows what was not kept.
-        self.audience.tell(&Event::Words(self.store.words()));
+        self.tell_words(model);
+    }
+
+    fn tell_words(&self, model: VoiceModel) {
+        self.audience.tell(&Event::Words(self.store.words(model)));
     }
 
     /// Tells the audience what has changed since it was told last without the user doing anything in Riggy.
@@ -424,6 +429,9 @@ impl Riggy {
         if settings != before {
             let settings = Box::new(settings.clone());
             self.audience.tell(&Event::Settings(settings));
+        }
+        if settings.speech.model != before.speech.model {
+            self.tell_words(settings.speech.model);
         }
         if settings.view.shown != before.view.shown {
             *self.last_view.lock().unwrap() = if settings.view.shown == View::Off {
@@ -514,9 +522,10 @@ impl Riggy {
         if let ServerState::Failed(reason) = self.server.state() {
             return Err(Silence::NoVoice(reason));
         }
-        let mut words = self.store.words().remove(&language).unwrap_or_default();
+        let mut words = self.store.words(speech.model);
+        let mut words = words.remove(&language).unwrap_or_default();
         if speech.default_words {
-            let defaults = self.store.default_words().remove(&language);
+            let defaults = self.store.default_words(speech.model).remove(&language);
             words = with_defaults(words, defaults.unwrap_or_default());
         }
         let spoken = spoken_text(text, language, &words);
@@ -655,13 +664,16 @@ mod tests {
 
     fn scene(endless: bool) -> Scene {
         let store = Arc::new(FakeStore {
-            words: Mutex::new(
-                [(
-                    Language::English,
-                    [("GIF".to_string(), "jiff".to_string())].into(),
-                )]
-                .into(),
-            ),
+            words: [
+                Mutex::new(
+                    [(
+                        Language::English,
+                        [("GIF".to_string(), "jiff".to_string())].into(),
+                    )]
+                    .into(),
+                ),
+                Mutex::default(),
+            ],
             ..Default::default()
         });
         store.settings.lock().unwrap().speech.pause = 0.0;
@@ -1157,6 +1169,39 @@ mod tests {
     }
 
     #[test]
+    fn each_voice_model_speaks_with_its_own_words() {
+        let Scene {
+            riggy,
+            server,
+            store,
+            ..
+        } = scene(false);
+        let words = |sound: &str| {
+            let words = BTreeMap::from([("NixOS".to_string(), sound.to_string())]);
+            Words::from([(Language::English, words)])
+        };
+        *store.words[VoiceModel::Small as usize].lock().unwrap() = words("Nix O S");
+        *store.default_words[VoiceModel::Large as usize]
+            .lock()
+            .unwrap() = words("Nix-OS");
+        let events = riggy.view_joined();
+        for model in [VoiceModel::Large, VoiceModel::Small] {
+            riggy.change_settings(|settings| settings.speech.model = model);
+            let played = riggy.say("NixOS", Language::English).unwrap();
+            let _ = played.recv_timeout(Duration::from_secs(5));
+        }
+        let said = server.said.lock().unwrap();
+        let texts: Vec<&str> = said.iter().map(|said| said.text.as_str()).collect();
+        assert_eq!(texts, ["Nix-OS.", "Nix O S."]);
+        // The settings show the list of the new model.
+        let told = events.try_iter().filter_map(|event| match event {
+            Event::Words(words) => Some(words),
+            _ => None,
+        });
+        assert_eq!(told.last(), Some(words("Nix O S")));
+    }
+
+    #[test]
     fn the_default_words_count_unless_they_are_off() {
         let Scene {
             riggy,
@@ -1165,7 +1210,7 @@ mod tests {
             ..
         } = scene(false);
         let words = BTreeMap::from([("Geizhals".to_string(), "Gaizehals".to_string())]);
-        *store.default_words.lock().unwrap() = Words::from([(Language::English, words)]);
+        *store.default_words[0].lock().unwrap() = Words::from([(Language::English, words)]);
         for is_on in [true, false] {
             riggy.change_settings(|settings| settings.speech.default_words = is_on);
             let played = riggy.say("Geizhals", Language::English).unwrap();

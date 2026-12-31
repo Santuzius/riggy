@@ -1,16 +1,18 @@
-//! The user's files in `~/.config/riggy/`: `settings.toml`, written by Riggy, and `words.toml`, written by the user.
+//! The user's files in `~/.config/riggy/`: `settings.toml`, written by Riggy, and the word lists, written by the user: `words.toml` for the large voice model and `words_small.toml` for the small one.
 
 use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use riggy_domain::ports::SettingsStore;
-use riggy_domain::settings::{Settings, WordChange, Words};
+use riggy_domain::settings::{Settings, VoiceModel, WordChange, Words};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
 const NEW_WORDS: &str = include_str!("words.toml");
+/// Those for the large voice model and for the small one.
 const DEFAULT_WORDS: &str = include_str!("default_words.toml");
+const DEFAULT_WORDS_SMALL: &str = include_str!("default_words_small.toml");
 
 pub struct SettingsFiles {
     folder: PathBuf,
@@ -25,8 +27,21 @@ impl SettingsFiles {
         self.folder.join("settings.toml")
     }
 
-    fn words_file(&self) -> PathBuf {
-        self.folder.join("words.toml")
+    fn words_file(&self, model: VoiceModel) -> PathBuf {
+        self.folder.join(match model {
+            VoiceModel::Large => "words.toml",
+            VoiceModel::Small => "words_small.toml",
+        })
+    }
+
+    /// What a word list begins with. There was one list for both models once, so nobody shall lose the words from there; one that is a link belongs to the large model.
+    fn first_words(&self, model: VoiceModel) -> String {
+        let before = self.words_file(VoiceModel::Large);
+        let before = match model {
+            VoiceModel::Small if !before.is_symlink() => std::fs::read_to_string(before).ok(),
+            _ => None,
+        };
+        before.unwrap_or_else(|| NEW_WORDS.into())
     }
 }
 
@@ -60,32 +75,37 @@ impl SettingsStore for SettingsFiles {
             .map_err(|err| format!("cannot write the settings: {err}"))
     }
 
-    fn words(&self) -> Words {
-        let file = self.words_file();
-        match std::fs::read_to_string(&file) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
-                eprintln!("riggy: {}: {err}", file.display());
-                Words::new()
-            }),
+    fn words(&self, model: VoiceModel) -> Words {
+        let file = self.words_file(model);
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            // A link whose target is away for the moment stays.
+            Err(_) if file.is_symlink() => return Words::new(),
             Err(_) => {
-                // A link whose target is away for the moment stays.
-                if !file.is_symlink() {
-                    let _ = replace(&file, NEW_WORDS);
-                }
-                Words::new()
+                let text = self.first_words(model);
+                let _ = replace(&file, &text);
+                text
             }
-        }
+        };
+        toml::from_str(&text).unwrap_or_else(|err| {
+            eprintln!("riggy: {}: {err}", file.display());
+            Words::new()
+        })
     }
 
-    fn default_words(&self) -> Words {
-        toml::from_str(DEFAULT_WORDS).unwrap_or_else(|err| {
+    fn default_words(&self, model: VoiceModel) -> Words {
+        let text = match model {
+            VoiceModel::Large => DEFAULT_WORDS,
+            VoiceModel::Small => DEFAULT_WORDS_SMALL,
+        };
+        toml::from_str(text).unwrap_or_else(|err| {
             eprintln!("riggy: the default word list: {err}");
             Words::new()
         })
     }
 
-    fn change_word(&self, change: &WordChange) -> Result<(), String> {
-        let mut file = self.words_file();
+    fn change_word(&self, model: VoiceModel, change: &WordChange) -> Result<(), String> {
+        let mut file = self.words_file(model);
         if file.is_symlink() {
             // The list may be kept elsewhere: the target changes, and the link stays.
             file = std::fs::canonicalize(&file)
@@ -94,7 +114,7 @@ impl SettingsStore for SettingsFiles {
         let fault = |err: &dyn Display| format!("Cannot change {}: {err}", file.display());
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => NEW_WORDS.into(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => self.first_words(model),
             Err(err) => return Err(fault(&err)),
         };
         let mut list: DocumentMut = text.parse().map_err(|err| fault(&err))?;
@@ -150,6 +170,9 @@ mod tests {
     use riggy_domain::settings::{Bubbles, View};
 
     use super::*;
+
+    const LARGE: VoiceModel = VoiceModel::Large;
+    const SMALL: VoiceModel = VoiceModel::Small;
 
     /// A store in a folder of its own for each test.
     fn store(test: &str) -> SettingsFiles {
@@ -227,8 +250,10 @@ mod tests {
     }
 
     #[test]
-    fn the_default_word_list_can_be_read() {
-        assert!(toml::from_str::<Words>(DEFAULT_WORDS).is_ok());
+    fn the_default_word_lists_can_be_read() {
+        for text in [DEFAULT_WORDS, DEFAULT_WORDS_SMALL] {
+            assert!(toml::from_str::<Words>(text).is_ok());
+        }
     }
 
     #[cfg(unix)]
@@ -237,54 +262,92 @@ mod tests {
         let store = store("linked");
         let kept = store.folder.join("elsewhere.toml");
         std::fs::create_dir_all(&store.folder).unwrap();
-        std::os::unix::fs::symlink(&kept, store.words_file()).unwrap();
+        std::os::unix::fs::symlink(&kept, store.words_file(LARGE)).unwrap();
         let change = WordChange {
             language: Language::English,
             written: "nginx".into(),
             spoken: Some("engine X".into()),
         };
         // While the target is away, nothing takes the place of the link.
-        assert!(store.words().is_empty());
-        assert!(store.change_word(&change).is_err());
-        assert!(store.words_file().is_symlink());
+        assert!(store.words(LARGE).is_empty());
+        assert!(store.change_word(LARGE, &change).is_err());
+        assert!(store.words_file(LARGE).is_symlink());
 
         std::fs::write(&kept, NEW_WORDS).unwrap();
-        store.change_word(&change).unwrap();
-        assert!(store.words_file().is_symlink());
+        store.change_word(LARGE, &change).unwrap();
+        assert!(store.words_file(LARGE).is_symlink());
         assert!(!kept.is_symlink());
-        assert_eq!(store.words()[&Language::English]["nginx"], "engine X");
+        assert_eq!(store.words(LARGE)[&Language::English]["nginx"], "engine X");
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 
     #[test]
     fn the_word_list_starts_with_an_explanation() {
         let store = store("words");
-        assert!(store.words().is_empty());
+        assert!(store.words(LARGE).values().all(|words| words.is_empty()));
         std::fs::write(
-            store.words_file(),
+            store.words_file(LARGE),
             format!("{NEW_WORDS}\nnginx = \"Engine X\""),
         )
         .unwrap();
-        assert_eq!(store.words()[&Language::German]["nginx"], "Engine X");
+        assert_eq!(store.words(LARGE)[&Language::German]["nginx"], "Engine X");
 
         let change = |language, written: &str, spoken: Option<&str>| {
             let (written, spoken) = (written.into(), spoken.map(Into::into));
             store
-                .change_word(&WordChange {
-                    language,
-                    written,
-                    spoken,
-                })
+                .change_word(
+                    LARGE,
+                    &WordChange {
+                        language,
+                        written,
+                        spoken,
+                    },
+                )
                 .unwrap();
         };
         change(Language::French, "l'API v2", Some("l'A P I"));
         change(Language::German, "nginx", None);
-        let words = store.words();
+        let words = store.words(LARGE);
         assert_eq!(words[&Language::French]["l'API v2"], "l'A P I");
         assert!(words[&Language::German].is_empty());
         // The user's own remarks stay.
-        let text = std::fs::read_to_string(store.words_file()).unwrap();
+        let text = std::fs::read_to_string(store.words_file(LARGE)).unwrap();
         assert!(text.starts_with("# How Riggy"));
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
+    fn each_voice_model_has_a_word_list_of_its_own() {
+        let store = store("models");
+        let change = |model, spoken: &str| {
+            let change = WordChange {
+                language: Language::English,
+                written: "NixOS".into(),
+                spoken: Some(spoken.into()),
+            };
+            store.change_word(model, &change).unwrap();
+        };
+        let spoken = |model| store.words(model)[&Language::English]["NixOS"].clone();
+        change(LARGE, "Nix-OS");
+        // The words from the time of a single list stay.
+        assert_eq!(spoken(SMALL), "Nix-OS");
+        change(SMALL, "Nix O S");
+        assert_eq!(
+            (spoken(LARGE), spoken(SMALL)),
+            ("Nix-OS".into(), "Nix O S".into())
+        );
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_word_list_is_only_for_the_large_model() {
+        let store = store("one-link");
+        std::fs::create_dir_all(&store.folder).unwrap();
+        let kept = store.folder.join("elsewhere.toml");
+        std::fs::write(&kept, DEFAULT_WORDS).unwrap();
+        std::os::unix::fs::symlink(&kept, store.words_file(LARGE)).unwrap();
+        assert!(store.words(SMALL).values().all(|words| words.is_empty()));
         std::fs::remove_dir_all(store.folder).unwrap();
     }
 }

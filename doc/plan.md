@@ -255,7 +255,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	1. [x] App icon with a dark dot on white, like the tray icon on a light panel, instead of a white dot on black
 	2. [x] How strongly Riggy moves in place (floating, swaying, looking around) can be set on the page "Avatar" (formerly "Riggy"), from 0 to 150 %; 70 % of the designed movement by default. The eyelids and the nod at `done` stay as designed.
 	3. [x] Riggy has the same light in the room and on the settings monitor as on the desktop. Its live copies of the room's lamps are gone.
-	4. [x] On a light desktop Riggy looked too dark next to the bright windows, although its light was the same. It gets 2.5 times the light there (`light_on_light` in `godot/desktop.tscn`) and follows the theme while it runs. In the room it gets 1.6 times; every room has a value of its own (`riggy_light`). The settings are always dark, so Riggy keeps the usual light there.
+	4. [x] On a light desktop Riggy looked too dark next to the bright windows, although its light was the same. It gets 2.5 times the light there (`light_on_light` in `godot/avatars/studio.tscn`) and follows the theme while it runs. In the room it gets 1.6 times; every room has a value of its own (`riggy_light`). The settings follow their own colours (point 11.49).
 	5. [x] `RIGGY_STILL` lets Riggy stand still in its default pose, for test pictures that can be compared.
 	6. [x] Option "Light from the desktop" on the page "View", off by default: Riggy also gets soft light from the sides in the colours of what is next to it on the screen, as behind some TVs. On Plasma through KWin's `CaptureArea` (no dialog, no symbol for screen sharing), hidden on desktops without it. Only average colours are used, no picture is kept.
 	7. [x] The lamps of the room light Riggy too: Blender measures the light at each of its spots, and Riggy gets it from the sides in the same way (`room_light` in the layout). Its own lights are weaker there in return.
@@ -335,6 +335,9 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	46. [x] Calls stay as loud as they are while Riggy speaks, unless the user switches on "Make calls quieter too". A program that uses the microphone counts as a call.
 	47. [x] Following the mouse pointer has a setting of its own, "Following the pointer" on the page "View", and does not depend on "Movement in place" any more. By default Riggy turns about a third faster to the pointer than before, and as far as before.
 	48. [x] Strength of the voice effect, from 25 to 150 %, kept for each effect: a slider below "Voice effect" on the page "Speech". At 100 % the effects sound as before.
+	49. [x] The Riggy on the page "Avatar" gets the light of a light or dark ground like the one on the desktop, from the same code (`avatar/studio.rs`), and first looks to where Riggy looks on the desktop. It floats on, since "Movement in place" is set on this page, but does not follow the pointer.
+	50. [x] Each voice model has word lists of its own, both the default one and the user's, since the two read words differently. The page "Word list" shows those of the chosen model.
+		- [x] `default_words_small.toml` begins empty. The author fills and commits it, like the list for the large model.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

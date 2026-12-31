@@ -11,7 +11,7 @@ use crate::light::SideLight;
 use crate::messages::{Answer, Event, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{
-    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, WordChange, Words,
+    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
 use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
@@ -33,12 +33,12 @@ pub trait SettingsStore: Send + Sync {
     fn settings(&self) -> Result<Settings, String>;
     /// What was kept before and cannot be read is put aside, not lost.
     fn keep(&self, settings: &Settings) -> Result<(), String>;
-    /// The user's own word list. It is read each time, since the user may edit it at any moment.
-    fn words(&self) -> Words;
-    /// The word list that comes with Riggy.
-    fn default_words(&self) -> Words;
-    /// Changes one entry of the word list and leaves everything else in it as it is.
-    fn change_word(&self, change: &WordChange) -> Result<(), String>;
+    /// The user's own word list for this voice model, since each reads words differently. It is read each time, since the user may edit it at any moment.
+    fn words(&self, model: VoiceModel) -> Words;
+    /// The word list for it that comes with Riggy.
+    fn default_words(&self, model: VoiceModel) -> Words;
+    /// Changes one entry of the user's list for this model and leaves everything else in it as it is.
+    fn change_word(&self, model: VoiceModel, change: &WordChange) -> Result<(), String>;
 }
 
 /// The program that shows Riggy.

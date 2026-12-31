@@ -1,4 +1,4 @@
-//! The user's own word list: how names, abbreviations and foreign words are spoken.
+//! The user's own word list for the present voice model: how names, abbreviations and foreign words are spoken.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -9,13 +9,23 @@ use godot::classes::{HBoxContainer, LineEdit, VBoxContainer};
 use godot::prelude::*;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Request;
-use riggy_domain::settings::WordChange;
+use riggy_domain::settings::{VoiceModel, WordChange};
 
 use crate::settings::rows::{Page, SharedDesk, button, field, label, option_button, when_finished};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     let shown = Rc::new(Cell::new(Language::English));
+
+    let mut whose = label("", "Hint");
+    page.add(&whose);
+    page.keep_fresh(move |state| {
+        let (this, other) = match state.settings().speech.model {
+            VoiceModel::Large => ("large", "small"),
+            VoiceModel::Small => ("small", "large"),
+        };
+        whose.set_text(&format!("These words count for the {this} voice model. The {other} one reads words differently, so it has lists of its own; choose the model on the page \"Speech\"."));
+    });
 
     page.group("Default words");
     page.switch(

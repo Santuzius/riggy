@@ -10,7 +10,7 @@ use riggy_domain::ports::{
     ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{
-    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, WordChange, Words,
+    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
 use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
@@ -18,8 +18,9 @@ use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFile
 #[derive(Default)]
 pub struct FakeStore {
     pub settings: Mutex<Settings>,
-    pub words: Mutex<Words>,
-    pub default_words: Mutex<Words>,
+    /// For the large model and for the small one.
+    pub words: [Mutex<Words>; 2],
+    pub default_words: [Mutex<Words>; 2],
 }
 
 impl SettingsStore for FakeStore {
@@ -32,16 +33,16 @@ impl SettingsStore for FakeStore {
         Ok(())
     }
 
-    fn words(&self) -> Words {
-        self.words.lock().unwrap().clone()
+    fn words(&self, model: VoiceModel) -> Words {
+        self.words[model as usize].lock().unwrap().clone()
     }
 
-    fn default_words(&self) -> Words {
-        self.default_words.lock().unwrap().clone()
+    fn default_words(&self, model: VoiceModel) -> Words {
+        self.default_words[model as usize].lock().unwrap().clone()
     }
 
-    fn change_word(&self, change: &WordChange) -> Result<(), String> {
-        let mut words = self.words.lock().unwrap();
+    fn change_word(&self, model: VoiceModel, change: &WordChange) -> Result<(), String> {
+        let mut words = self.words[model as usize].lock().unwrap();
         let words = words.entry(change.language).or_default();
         match &change.spoken {
             Some(spoken) => words.insert(change.written.clone(), spoken.clone()),
