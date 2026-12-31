@@ -401,6 +401,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Roles (user, 2026-12-31): the **employer** hands out tasks, its **employees** do them. Each agent learns its role and gets only the tools for it, so Codex or OpenCode cannot hire Claude Code. Claude Code is the employer until another one is chosen in Agents.
 		- [x] Switch "Linear workflow", on by default (user, 2026-12-31): the employer gives out one task, waits for the report and does nothing else meanwhile, so that the user can follow. Switched off, employer and employees may work at the same time. It is an instruction, not a lock. More complex ways of working come once this one has proven itself.
 		- [x] Tried with the real OpenCode and DeepSeek in a core of its own: it did a task, and when asked to hand one to Claude Code it found no tool for that and said so
+		- [x] An employee without a task shows "waiting", also if it has just said that it is working (user, 2026-12-31): Riggy sets the state when it asks for a task, and the instructions say so too
 		- [ ] Tried out by the user in Zed with real tasks: how well DeepSeek does them, and how much of the main agent's limit it saves, since the main agent has to check the result
 		- [ ] What waiting costs an employee and, in the linear workflow, the employer: their models read their context again at every call; perhaps longer calls or a hook
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent

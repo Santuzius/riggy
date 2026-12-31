@@ -62,12 +62,18 @@ impl<'a> Delegating<'a> {
         let report = written(arguments, "report");
         let caller = self.agent.caller();
         let shows = |state, text| self.agent.events.helps(&caller, state, text);
-        if let Some(task) = self.employees.task(caller.id).filter(|_| report.is_some()) {
-            let Task { number, sender, .. } = task;
-            let done = format!("Task {number} for {sender} is done.");
-            shows(AgentState::Waiting, done);
-        } else if self.agent.events.last_said(&caller).is_none() {
-            shows(AgentState::Waiting, "Ready for tasks.".into());
+        let said = self.agent.events.last_said(&caller).map(|said| said.state);
+        match self.employees.task(caller.id) {
+            Some(Task { number, sender, .. }) if report.is_some() => {
+                let done = format!("Task {number} for {sender} is done.");
+                shows(AgentState::Waiting, done);
+            }
+            Some(_) => {}
+            // Agents like to tell the user that they are working, and then wait.
+            None if said != Some(AgentState::Waiting) => {
+                shows(AgentState::Waiting, "Ready for tasks.".into());
+            }
+            None => {}
         }
         let next = self.employees.next(&caller, about, report, self.patience);
         match &next {
@@ -432,6 +438,25 @@ mod tests {
             "Works on task 1 for Claude Code.",
             "Task 1 for Claude Code is done."
         ]));
+    }
+
+    #[test]
+    fn an_employee_without_a_task_waits_whatever_it_has_said() {
+        let (events, employees) = (FakeEvents::default(), Employees::default());
+        let present = || settings(true);
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        agent.meet("OpenCode");
+        let server = Delegating {
+            patience: Duration::ZERO,
+            ..Delegating::new(agent, &present, &employees)
+        };
+        let greeting = (AgentState::Working, "I work for Riggy now.".to_owned());
+        events.helped.lock().unwrap().push(greeting.clone());
+        for _ in 0..2 {
+            server.call("wait_for_task", &json!({})).unwrap();
+        }
+        let ready = (AgentState::Waiting, "Ready for tasks.".to_owned());
+        assert_eq!(*events.helped.lock().unwrap(), [greeting, ready]);
     }
 
     #[test]

@@ -430,6 +430,7 @@ fn agent_name(name: &str) -> String {
 #[cfg(test)]
 mod fakes {
     use std::io::{BufReader, PipeReader, PipeWriter};
+    use std::time::Duration;
 
     use riggy_domain::agent::{AgentState, Message, Page, Said};
     use riggy_domain::messages::Answer;
@@ -493,7 +494,11 @@ mod fakes {
         }
 
         fn last_said(&self, _: &Caller) -> Option<Said> {
-            None
+            let helped = self.helped.lock().unwrap();
+            helped.last().map(|(state, _)| Said {
+                state: *state,
+                ago: Duration::ZERO,
+            })
         }
 
         fn helps(&self, _: &Caller, state: AgentState, text: String) {
