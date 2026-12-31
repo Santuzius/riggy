@@ -17,9 +17,16 @@ pub struct Employees {
 struct State {
     employees: Vec<Employee>,
     /// For the agents that have sent the tasks, the oldest first.
-    reports: Vec<(AgentId, Report)>,
+    reports: Vec<(Sender, Report)>,
     /// How many tasks there have been.
     tasks: u32,
+}
+
+/// The agent that has sent a task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sender {
+    id: AgentId,
+    name: String,
 }
 
 struct Employee {
@@ -85,6 +92,17 @@ pub enum ReportKind {
     Left,
 }
 
+/// Why an employer need not wait any longer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    /// A task is done, or its employee has left. What the employees have told meanwhile is there too.
+    Reports(Vec<Report>),
+    /// This employee has a task and has not called for long.
+    Silent(String),
+    /// Nobody has a task from this employer, and there are no reports.
+    Nothing,
+}
+
 /// An employee as other agents see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outline {
@@ -111,6 +129,21 @@ impl State {
         employees.any(|employee| {
             let mut tasks = employee.open.iter().chain(&employee.tasks);
             tasks.any(|task| task.from == Some(id))
+        })
+    }
+
+    /// Whether a report for the employer with this name ends a task.
+    fn has_ended(&self, employer: &str) -> bool {
+        let mut reports = self.reports.iter();
+        reports
+            .any(|(sender, report)| sender.name == employer && report.kind != ReportKind::Progress)
+    }
+
+    /// The employees with tasks from the employer with this name.
+    fn busy_for(&self, employer: &str) -> impl Iterator<Item = &Employee> {
+        self.employees.iter().filter(move |employee| {
+            let mut tasks = employee.open.iter().chain(&employee.tasks);
+            tasks.any(|task| task.from.is_some() && task.sender == employer)
         })
     }
 
@@ -143,8 +176,12 @@ impl State {
     }
 
     fn tell(&mut self, employee: String, task: &Task, kind: ReportKind, text: String) {
-        let Some(sender) = task.from else {
+        let Some(id) = task.from else {
             return;
+        };
+        let sender = Sender {
+            id,
+            name: task.sender.clone(),
         };
         let report = Report {
             task: task.number,
@@ -268,14 +305,50 @@ impl Employees {
     /// The reports for this agent that it has not got yet. If there are none it waits for one, at most this long and only while an employee has a task of its own.
     pub fn reports(&self, id: AgentId, patience: Duration) -> Vec<Report> {
         let has_to_wait = |state: &mut State| {
-            state.work_for(id) && state.reports.iter().all(|(whose, _)| *whose != id)
+            state.work_for(id) && state.reports.iter().all(|(sender, _)| sender.id != id)
         };
         let (mut state, _) = self
             .changed
             .wait_timeout_while(self.state(), patience, has_to_wait)
             .unwrap();
-        let mine = state.reports.extract_if(.., |(whose, _)| *whose == id);
+        let mine = state.reports.extract_if(.., |(sender, _)| sender.id == id);
         mine.map(|(_, report)| report).collect()
+    }
+
+    /// Waits until a task of the employer with this name has ended, or an employee that has one is silent for `patience`. `hand_over` returns whether the employer has got the news; if not, its reports stay.
+    pub fn wait_for(
+        &self,
+        employer: &str,
+        patience: Duration,
+        hand_over: impl FnOnce(&News) -> bool,
+    ) {
+        let start = Instant::now();
+        let mut state = self.state();
+        let silent = loop {
+            if state.has_ended(employer) {
+                break None;
+            }
+            let heard = |employee: &&Employee| employee.heard.max(start);
+            let Some(quietest) = state.busy_for(employer).min_by_key(heard) else {
+                break None;
+            };
+            let left = patience.saturating_sub(heard(&quietest).elapsed());
+            if left.is_zero() {
+                break Some(quietest.name.clone());
+            }
+            state = self.changed.wait_timeout(state, left).unwrap().0;
+        };
+        let is_mine = |(sender, _): &(Sender, Report)| sender.name == employer;
+        let mine = state.reports.iter().filter(|report| is_mine(report));
+        let reports: Vec<_> = mine.map(|(_, report)| report.clone()).collect();
+        let news = match silent {
+            Some(employee) => News::Silent(employee),
+            None if reports.is_empty() => News::Nothing,
+            None => News::Reports(reports),
+        };
+        if hand_over(&news) && matches!(news, News::Reports(_)) {
+            state.reports.retain(|report| !is_mine(report));
+        }
     }
 
     /// Whether tasks of this agent are open or wait to be begun.
@@ -315,7 +388,7 @@ impl Employees {
                 open.from = None;
             }
         }
-        state.reports.retain(|(whose, _)| *whose != id);
+        state.reports.retain(|(sender, _)| sender.id != id);
         self.changed.notify_all();
     }
 }
@@ -380,6 +453,66 @@ mod tests {
         // Nothing is open any more, so nobody waits.
         assert!(employees.reports(main.id, LONG).is_empty());
         assert!(employees.progress(codex.id, "More".into()).is_err());
+    }
+
+    /// What the employer learns that waits this long, whether it takes it or not.
+    fn news(employees: &Employees, employer: &str, patience: Duration, is_taken: bool) -> News {
+        let mut news = None;
+        employees.wait_for(employer, patience, |found| {
+            news = Some(found.clone());
+            is_taken
+        });
+        news.unwrap()
+    }
+
+    #[test]
+    fn an_employer_waits_for_the_end_of_a_task_and_gets_everything_then() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let waits = |patience, is_taken| news(&employees, "Claude Code", patience, is_taken);
+        assert_eq!(waits(LONG, true), News::Nothing);
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        // Nobody has begun it.
+        assert_eq!(waits(SHORT, true), News::Silent("Codex".into()));
+        asks(&employees, &codex, None, Duration::ZERO);
+        assert_eq!(news(&employees, "OpenCode", LONG, true), News::Nothing);
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| waits(LONG, false));
+            employees.progress(codex.id, "Half".into()).unwrap();
+            std::thread::sleep(SHORT);
+            assert!(!waiting.is_finished());
+            asks(&employees, &codex, Some("Seven"), Duration::ZERO);
+            let News::Reports(reports) = waiting.join().unwrap() else {
+                panic!("no reports");
+            };
+            let texts: Vec<_> = reports.iter().map(|report| report.text.as_str()).collect();
+            assert_eq!(texts, ["Half", "Seven"]);
+        });
+        // The first one did not get it.
+        assert!(matches!(waits(LONG, true), News::Reports(reports) if reports.len() == 2));
+        assert_eq!(waits(LONG, true), News::Nothing);
+    }
+
+    #[test]
+    fn an_employer_need_not_wait_for_who_has_left() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let begin = || {
+            asks(&employees, &codex, None, Duration::ZERO);
+            employees.send(&main, "Codex", "Count".into()).unwrap();
+        };
+        for (who, is_told) in [(codex.id, true), (main.id, false)] {
+            begin();
+            std::thread::scope(|scope| {
+                let waiting = scope.spawn(|| news(&employees, "Claude Code", LONG, true));
+                std::thread::sleep(SHORT);
+                assert!(!waiting.is_finished());
+                employees.left(who);
+                let news = waiting.join().unwrap();
+                assert_eq!(matches!(news, News::Reports(_)), is_told, "{news:?}");
+            });
+        }
     }
 
     #[test]

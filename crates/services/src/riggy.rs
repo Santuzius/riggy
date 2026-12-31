@@ -331,7 +331,7 @@ impl Riggy {
 
     /// Tells the agent about these servers with its own command, and the audience what became of it.
     pub fn enter(&self, agent: AgentProgram, servers: &[McpServer]) {
-        let starts = self.offer.lock().unwrap().servers.clone();
+        let starts = self.servers();
         let name = agent.name();
         let mut kept = Vec::new();
         for &server in servers {
@@ -378,6 +378,11 @@ impl Riggy {
 
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
+    }
+
+    /// How agents start its MCP servers.
+    pub fn servers(&self) -> Servers {
+        self.offer.lock().unwrap().servers.clone()
     }
 
     /// The settings as they count now: while Riggy sleeps, it is neither heard nor shown.

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use riggy_domain::agent::AgentState;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Event, McpServer, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
@@ -18,6 +19,7 @@ pub const USAGE: &str = r#"Usage:
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
   riggy show speaking ["TEXT"] [in LANGUAGE]
                                        the same as say, with a text of its own if there is none
+  riggy wait for "AGENT"               wait until a task that this agent has handed to another one has ended, and print the report, for example: riggy wait for "Claude Code"
   riggy mcp                            MCP server (stdio) for an AI agent, with the voice
   riggy mcp --help                     what this server tells the agent
   riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages
@@ -51,6 +53,8 @@ pub enum Invocation {
     /// What an agent has said last, once more.
     Repeat,
     Show(Option<AgentState>),
+    /// Until a task that the agent with this name has handed out has ended.
+    WaitFor(String),
     Help,
 }
 
@@ -101,6 +105,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
             Some(more) => Err(format!("{more:?} is too much: repeat takes nothing")),
         },
         Some("show") => show(args),
+        Some("wait") => wait(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
 }
@@ -111,6 +116,18 @@ fn browse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> 
         (url, None) => Ok(Invocation::Browse(url)),
         (_, Some(more)) => Err(format!("{more:?} is too much: browse takes one address")),
     }
+}
+
+fn wait(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+    if args.next().as_deref() != Some("for") {
+        return Err("wait needs \"for\" and the name of an agent".into());
+    }
+    let agent = args.collect::<Vec<_>>().join(" ");
+    let known = AgentProgram::named(&agent).ok_or_else(|| {
+        let names = AgentProgram::ALL.map(AgentProgram::name).join(", ");
+        format!("no agent is called {agent:?}. There are: {names}")
+    })?;
+    Ok(Invocation::WaitFor(known.name().into()))
 }
 
 fn show(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
@@ -193,6 +210,17 @@ fn listen(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
     }
 }
 
+/// What the employer with this name has to know, as soon as a task it has handed out has ended.
+pub fn wait_for_reports(link: &mut dyn CoreLink, employer: String) -> Result<String, LinkClosed> {
+    link.send(&Request::WaitForReports(employer))?;
+    loop {
+        // It may take hours. If Riggy quits, the link closes.
+        if let Some(Event::Reports(news)) = link.event(PATIENCE)? {
+            return Ok(news);
+        }
+    }
+}
+
 /// Has the core open the settings.
 pub fn open_settings(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
     link.send(&Request::OpenSettings)?;
@@ -250,6 +278,22 @@ mod tests {
         assert!(parsed("riggy mcp dance").is_err());
         assert_eq!(parsed("riggy --help"), Ok(Invocation::Help));
         assert!(parsed("riggy dance").is_err());
+    }
+
+    #[test]
+    fn wait_takes_the_name_of_an_agent() {
+        let claude = Ok(Invocation::WaitFor("Claude Code".into()));
+        assert_eq!(parsed("riggy wait for claude code"), claude);
+        let quoted = ["riggy", "wait", "for", "Claude Code"].map(str::to_owned);
+        assert_eq!(invocation(quoted), claude);
+        for wrong in [
+            "riggy wait",
+            "riggy wait Codex",
+            "riggy wait for",
+            "riggy wait for me",
+        ] {
+            assert!(parsed(wrong).is_err());
+        }
     }
 
     #[test]

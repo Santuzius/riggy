@@ -1,7 +1,7 @@
 //! What each agent has to be told, so that it starts Riggy's MCP servers.
 
 use riggy_domain::agent_programs::AgentProgram;
-use riggy_domain::messages::McpServer;
+use riggy_domain::messages::{McpServer, quoted};
 use serde_json::{Value, json};
 
 /// A server and the program that starts it, with its arguments.
@@ -77,16 +77,6 @@ fn started(command: &[String]) -> Value {
 /// One line that can be pasted between others of a JSON file.
 fn member(name: &str, value: Value) -> String {
     format!("\"{name}\": {value}")
-}
-
-/// `word` as a shell reads it.
-fn quoted(word: &str) -> String {
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-    if !word.is_empty() && word.chars().all(is_plain) {
-        word.into()
-    } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
-    }
 }
 
 #[cfg(test)]

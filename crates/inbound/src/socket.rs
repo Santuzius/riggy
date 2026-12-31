@@ -19,7 +19,7 @@ use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
-use crate::mcp::delegating::Delegating;
+use crate::mcp::delegating::{self, Delegating};
 use crate::mcp::library::Library;
 use crate::mcp::speaking::Speaking;
 use crate::mcp::{self, Agent, Changes};
@@ -165,7 +165,7 @@ fn serve_client(
             result
         }
         Client::Settings => serve_view(stream, reader.lines(), riggy, riggy.settings_joined()),
-        Client::Terminal => serve_terminal(stream, reader.lines(), riggy),
+        Client::Terminal => serve_terminal(stream, reader.lines(), riggy, &agents.employees),
     }
 }
 
@@ -195,7 +195,7 @@ fn serve_agent(
             mcp::serve(&library, changes, requests, stream)
         }
         McpServer::Delegating => {
-            let delegating = Delegating::new(agent, &settings, &agents.employees);
+            let delegating = Delegating::new(agent, &settings, &agents.employees, riggy.servers());
             mcp::serve(&delegating, changes, requests, stream)
         }
     }
@@ -205,9 +205,15 @@ fn serve_terminal(
     stream: &UnixStream,
     mut requests: Lines<BufReader<UnixStream>>,
     riggy: &Riggy,
+    employees: &Employees,
 ) -> io::Result<()> {
     while let Some(request) = next_request(&mut requests)? {
         match request {
+            Request::WaitForReports(employer) => {
+                delegating::wait_for(employees, &employer, |news| {
+                    send(stream, &Event::Reports(news)).is_ok()
+                });
+            }
             Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,
             Request::Repeat => follow(stream, riggy.repeat())?,
             Request::OpenSettings => {

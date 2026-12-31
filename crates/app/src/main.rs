@@ -57,6 +57,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Repeat) => repeat(),
         Ok(Invocation::Show(state)) => show(state),
+        Ok(Invocation::WaitFor(employer)) => wait_for_reports(employer),
         Ok(Invocation::McpHelp(server)) => {
             let help = match server {
                 McpServer::Speaking => speaking::help(&present_settings()),
@@ -236,6 +237,12 @@ fn show(state: Option<AgentState>) -> Outcome {
 fn repeat() -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
     command_line::repeat(&mut link)?;
+    Ok(())
+}
+
+fn wait_for_reports(employer: String) -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    println!("{}", command_line::wait_for_reports(&mut link, employer)?);
     Ok(())
 }
 

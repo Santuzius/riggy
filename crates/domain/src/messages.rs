@@ -85,6 +85,8 @@ pub enum Request {
     Try(Option<AgentState>),
     /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
     OpenSettings,
+    /// The employer with this name wants to know when a task it has handed out has ended. The core answers with [`Event::Reports`] as soon as that is so.
+    WaitForReports(String),
     /// The user has changed this, in the settings or by moving things.
     Change(Change),
     /// The user has changed an entry of the word list.
@@ -118,6 +120,8 @@ pub enum Event {
     Played,
     /// The state of [`Request::Try`] is shown.
     Trying,
+    /// What the employer of [`Request::WaitForReports`] has to know, as a text for it.
+    Reports(String),
     /// One session per program, the one for a shared avatar first. An empty list means idle.
     Shown(Vec<Present>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
@@ -197,6 +201,16 @@ impl Servers {
             McpServer::Library => &self.library,
             McpServer::Delegating => &self.delegating,
         }
+    }
+}
+
+/// `word` as a shell reads it.
+pub fn quoted(word: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    if !word.is_empty() && word.chars().all(is_plain) {
+        word.into()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
     }
 }
 

@@ -4,9 +4,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use riggy_domain::agent::AgentState;
-use riggy_domain::messages::McpServer;
+use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::messages::{McpServer, Servers, quoted};
 use riggy_domain::settings::Role;
-use riggy_services::employees::{About, Employees, Next, Outline, Report, ReportKind, Task};
+use riggy_services::employees::{About, Employees, News, Next, Outline, Report, ReportKind, Task};
 use serde_json::{Value, json};
 
 use super::{Agent, Effect, Present, Tools, annotations, failed, text};
@@ -14,6 +15,8 @@ use super::{Agent, Effect, Present, Tools, annotations, failed, text};
 const EMPLOYER: &str = include_str!("employer.md");
 const LINEAR: &str = include_str!("linear.md");
 const SIDE_BY_SIDE: &str = include_str!("side_by_side.md");
+const CALLING: &str = include_str!("calling.md");
+const IN_BACKGROUND: &str = include_str!("in_background.md");
 const EMPLOYEE: &str = include_str!("employee.md");
 
 /// How long a call waits. Shorter than agents wait for a call, and than [`super::calls`] does.
@@ -21,21 +24,31 @@ const PATIENCE: Duration = Duration::from_secs(45);
 /// How long an employee may ask for tasks in vain before it is told to stop, since its model reads the whole conversation again each time.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
+/// How long an employee with a task may be silent before `riggy wait` tells its employer.
+const SILENT: Duration = Duration::from_secs(20 * 60);
+
 pub struct Delegating<'a> {
     agent: Agent<'a>,
     settings: &'a Present<'a>,
     employees: &'a Employees,
+    servers: Servers,
     /// The agent's role as it knows it; none while this is switched off.
     role: Mutex<Option<Role>>,
     patience: Duration,
 }
 
 impl<'a> Delegating<'a> {
-    pub fn new(agent: Agent<'a>, settings: &'a Present<'a>, employees: &'a Employees) -> Self {
+    pub fn new(
+        agent: Agent<'a>,
+        settings: &'a Present<'a>,
+        employees: &'a Employees,
+        servers: Servers,
+    ) -> Self {
         let mut server = Self {
             agent,
             settings,
             employees,
+            servers,
             role: Mutex::default(),
             patience: PATIENCE,
         };
@@ -52,6 +65,14 @@ impl<'a> Delegating<'a> {
 
     fn is_linear(&self) -> bool {
         (self.settings)().agents.linear
+    }
+
+    /// The command that waits for reports in the background, if the agent goes on by itself when one ends. Claude Code does, also in Zed; the others are not tried out.
+    fn wait_command(&self) -> Option<String> {
+        let name = self.agent.caller().name;
+        let wakes = AgentProgram::named(&name) == Some(AgentProgram::ClaudeCode);
+        let program = self.servers.delegating.first().filter(|_| wakes)?;
+        Some(format!("{} wait for {}", quoted(program), quoted(&name)))
     }
 
     fn wait_for_task(&self, arguments: &Value) -> Value {
@@ -119,10 +140,15 @@ impl<'a> Delegating<'a> {
         };
         match self.employees.send(&self.agent.caller(), &employee, task) {
             Ok(number) => {
-                let next = if self.is_linear() {
-                    "The user has chosen the linear workflow: do nothing else now and call `wait_for_reports` until the task is done."
-                } else {
-                    "Get the result with `wait_for_reports`."
+                let next = match (self.wait_command(), self.is_linear()) {
+                    (Some(command), true) => format!(
+                        "The user has chosen the linear workflow: run `{command}` in the background now, do nothing else and end your turn. You go on when it ends, with the report."
+                    ),
+                    (Some(command), false) => format!(
+                        "Run `{command}` in the background now, unless it still runs. It ends with the report."
+                    ),
+                    (None, true) => "The user has chosen the linear workflow: do nothing else now and call `wait_for_reports` until the task is done.".into(),
+                    (None, false) => "Get the result with `wait_for_reports`.".into(),
                 };
                 let warning = self.warning(&employee);
                 text(format!("Sent as task {number}. {next}{warning}"))
@@ -147,15 +173,19 @@ impl<'a> Delegating<'a> {
 
     fn wait_for_reports(&self) -> Value {
         let id = self.agent.caller().id;
-        let reports = self.employees.reports(id, self.patience);
+        // Who can wait in the background only looks here.
+        let patience = self
+            .wait_command()
+            .map_or(self.patience, |_| Duration::ZERO);
+        let reports = self.employees.reports(id, patience);
         if !reports.is_empty() {
-            let reports: Vec<_> = reports.iter().map(reported).collect();
-            return text(reports.join("\n\n---\n\n"));
+            return text(all_reported(&reports));
         }
-        let next = if self.is_linear() && self.employees.work_for(id) {
-            " Call `wait_for_reports` again now, without other work and without writing anything, unless the employee is silent for long."
-        } else {
-            ""
+        let next = match self.wait_command() {
+            _ if !self.employees.work_for(id) => String::new(),
+            Some(command) => format!(" Do not ask again: run `{command}` in the background, unless it still runs, and you go on when it ends."),
+            None if self.is_linear() => " Call `wait_for_reports` again now, without other work and without writing anything, unless the employee is silent for long.".into(),
+            None => String::new(),
         };
         let present = self.list();
         text(format!("No report yet.{next}\n\n{present}"))
@@ -187,7 +217,12 @@ impl Tools for Delegating<'_> {
     }
 
     fn instructions(&self) -> Option<String> {
-        Some(instructions(self.role()?, self.is_linear()))
+        let waits_in_background = self.wait_command().is_some();
+        Some(instructions(
+            self.role()?,
+            self.is_linear(),
+            waits_in_background,
+        ))
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
@@ -233,12 +268,38 @@ impl Tools for Delegating<'_> {
 }
 
 /// What an agent with this role is told.
-fn instructions(role: Role, is_linear: bool) -> String {
+fn instructions(role: Role, is_linear: bool, waits_in_background: bool) -> String {
+    let way = if is_linear { LINEAR } else { SIDE_BY_SIDE };
+    let waiting = if waits_in_background {
+        IN_BACKGROUND
+    } else {
+        CALLING
+    };
     match role {
-        Role::Employer if is_linear => format!("{EMPLOYER}\n{LINEAR}"),
-        Role::Employer => format!("{EMPLOYER}\n{SIDE_BY_SIDE}"),
+        Role::Employer => format!("{EMPLOYER}\n{way}\n{waiting}"),
         Role::Employee => EMPLOYEE.into(),
     }
+}
+
+/// Waits until the employer with this name has to know something, and hands it over as a text. `hand_over` returns whether that has worked.
+pub fn wait_for(employees: &Employees, employer: &str, hand_over: impl FnOnce(String) -> bool) {
+    employees.wait_for(employer, SILENT, |news| hand_over(told(news)));
+}
+
+fn told(news: &News) -> String {
+    match news {
+        News::Reports(reports) => all_reported(reports),
+        News::Silent(employee) => format!(
+            "{employee} has a task from you and has not been heard of for {} minutes. It may still work on it: look at what it has changed so far and tell the user. To go on waiting, run this command again.",
+            SILENT.as_secs() / 60
+        ),
+        News::Nothing => "No task of yours is open, and there are no reports.".into(),
+    }
+}
+
+fn all_reported(reports: &[Report]) -> String {
+    let reports: Vec<_> = reports.iter().map(reported).collect();
+    reports.join("\n\n---\n\n")
 }
 
 /// The argument with this name, if there is something in it.
@@ -357,7 +418,7 @@ fn tools(role: Role) -> Vec<Value> {
             ),
             tool(
                 "wait_for_reports",
-                "The new reports of your employees. Waits up to a minute for one while tasks are open.",
+                "The new reports of your employees. May wait up to a minute for one while tasks are open.",
                 json!({}),
                 &[],
                 Effect::Riggy,
@@ -374,14 +435,13 @@ fn tools(role: Role) -> Vec<Value> {
 pub fn help() -> String {
     format!(
         "riggy mcp agents: MCP server (stdio) with which agents hand work to each other.\n\nUsage: riggy mcp agents [--help]\n\n# Instructions for the employer\n\n{}\n# Instructions for its employees\n\n{EMPLOYEE}",
-        instructions(Role::Employer, true)
+        instructions(Role::Employer, true, true)
     )
 }
 
 #[cfg(test)]
 mod tests {
     use riggy_domain::agent::AgentId;
-    use riggy_domain::agent_programs::AgentProgram;
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
@@ -391,6 +451,13 @@ mod tests {
         let mut settings = Settings::default();
         settings.servers.delegating = delegating;
         settings
+    }
+
+    fn servers() -> Servers {
+        Servers {
+            delegating: vec!["riggy".into(), "mcp".into(), "agents".into()],
+            ..Servers::default()
+        }
     }
 
     fn said(result: &Value) -> &str {
@@ -406,7 +473,7 @@ mod tests {
             agent.meet(name);
             Delegating {
                 patience: Duration::ZERO,
-                ..Delegating::new(agent, &present, &employees)
+                ..Delegating::new(agent, &present, &employees, servers())
             }
         };
         let (main, employee) = (server(1, "Claude Code"), server(2, "OpenCode"));
@@ -423,15 +490,25 @@ mod tests {
         let task = json!({ "employee": "OpenCode", "task": "Count" });
         let sent = call(&main, "send_task", task);
         assert!(said(&sent).starts_with("Sent as task 1. The user has chosen the linear"));
+        assert!(said(&sent).contains("run `riggy wait for 'Claude Code'` in the background"));
         let got = call(&employee, "wait_for_task", asks);
         assert!(
             said(&got)
                 .starts_with("Task 1 from the agent Claude Code, not from the user:\n\nCount")
         );
-        assert!(said(&call(&main, "wait_for_reports", json!({}))).contains("works on task 1"));
+        let present = call(&main, "wait_for_reports", json!({}));
+        assert!(said(&present).contains("works on task 1"));
+        assert!(said(&present).contains("Do not ask again: run `riggy wait for"));
         call(&employee, "wait_for_task", json!({ "report": "Seven" }));
+        // The command was stopped at the wrong moment, so the report is still there.
+        let mut news = String::new();
+        wait_for(&employees, "Claude Code", |told| {
+            news = told;
+            false
+        });
+        assert_eq!(news, "Task 1, OpenCode is done:\n\nSeven");
         let report = call(&main, "wait_for_reports", json!({}));
-        assert_eq!(said(&report), "Task 1, OpenCode is done:\n\nSeven");
+        assert_eq!(said(&report), news);
         let shown = events.helped.lock().unwrap();
         let shown: Vec<_> = shown.iter().map(|(_, text)| text.as_str()).collect();
         assert!(shown.ends_with(&[
@@ -448,7 +525,7 @@ mod tests {
         agent.meet("OpenCode");
         let server = Delegating {
             patience: Duration::ZERO,
-            ..Delegating::new(agent, &present, &employees)
+            ..Delegating::new(agent, &present, &employees, servers())
         };
         let greeting = (AgentState::Working, "I work for Riggy now.".to_owned());
         events.helped.lock().unwrap().push(greeting.clone());
@@ -464,7 +541,7 @@ mod tests {
         let (events, employees) = (FakeEvents::default(), Employees::default());
         let present = || settings(false);
         let agent = Agent::new(&events, AgentId(1), Vec::new());
-        let server = Delegating::new(agent, &present, &employees);
+        let server = Delegating::new(agent, &present, &employees, servers());
         assert!(server.instructions().is_none() && server.tools().0.is_empty());
         assert_eq!(
             server.call("list_employees", &Value::Null).unwrap()["isError"],
@@ -483,7 +560,7 @@ mod tests {
             settings
         };
         let agent = Agent::new(&events, AgentId(1), Vec::new());
-        let codex = Delegating::new(agent, &present, &employees);
+        let codex = Delegating::new(agent, &present, &employees, servers());
         codex.meet("Codex");
         let first = || codex.tools().0[0]["name"].clone();
         let is_refused = |tool| codex.call(tool, &json!({})).unwrap()["isError"] == true;
@@ -506,16 +583,20 @@ mod tests {
                 .starts_with("You are the employer")
         );
         assert!(is_refused("wait_for_task") && !is_refused("list_employees"));
+        // Nobody has tried out whether the end of a command wakes it.
+        assert!(!codex.instructions().unwrap().contains("in the background"));
     }
 
     #[test]
     fn agents_see_their_role_at_first() {
-        for (role, is_linear) in [
-            (Role::Employer, true),
-            (Role::Employer, false),
-            (Role::Employee, true),
+        for (role, is_linear, waits_in_background) in [
+            (Role::Employer, true, true),
+            (Role::Employer, true, false),
+            (Role::Employer, false, true),
+            (Role::Employer, false, false),
+            (Role::Employee, true, false),
         ] {
-            let told = instructions(role, is_linear);
+            let told = instructions(role, is_linear, waits_in_background);
             let first = told.lines().next().unwrap();
             assert!(first.chars().count() <= SEEN_AT_FIRST, "{}", first.len());
             assert!(told.chars().count() <= 4096);
