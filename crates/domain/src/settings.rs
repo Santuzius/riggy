@@ -346,8 +346,10 @@ pub struct AgentSettings {
     /// To speak the messages between the first and the final one as well.
     pub speak_while_working: bool,
     /// To name another thinking level when the kind of work changes.
-    pub suggest_thinking: bool,
-    pub compacting: Compacting,
+    #[serde(alias = "suggest_thinking", deserialize_with = "thinking")]
+    pub thinking: Suggestions,
+    /// To say when a good moment has come to compact the context.
+    pub compacting: Suggestions,
 }
 
 impl Default for AgentSettings {
@@ -355,8 +357,8 @@ impl Default for AgentSettings {
         Self {
             instructions: true,
             speak_while_working: true,
-            suggest_thinking: true,
-            compacting: Compacting::Suggest,
+            thinking: Suggestions::Suggest,
+            compacting: Suggestions::Suggest,
         }
     }
 }
@@ -395,10 +397,10 @@ fn or_usual(command: &[String], usual: &[&str]) -> Vec<String> {
     }
 }
 
-/// What an agent does when a good moment has come to compact its context.
+/// Whether an agent suggests something to the user by itself, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Compacting {
+pub enum Suggestions {
     Off,
     /// It tells the user in its message.
     Suggest,
@@ -563,16 +565,30 @@ impl Bubbles {
 
 /// Up to version 0.9 bubbles were only on or off.
 fn bubbles<'de, D: Deserializer<'de>>(written: D) -> Result<Bubbles, D::Error> {
+    once_a_switch(written, Bubbles::Always, Bubbles::Never)
+}
+
+/// Up to version 0.12 thinking levels were only suggested or not.
+fn thinking<'de, D: Deserializer<'de>>(written: D) -> Result<Suggestions, D::Error> {
+    once_a_switch(written, Suggestions::Suggest, Suggestions::Off)
+}
+
+/// A choice that was a switch in earlier versions: `on` and `off` are what its positions mean now.
+fn once_a_switch<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    written: D,
+    on: T,
+    off: T,
+) -> Result<T, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Written {
+    enum Written<T> {
         Switch(bool),
-        Choice(Bubbles),
+        Choice(T),
     }
     Ok(match Written::deserialize(written)? {
-        Written::Switch(true) => Bubbles::Always,
-        Written::Switch(false) => Bubbles::Never,
-        Written::Choice(bubbles) => bubbles,
+        Written::Switch(true) => on,
+        Written::Switch(false) => off,
+        Written::Choice(choice) => choice,
     })
 }
 

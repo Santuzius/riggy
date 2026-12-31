@@ -1,13 +1,13 @@
 //! What Riggy tells the agents.
 
-use riggy_domain::settings::Compacting;
+use riggy_domain::settings::Suggestions;
 
 use crate::settings::rows::{Page, SharedDesk, label};
 
-const COMPACTING: [(&str, Compacting); 3] = [
-    ("No", Compacting::Off),
-    ("Write it", Compacting::Suggest),
-    ("Write and say it", Compacting::SuggestAloud),
+const SUGGESTIONS: [(&str, Suggestions); 3] = [
+    ("No", Suggestions::Off),
+    ("Write it", Suggestions::Suggest),
+    ("Write and say it", Suggestions::SuggestAloud),
 ];
 
 pub fn page(desk: SharedDesk) -> Page {
@@ -24,15 +24,16 @@ pub fn page(desk: SharedDesk) -> Page {
         |s| &mut s.agents.speak_while_working,
     );
     page.only_while(|desk| desk.settings().agents.instructions);
-    page.switch(
+    page.choice(
         "Suggest a thinking level",
         "The agent names another level when the kind of work changes",
-        |s| &mut s.agents.suggest_thinking,
+        &SUGGESTIONS,
+        |s| &mut s.agents.thinking,
     );
     page.choice(
         "Good moments to compact",
         "When a step is finished and its context can be summarised without a loss",
-        &COMPACTING,
+        &SUGGESTIONS,
         |s| &mut s.agents.compacting,
     );
     page.add(&label(

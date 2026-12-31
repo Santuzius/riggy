@@ -167,7 +167,7 @@ fn replace(file: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use riggy_domain::language::Language;
-    use riggy_domain::settings::{Bubbles, View};
+    use riggy_domain::settings::{Bubbles, Suggestions, View};
 
     use super::*;
 
@@ -222,6 +222,27 @@ mod tests {
         assert!(settings.start.at_login);
         assert!(!settings.speech.on);
         assert_eq!(settings.view, Settings::default().view);
+    }
+
+    #[test]
+    fn thinking_levels_were_only_suggested_or_not_once() {
+        let thinking = |line: &str| {
+            let text = format!("[agents]\n{line}\n");
+            stored_settings(&text, false).map(|settings| settings.agents.thinking)
+        };
+        assert_eq!(
+            thinking("suggest_thinking = true").unwrap(),
+            Suggestions::Suggest
+        );
+        assert_eq!(
+            thinking("suggest_thinking = false").unwrap(),
+            Suggestions::Off
+        );
+        assert_eq!(
+            thinking("thinking = \"suggest-aloud\"").unwrap(),
+            Suggestions::SuggestAloud
+        );
+        assert_eq!(thinking("").unwrap(), Suggestions::Suggest);
     }
 
     #[test]

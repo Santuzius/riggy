@@ -337,8 +337,11 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	48. [x] Strength of the voice effect, from 25 to 150 %, kept for each effect: a slider below "Voice effect" on the page "Speech". At 100 % the effects sound as before.
 	49. [x] The Riggy on the page "Avatar" gets the light of a light or dark ground like the one on the desktop, from the same code (`avatar/studio.rs`). It has a rotation of its own, seen a little from the side at first. It floats on, since "Movement in place" is set on this page, but does not follow the pointer.
 	50. [x] Each voice model has word lists of its own, both the default one and the user's, since the two read words differently. The page "Word list" shows those of the chosen model.
-	51. [x] Switch "Speak while working" on the page "Agents", on by default: whether agents also speak the messages between the first and the last one, such as a change of plan. The first and the last message, questions and plans are always spoken. It replaces "Report right away".
 		- [x] `default_words_small.toml` begins empty. The author fills and commits it, like the list for the large model.
+	51. [x] Switch "Speak while working" on the page "Agents", on by default: whether agents also speak the messages between the first and the last one, such as a change of plan. The first and the last message, questions and plans are always spoken. It replaces "Report right away".
+	52. [x] "Suggest a thinking level" on the page "Agents" has the same three choices as "Good moments to compact": "No", "Write it" (as before) and "Write and say it", where the agent mentions the level in the spoken text too.
+	53. [ ] `riggy repeat` repeats the last text and state.
+	54. [ ] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` exists already.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server. `riggy-mcp` and `riggy-browser` are available as commands.

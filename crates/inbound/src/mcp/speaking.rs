@@ -7,7 +7,7 @@ use riggy_domain::agent::{AgentState, Message, Visit};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Client, Event, Request};
 use riggy_domain::ports::LinkClosed;
-use riggy_domain::settings::{AgentSettings, Compacting, Settings};
+use riggy_domain::settings::{AgentSettings, Settings, Suggestions};
 use serde_json::{Value, json};
 
 use super::{Connect, Core, Present, Tools, codes, language, text};
@@ -19,6 +19,7 @@ const ONLY_FIRST_AND_LAST: &str = include_str!("only_first_and_last.md");
 const COMPACTING: &str = include_str!("compacting.md");
 const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
 const THINKING: &str = include_str!("thinking.md");
+const THINKING_ALOUD: &str = include_str!("thinking_aloud.md");
 const GREETING: &str = include_str!("greeting.md");
 /// How long the core may take for an answer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -124,12 +125,13 @@ fn instructions(settings: &Settings) -> Option<String> {
             agents.instructions && !agents.speak_while_working,
             ONLY_FIRST_AND_LAST,
         ),
-        (agents.compacting != Compacting::Off, COMPACTING),
+        (agents.compacting != Suggestions::Off, COMPACTING),
         (
-            agents.compacting == Compacting::SuggestAloud,
+            agents.compacting == Suggestions::SuggestAloud,
             COMPACTING_ALOUD,
         ),
-        (agents.suggest_thinking, THINKING),
+        (agents.thinking != Suggestions::Off, THINKING),
+        (agents.thinking == Suggestions::SuggestAloud, THINKING_ALOUD),
         (settings.start.with_greeting, GREETING),
     ];
     let wanted: Vec<&str> = parts
@@ -344,22 +346,28 @@ mod tests {
             instructions(&settings).unwrap(),
             [COMPACTING, THINKING].join("\n")
         );
-        settings.agents.compacting = Compacting::SuggestAloud;
+        settings.agents.compacting = Suggestions::SuggestAloud;
         assert_eq!(
             instructions(&settings).unwrap(),
             [COMPACTING, COMPACTING_ALOUD, THINKING].join("\n")
         );
-        settings.agents.compacting = Compacting::Off;
+        settings.agents.compacting = Suggestions::Off;
         assert_eq!(instructions(&settings).unwrap(), THINKING);
         assert!(help(&settings).contains(SPEAKING));
-        settings.agents.suggest_thinking = false;
+        settings.agents.thinking = Suggestions::SuggestAloud;
+        assert_eq!(
+            instructions(&settings).unwrap(),
+            [THINKING, THINKING_ALOUD].join("\n")
+        );
+        settings.agents.thinking = Suggestions::Off;
         assert_eq!(instructions(&settings), None);
     }
 
     #[test]
     fn no_agent_gets_only_a_part_of_the_instructions() {
         let mut all = Settings::default();
-        all.agents.compacting = Compacting::SuggestAloud;
+        all.agents.compacting = Suggestions::SuggestAloud;
+        all.agents.thinking = Suggestions::SuggestAloud;
         for speak_while_working in [true, false] {
             all.agents.speak_while_working = speak_while_working;
             assert!(instructions(&all).unwrap().chars().count() < LONGEST);

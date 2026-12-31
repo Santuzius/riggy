@@ -1,1 +1,1 @@
-Do not speak while you work: a message between the first and the final one is only written, also if your plan changes, if you wait or if you go on. Only a question or a plan for the user is spoken there.
+Do not speak while you work: messages between the first and the final one are only written, also if your plan changes or you wait. Only a question or a plan for the user is spoken there.
