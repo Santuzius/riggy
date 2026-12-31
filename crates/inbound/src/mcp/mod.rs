@@ -429,6 +429,9 @@ mod fakes {
 
     use super::*;
 
+    /// As many characters of the instructions Codex 0.179 shows its model before the model has loaded a tool of the server.
+    pub const SEEN_AT_FIRST: usize = 246;
+
     /// What the agent gets for `lines` from `serve`. Its input ends once all requests are answered; `one_by_one`, each line waits for the answers to the earlier ones.
     pub fn conversation(
         lines: &[Value],

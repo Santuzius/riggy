@@ -14,6 +14,7 @@ use super::passing::{Absence, PassedOn, Running};
 use super::tabs::{Tabs, own_tabs};
 use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language, text};
 
+const PAGES: &str = include_str!("pages.md");
 const READING: &str = include_str!("reading.md");
 const CLICKING: &str = include_str!("clicking.md");
 const SHOWING: &str = include_str!("showing.md");
@@ -518,6 +519,7 @@ fn browsers(list: &str) -> impl Iterator<Item = Browser<'_>> {
 /// What the agent is told to do with the tools there are; none if there are none.
 fn instructions(has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
     let parts = [
+        (has_renderer && has_browser_mcp, PAGES),
         (has_renderer, READING),
         (has_browser_mcp, CLICKING),
         (has_renderer, SHOWING),
@@ -591,7 +593,7 @@ mod tests {
     use riggy_domain::ports::Pipes;
     use riggy_domain::settings::Settings;
 
-    use super::super::fakes::FakeEvents;
+    use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
     use super::super::{Changes, serve};
     use super::*;
 
@@ -831,6 +833,8 @@ mod tests {
         assert_eq!(replies[0]["result"]["instructions"], CLICKING);
         assert_eq!(missing.starts.load(Ordering::Relaxed), 0);
         assert_eq!(instructions(false, false), None);
+        assert!(PAGES.trim_end().chars().count() <= SEEN_AT_FIRST);
+        assert!(instructions(true, true).unwrap().starts_with(PAGES));
     }
 
     #[test]

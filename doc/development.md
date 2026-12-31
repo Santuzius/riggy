@@ -30,3 +30,5 @@ Tests of the sound output never use the real loudspeakers. A private PipeWire wi
 
 ## Check
 `scripts/check.sh` runs the formatter, clippy, all tests and Godot without a window. Every commit has to pass it, and GitHub runs the same for every push. The tests include one for the [layers](architecture.md#layers).
+
+Codex can be tried without an account: with a `CODEX_HOME` of its own whose `config.toml` names a provider at a local address (`[model_providers.NAME]` with `base_url` and `wire_api = "responses"`), a small HTTP server stands in for the model. Its requests show what Codex passes on from Riggy, and its answers can call any tool.

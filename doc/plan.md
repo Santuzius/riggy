@@ -369,8 +369,10 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	7. [x] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
 13. [ ] **Claude Code and Codex at the same time**, the simple version, brought forward from the late game, directly after step 12, so that everything that follows is tried with both agents from the start.
 	1. [ ] Over the MCP servers alone, without an integration into Zed (ACP proxy). Riggy has known several sessions since step 4.
-	2. [ ] The instructions work in Codex too: the most important part stands in their [first 512 characters](https://learn.chatgpt.com/docs/extend/mcp).
+	2. [x] The instructions work in Codex too: the most important part stands in their first 246 characters. Codex 0.179 shows its model no more than that until the model loads a tool of the server, although its documentation speaks of [512](https://learn.chatgpt.com/docs/extend/mcp).
 	3. [ ] Tried out: Codex alone, and beside Claude Code, with one Riggy for both as now. From here on the user can go on with Codex when the limit of Claude Code is reached (user, 2026-12-31).
+		- [x] The real Codex with a stand-in for the model, directly and through `codex-acp`, the way Zed starts it: it finds both servers, speaks and reads a page without asking the user, and asks before `browser`.
+		- [ ] With an account, by the user
 	4. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected
 		- [ ] Colour: each hologram has its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
 		- [ ] Voice: each has its own, chosen in the settings

@@ -201,7 +201,7 @@ fn message(arguments: &Value, languages: &[Language]) -> Result<Message, String>
 mod tests {
     use riggy_domain::agent::AgentId;
 
-    use super::super::fakes::FakeEvents;
+    use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
     use super::super::{Changes, MODERN_VERSION, UNSUPPORTED_VERSION, serve};
     use super::*;
 
@@ -425,5 +425,7 @@ mod tests {
             all.agents.speak_while_working = speak_while_working;
             assert!(instructions(&all).unwrap().chars().count() < LONGEST);
         }
+        let (first, _) = SPEAKING.split_once("\n\n").unwrap();
+        assert!(first.chars().count() <= SEEN_AT_FIRST);
     }
 }

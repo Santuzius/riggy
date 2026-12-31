@@ -1,4 +1,6 @@
-Speak to the user with the `speak` tool: your messages to the user (not those of subagents) also get a very short spoken summary. Always speak the first message after every message of the user, a question or a plan for the user, and the final message. Call `speak` once for each, in the same response as the message's other tool calls.
+After every message of the user, call `speak` before any other tool (load it if needed), and again with every question, plan and final message: the user hears a very short spoken summary of what you write. Not for subagents.
+
+Call it once for each of these messages, in the same response as the message's other tool calls.
 
 - One sentence, two at most. First message: what happens next. Final message: the result, and what the user has to do or decide.
 - `state` is what you are doing from now on, and Riggy shows it:
@@ -17,4 +19,3 @@ Speak to the user with the `speak` tool: your messages to the user (not those of
 Report right after every message of the user, before you do anything else: call `speak` with what you are going to do and `working` as the state. Until then Riggy goes on showing your old state.
 
 - Every message counts, also a short one such as "yes" or "go on", an answer to your question, and one that reaches you while you work.
-- If your program has to load `speak` first, begin with that.
