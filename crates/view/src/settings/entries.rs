@@ -1,12 +1,16 @@
 //! What each agent has to be told, so that it starts Riggy's MCP servers.
 
+use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::messages::McpServer;
 use serde_json::{Value, json};
 
-/// The name of a server and the program that starts it, with its arguments.
-pub type Server = (&'static str, Vec<String>);
+/// A server and the program that starts it, with its arguments.
+pub type Server = (McpServer, Vec<String>);
 
 pub struct Entry {
     pub agent: &'static str,
+    /// If it has a command of its own for this, with which Riggy can enter it.
+    pub program: Option<AgentProgram>,
     /// Where the text belongs.
     pub place: &'static str,
     pub text: String,
@@ -19,36 +23,37 @@ impl Entry {
 /// The entries for `servers`.
 pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
     // One command per server.
-    let lines = |add: &str| {
-        let line = |(name, command): &Server| {
+    let commands = |agent: AgentProgram| {
+        let line = |(server, start): &Server| {
+            let command = agent.entering(*server, start);
             let words: Vec<_> = command.iter().map(|word| quoted(word)).collect();
-            format!("{add} {name} -- {}", words.join(" "))
+            words.join(" ")
         };
-        servers.iter().map(line).collect::<Vec<_>>().join("\n")
+        let lines: Vec<_> = servers.iter().map(line).collect();
+        Entry {
+            agent: agent.name(),
+            program: Some(agent),
+            place: "Enter this in a terminal",
+            text: lines.join("\n"),
+        }
     };
     // One object with every server.
     let members = |described: fn(&[String]) -> Value| -> Value {
-        let member = |(name, command): &Server| ((*name).to_owned(), described(command));
+        let member = |(server, command): &Server| (server.name().to_owned(), described(command));
         Value::Object(servers.iter().map(member).collect())
     };
     [
-        Entry {
-            agent: "Claude Code",
-            place: "Enter this in a terminal",
-            text: lines("claude mcp add --scope user"),
-        },
-        Entry {
-            agent: "Codex",
-            place: "Enter this in a terminal",
-            text: lines("codex mcp add"),
-        },
+        commands(AgentProgram::ClaudeCode),
+        commands(AgentProgram::Codex),
         Entry {
             agent: "Zed",
+            program: None,
             place: "Add this to its settings.json",
             text: member("context_servers", members(started)),
         },
         Entry {
             agent: "OpenCode 2",
+            program: None,
             place: "Add this to ~/.config/opencode/opencode.json",
             text: member(
                 "mcp",
@@ -57,6 +62,7 @@ pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
         },
         Entry {
             agent: "Other agents",
+            program: None,
             place: "Most take this form in their settings for MCP servers",
             text: member("mcpServers", members(started)),
         },
@@ -90,7 +96,7 @@ mod tests {
     #[test]
     fn every_agent_gets_the_command_in_its_own_form() {
         let command = ["/my apps/Riggy.AppImage", "mcp"].map(String::from);
-        let speaking = ("riggy", command.to_vec());
+        let speaking = (McpServer::Speaking, command.to_vec());
         let [claude, codex, zed, opencode, other] =
             entries(std::slice::from_ref(&speaking)).map(|entry| entry.text);
         assert_eq!(
@@ -114,7 +120,7 @@ mod tests {
             r#""mcpServers": {"riggy":{"args":["mcp"],"command":"/my apps/Riggy.AppImage"}}"#
         );
         let browsing = (
-            "riggy-browser",
+            McpServer::Browsing,
             ["riggy", "mcp", "browser"].map(String::from).to_vec(),
         );
         let [_, codex, zed, ..] = entries(&[speaking, browsing]).map(|entry| entry.text);

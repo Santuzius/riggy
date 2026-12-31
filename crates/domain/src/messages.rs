@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
+use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
@@ -34,6 +35,16 @@ pub enum McpServer {
     Speaking,
     /// Everything around web pages.
     Browsing,
+}
+
+impl McpServer {
+    /// As agents know it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Speaking => "riggy",
+            Self::Browsing => "riggy-browser",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -76,6 +87,11 @@ pub enum Request {
     LookForBrowsers,
     /// The user wants to see the agents' browser, for example to sign in there.
     ShowBrowser,
+    /// The user wants Riggy to enter these servers into the agent with its own command. The core answers with [`Event::Entered`].
+    Enter {
+        agent: AgentProgram,
+        servers: Vec<McpServer>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +120,11 @@ pub enum Event {
     OpenSettings,
     /// Something the user wanted did not work, and why, as a sentence.
     Trouble(String),
+    /// What became of [`Request::Enter`], as a sentence.
+    Entered {
+        agent: AgentProgram,
+        outcome: String,
+    },
     /// Riggy starts to say this; none when it falls silent.
     Speaking(Option<Spoken>),
     /// Comes about fifty times a second while Riggy speaks.
@@ -125,6 +146,8 @@ pub struct Offer {
     pub servers: Servers,
     /// None while agent-web-renderer, which knows them, does not answer.
     pub browser: Option<BrowserChoices>,
+    /// Those whose command is there, so that Riggy can enter its servers itself.
+    pub agents: Vec<AgentProgram>,
 }
 
 /// The programs that agents have to start as their MCP servers, each with its arguments.
@@ -134,6 +157,15 @@ pub struct Servers {
     pub speaking: Vec<String>,
     /// For web pages.
     pub browsing: Vec<String>,
+}
+
+impl Servers {
+    pub fn start(&self, server: McpServer) -> &[String] {
+        match server {
+            McpServer::Speaking => &self.speaking,
+            McpServer::Browsing => &self.browsing,
+        }
+    }
 }
 
 /// What became of an agent's text. How the user gets it is their choice and nothing the agent needs to know.

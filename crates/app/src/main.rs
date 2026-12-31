@@ -23,6 +23,7 @@ use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
+use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::PipedProgram;
@@ -119,6 +120,7 @@ fn core(asleep: bool) -> Outcome {
             )),
             download: Box::new(QwenDownload::new(models)),
             browser: Box::new(RenderersBrowser),
+            agents: Box::new(InstalledAgents),
             servers: servers(app_image.as_deref()),
         },
         asleep,

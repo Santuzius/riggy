@@ -16,6 +16,7 @@ use riggy_inbound::{command_line, socket};
 use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::files::settings::SettingsFiles;
+use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
@@ -99,6 +100,7 @@ fn an_agent_works_asks_and_finishes() {
             autostart: Box::new(Silence),
             download: Box::new(QwenDownload::new(folder.join("models"))),
             browser: Box::new(RenderersBrowser),
+            agents: Box::new(InstalledAgents),
             servers: Servers::default(),
         },
         false,

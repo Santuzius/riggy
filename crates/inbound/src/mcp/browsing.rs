@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{Page, PageReason};
 use riggy_domain::language::Language;
-use riggy_domain::messages::Answer;
+use riggy_domain::messages::{Answer, McpServer};
 use riggy_domain::ports::{AgentBrowser, ToolProgram};
 use riggy_domain::settings::BrowserSettings;
 use serde_json::{Value, json};
@@ -329,7 +329,7 @@ impl<'a> Browsing<'a> {
 }
 
 impl Tools for Browsing<'_> {
-    const NAME: &'static str = "riggy-browser";
+    const NAME: &'static str = McpServer::Browsing.name();
     const TITLE: &'static str = "Riggy's browser";
     /// Some pages take minutes.
     const SIDE_BY_SIDE: bool = true;

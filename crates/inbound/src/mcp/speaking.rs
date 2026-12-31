@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use riggy_domain::agent::{AgentState, Message, Visit};
 use riggy_domain::language::Language;
-use riggy_domain::messages::Answer;
+use riggy_domain::messages::{Answer, McpServer};
 use riggy_domain::settings::{AgentSettings, Settings, Suggestions};
 use serde_json::{Value, json};
 
@@ -56,7 +56,7 @@ impl<'a> Speaking<'a> {
 }
 
 impl Tools for Speaking<'_> {
-    const NAME: &'static str = "riggy";
+    const NAME: &'static str = McpServer::Speaking.name();
     const TITLE: &'static str = "Riggy";
     /// Texts are spoken in the order in which they come.
     const SIDE_BY_SIDE: bool = false;

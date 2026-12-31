@@ -1,7 +1,9 @@
 //! What lies between the controls and the core: the settings as the user sees them, and what the core has to learn. Without Godot's nodes, so that tests can look at it.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{Event, Offer, Request, Servers};
 use riggy_domain::settings::{Settings, WordChange, Words};
 use riggy_domain::speech::{ServerState, VoiceFiles};
@@ -20,6 +22,8 @@ pub struct Desk {
     news: Option<Settings>,
     words: Words,
     offer: Offer,
+    /// What became of the entries that Riggy has made.
+    entered: HashMap<AgentProgram, String>,
     trouble: Option<String>,
     asleep: bool,
     touched: Option<Instant>,
@@ -46,7 +50,9 @@ impl Default for Desk {
                 can_dim: false,
                 servers: Servers::default(),
                 browser: None,
+                agents: Vec::new(),
             },
+            entered: HashMap::new(),
             trouble: None,
             asleep: false,
             touched: None,
@@ -79,6 +85,11 @@ impl Desk {
 
     pub fn offer(&self) -> &Offer {
         &self.offer
+    }
+
+    /// What became of Riggy's entry in this agent, if the user has asked for it.
+    pub fn entered(&self, agent: AgentProgram) -> Option<&str> {
+        self.entered.get(&agent).map(String::as_str)
     }
 
     /// Riggy sleeps, so the settings do not count yet.
@@ -119,6 +130,10 @@ impl Desk {
             }
             Event::Asleep(asleep) => {
                 self.asleep = *asleep;
+                self.stale = true;
+            }
+            Event::Entered { agent, outcome } => {
+                self.entered.insert(*agent, outcome.clone());
                 self.stale = true;
             }
             Event::Trouble(reason) => self.trouble = Some(reason.clone()),

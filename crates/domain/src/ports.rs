@@ -9,8 +9,9 @@ use serde_json::Value;
 
 use crate::agent::{AgentId, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
+use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
-use crate::messages::{Answer, Event, Request};
+use crate::messages::{Answer, Event, McpServer, Request};
 use crate::screens::{Area, Surroundings};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
@@ -133,6 +134,18 @@ pub trait AgentBrowser: Send + Sync {
     /// What the user can choose about it.
     fn choices(&self, settings: &BrowserSettings) -> Result<BrowserChoices, String>;
     fn change(&self, settings: &BrowserSettings, change: &BrowserChange) -> Result<(), String>;
+}
+
+/// The agents on this computer that have a command to enter an MCP server.
+pub trait AgentPrograms: Send + Sync {
+    fn installed(&self) -> Vec<AgentProgram>;
+    /// Enters the server, which the agent then starts with the command `start`.
+    fn enter(
+        &self,
+        agent: AgentProgram,
+        server: McpServer,
+        start: &[String],
+    ) -> Result<Entered, String>;
 }
 
 /// A program of somebody else that agents reach through Riggy. It answers over its stdin and stdout, line by line.

@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said, Visit};
 use riggy_domain::agent_browser::{self, BrowserChange};
+use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Event, Offer, Servers};
+use riggy_domain::messages::{Answer, Event, McpServer, Offer, Servers};
 use riggy_domain::ports::{
-    AgentBrowser, AgentEvents, Autostart, OtherSounds, SettingsStore, SoundOutput, SpeechServer,
-    ViewProgram, VoiceDownload,
+    AgentBrowser, AgentEvents, AgentPrograms, Autostart, OtherSounds, SettingsStore, SoundOutput,
+    SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
@@ -39,6 +40,7 @@ pub struct Ports {
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
     pub browser: Box<dyn AgentBrowser>,
+    pub agents: Box<dyn AgentPrograms>,
     pub servers: Servers,
 }
 
@@ -49,6 +51,7 @@ pub struct Riggy {
     autostart: Box<dyn Autostart>,
     download: Box<dyn VoiceDownload>,
     browser: Box<dyn AgentBrowser>,
+    agents: Box<dyn AgentPrograms>,
     settings: Arc<Mutex<Settings>>,
     /// The settings as they were read or kept last, to notice when the user edits the file.
     stored: Mutex<Settings>,
@@ -100,6 +103,7 @@ impl Riggy {
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
             browser: None,
+            agents: ports.agents.installed(),
         });
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
@@ -119,6 +123,7 @@ impl Riggy {
             autostart: ports.autostart,
             download: ports.download,
             browser: ports.browser,
+            agents: ports.agents,
             settings,
             stored,
             sleep: Mutex::new(sleep),
@@ -311,6 +316,32 @@ impl Riggy {
         }
     }
 
+    /// Tells the agent about these servers with its own command, and the audience what became of it.
+    pub fn enter(&self, agent: AgentProgram, servers: &[McpServer]) {
+        let starts = self.offer.lock().unwrap().servers.clone();
+        let name = agent.name();
+        let mut kept = Vec::new();
+        for &server in servers {
+            match self.agents.enter(agent, server, starts.start(server)) {
+                Ok(Entered::Added) => {}
+                Ok(Entered::WasThere) => kept.push(server.name()),
+                Err(reason) => {
+                    let outcome = format!("This did not work: {reason}");
+                    return self.audience.tell(&Event::Entered { agent, outcome });
+                }
+            }
+        }
+        let outcome = if kept.is_empty() {
+            format!("{name} knows Riggy now. Start it anew.")
+        } else {
+            format!(
+                "{name} already had an entry for {}, which stays as it is.",
+                kept.join(" and ")
+            )
+        };
+        self.audience.tell(&Event::Entered { agent, outcome });
+    }
+
     /// Whether the user can choose a room.
     pub fn has_room(&self) -> bool {
         self.view.has_room()
@@ -380,6 +411,7 @@ impl Riggy {
             offer.voices = self.server.voices();
             offer.voice_files = self.download.files(&speech);
             offer.has_room = self.view.has_room();
+            offer.agents = self.agents.installed();
         });
     }
 
@@ -680,7 +712,8 @@ mod tests {
 
     use super::*;
     use crate::fakes::{
-        FakeBrowser, FakeDownload, FakeOthers, FakeServer, FakeSound, FakeStore, FakeSwitch,
+        FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakeServer, FakeSound, FakeStore,
+        FakeSwitch,
     };
 
     struct Scene {
@@ -727,6 +760,7 @@ mod tests {
                 autostart: Box::new(autostart.clone()),
                 download: Box::new(FakeDownload::default()),
                 browser: Box::new(browser.clone()),
+                agents: Box::new(FakeAgents),
                 servers: Servers::default(),
             },
             asleep,
@@ -740,6 +774,33 @@ mod tests {
             browser,
             others,
         }
+    }
+
+    #[test]
+    fn the_user_learns_what_became_of_an_entry() {
+        let scene = scene(false);
+        let events = scene.riggy.settings_joined();
+        let outcome = |agent, servers: &[McpServer]| {
+            scene.riggy.enter(agent, servers);
+            let last = events.try_iter().last();
+            let Some(Event::Entered { outcome, .. }) = last else {
+                panic!("{last:?}");
+            };
+            outcome
+        };
+        let (speaking, browsing) = (McpServer::Speaking, McpServer::Browsing);
+        assert_eq!(
+            outcome(AgentProgram::ClaudeCode, &[speaking]),
+            "Claude Code knows Riggy now. Start it anew."
+        );
+        assert_eq!(
+            outcome(AgentProgram::ClaudeCode, &[speaking, browsing]),
+            "Claude Code already had an entry for riggy-browser, which stays as it is."
+        );
+        assert_eq!(
+            outcome(AgentProgram::Codex, &[speaking]),
+            "This did not work: no"
+        );
     }
 
     fn codex() -> Caller {

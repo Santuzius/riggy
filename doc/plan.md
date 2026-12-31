@@ -367,8 +367,8 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [x] `speak`
 		- [x] Each server lists its tools at once, even while the program behind it still starts. Codex waits only [one second](https://learn.chatgpt.com/docs/extend/mcp) for them.
 		- [x] Each call ends within 50 seconds, since Codex gives up after [60](https://learn.chatgpt.com/docs/extend/mcp). What is not ready by then comes with the next call.
-	7. [ ] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
-	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
+	7. [x] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
+	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes together with steps 14 and 15, since until then agents would be left without a search.
 	9. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
 		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.
 		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built).

@@ -5,9 +5,11 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
+use riggy_domain::agent_programs::{AgentProgram, Entered};
+use riggy_domain::messages::McpServer;
 use riggy_domain::ports::{
-    AgentBrowser, Autostart, OtherSounds, Playback, SettingsStore, SoundOutput, SpeechServer,
-    ViewProgram, VoiceDownload,
+    AgentBrowser, AgentPrograms, Autostart, OtherSounds, Playback, SettingsStore, SoundOutput,
+    SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
@@ -228,5 +230,27 @@ impl AgentBrowser for FakeBrowser {
         }
         self.0.lock().unwrap().push(url.into());
         Ok(())
+    }
+}
+
+/// Claude Code has an entry for the browser already, and Codex takes none.
+pub struct FakeAgents;
+
+impl AgentPrograms for FakeAgents {
+    fn installed(&self) -> Vec<AgentProgram> {
+        AgentProgram::ALL.into()
+    }
+
+    fn enter(
+        &self,
+        agent: AgentProgram,
+        server: McpServer,
+        _: &[String],
+    ) -> Result<Entered, String> {
+        match (agent, server) {
+            (AgentProgram::Codex, _) => Err("no".into()),
+            (_, McpServer::Speaking) => Ok(Entered::Added),
+            (_, McpServer::Browsing) => Ok(Entered::WasThere),
+        }
     }
 }

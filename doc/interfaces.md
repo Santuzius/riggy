@@ -103,7 +103,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 
 `colors` under `[view]` (`system`, `light` or `dark`) sets the colours of the text bubbles, the settings and the monitors, also while Riggy runs. `system` follows the desktop and is dark if that does not say what it wants. The tray icon always follows the panel, and the light on Riggy the desktop.
 
-At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`.
+At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`. The page shows for each agent what it has to be told about Riggy's servers. For Claude Code and Codex this is a command, which "Enter it" runs if `claude` or `codex` is in `PATH` or `~/.local/bin`. Claude Code keeps an entry that has the same name already, Codex replaces it.
 
 The voice model comes from [Hugging Face](https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF), in two sizes: `model = "large"` (1.26 GB) or `"small"` (0.86 GB) under `[speech]`. A download that was stopped goes on where it ended, and its files are checked before they are used. `model_folder` names another folder with the same files.
 

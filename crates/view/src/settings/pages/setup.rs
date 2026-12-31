@@ -1,9 +1,11 @@
 //! What a new Riggy needs: the features the user wants, what belongs to them, and agents that know Riggy. Nearly everything here is on other pages too.
 
-use godot::classes::DisplayServer;
 use godot::classes::control::SizeFlags;
 use godot::classes::text_server::AutowrapMode;
-use godot::obj::Singleton;
+use godot::classes::{Button, DisplayServer, HBoxContainer};
+use godot::obj::{Gd, NewAlloc, Singleton};
+use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::settings::View;
 
 use super::browser::choice;
@@ -89,7 +91,7 @@ pub(super) fn web(page: &mut Page) {
 /// The servers whose tools agents can use.
 fn switched_on(desk: &Desk) -> Vec<Server> {
     let servers = desk.settings().servers;
-    let speaking = || ("riggy", desk.offer().servers.speaking.clone());
+    let speaking = || (McpServer::Speaking, desk.offer().servers.speaking.clone());
     let parts = [
         servers.speaking.then(speaking),
         servers.browsing.then(|| browsing(desk)),
@@ -99,7 +101,7 @@ fn switched_on(desk: &Desk) -> Vec<Server> {
 
 /// Riggy's server for web pages.
 pub(super) fn browsing(desk: &Desk) -> Server {
-    ("riggy-browser", desk.offer().servers.browsing.clone())
+    (McpServer::Browsing, desk.offer().servers.browsing.clone())
 }
 
 /// What each agent has to be told, so that it knows these servers.
@@ -109,7 +111,7 @@ pub(super) fn agents(page: &mut Page, servers: fn(&Desk) -> Vec<Server>) {
     }
 }
 
-/// What the agent with this number has to be told, and a button that copies it.
+/// What the agent with this number has to be told, a button that copies it, and one that enters it where Riggy can do this.
 fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
     let mut text = label("", "Entry");
     text.set_autowrap_mode(AutowrapMode::ARBITRARY);
@@ -125,10 +127,43 @@ fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
             button.set_text("Copy");
         });
     });
-    let Entry { agent, place, .. } = &entries(&[])[number];
-    page.row(agent, place, &copy);
+    let Entry {
+        agent,
+        program,
+        place,
+        ..
+    } = &entries(&[])[number];
+    let mut buttons = HBoxContainer::new_alloc();
+    if let Some(program) = *program {
+        buttons.add_child(&enter(page, program, servers));
+    }
+    buttons.add_child(&copy);
+    page.row(agent, place, &buttons);
     page.add_below(&text);
+    if let Some(program) = *program {
+        let mut outcome = label("", "Hint");
+        page.add_below(&outcome);
+        page.keep_fresh(move |desk| {
+            let told = desk.entered(program);
+            outcome.set_text(told.unwrap_or_default());
+            outcome.set_visible(told.is_some());
+        });
+    }
     page.keep_fresh(move |desk| {
         text.set_text(&entries(&servers(desk))[number].text);
     });
+}
+
+/// A button that enters these servers into the agent, by the command that is shown. Without this command there is none.
+fn enter(page: &mut Page, agent: AgentProgram, servers: fn(&Desk) -> Vec<Server>) -> Gd<Button> {
+    let desk = page.desk();
+    let enter = button("Enter it", move || {
+        let mut desk = desk.borrow_mut();
+        let servers = servers(&desk).into_iter().map(|(server, _)| server);
+        let servers = servers.collect();
+        desk.ask(Request::Enter { agent, servers });
+    });
+    let mut shown = enter.clone();
+    page.keep_fresh(move |desk| shown.set_visible(desk.offer().agents.contains(&agent)));
+    enter
 }
