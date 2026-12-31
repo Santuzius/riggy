@@ -3,6 +3,7 @@
 pub mod agent_browser;
 pub mod core_socket;
 pub mod desktop;
+mod download;
 pub mod files;
 pub mod processes;
 pub mod search_engines;

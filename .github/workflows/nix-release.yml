@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   nix:
-    if: github.repository == 'Santuzius/riggy'
+    # The release "searxng" (search.yml) is none of Riggy.
+    if: github.repository == 'Santuzius/riggy' && !startsWith(github.event.release.tag_name, 'searxng')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

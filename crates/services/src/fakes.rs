@@ -9,9 +9,10 @@ use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::{
-    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, Playback, SettingsStore,
-    SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, Playback, SearchDownload,
+    SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
+use riggy_domain::search::{SearchProgram, Update};
 use riggy_domain::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -215,6 +216,30 @@ impl VoiceDownload for FakeDownload {
 
     fn stop(&self) {
         self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Has a first version as soon as it is started, and counts how often it was to look for a new one.
+#[derive(Default)]
+pub struct FakeSearchDownload(AtomicBool, pub AtomicUsize);
+
+impl SearchDownload for FakeSearchDownload {
+    fn state(&self) -> SearchProgram {
+        let is_here = self.0.load(Ordering::Relaxed);
+        SearchProgram::Own {
+            version: is_here.then(|| "2027.01.01".into()),
+            update: Update::None,
+        }
+    }
+
+    fn start(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    fn stop(&self) {}
+
+    fn keep_new(&self) {
+        self.1.fetch_add(1, Ordering::Relaxed);
     }
 }
 

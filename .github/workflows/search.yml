@@ -1,0 +1,60 @@
+# Packs the newest SearXNG once a week, tries it, signs it and puts it into the release "searxng", where Riggy looks for updates of its search (doc/release.md). By hand under Actions → Search → Run workflow.
+name: Search
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: search
+
+jobs:
+  # Runs foreign code, so it gets neither the key nor the right to change anything.
+  pack:
+    if: github.repository == 'Santuzius/riggy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/build-search.sh
+      - run: nix develop -c scripts/check-search.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: search
+          path: temp/search
+          retention-days: 7
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: search
+          path: temp/search
+      - run: scripts/sign-search.sh
+        env:
+          SEARCH_KEY: ${{ secrets.SEARCH_KEY }}
+      - name: Put it into the release
+        run: |
+          cd temp/search
+          gh release view searxng >/dev/null 2>&1 || gh release create searxng --prerelease --title "SearXNG for Riggy" --notes "The program behind Riggy's web search, renewed every week. Riggy fetches it itself; there is nothing to install here."
+          # The list last, since it names the pack.
+          gh release upload searxng searxng-*-x86_64.tar.zst --clobber
+          gh release upload searxng searxng.json --clobber
+          # The last three stay, for downloads that still run.
+          gh release view searxng --json assets --jq '.assets[].name | select(endswith(".tar.zst"))' | sort | head -n -3 | while read -r old; do gh release delete-asset searxng "$old" --yes; done

@@ -1,10 +1,11 @@
 //! The search engines of the web, asked through [SearXNG](https://docs.searxng.org). Riggy starts it with the first search and ends it when nobody has searched for a while. It listens on a file that only this user can reach.
 
 mod client;
+mod pack;
 
 use std::fs::File;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -14,9 +15,9 @@ use riggy_domain::ports::SearchEngines;
 use riggy_domain::search::{ENGINES, Found, Query};
 use serde_json::json;
 
+pub use self::pack::SearchPack;
 use crate::files::replace;
 use crate::processes::child::bound_child;
-use crate::processes::tools;
 
 /// How long SearXNG may take until it listens. It needs a second, but a slow disk much more.
 const START_LIMIT: Duration = Duration::from_secs(30);
@@ -24,9 +25,13 @@ const START_WATCH: Duration = Duration::from_millis(50);
 /// It ends when nobody has searched for this long.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
+/// Which program answers searches at the moment, if there is one.
+type Program = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
 pub struct SearxNg {
-    /// The program with its arguments.
-    command: Vec<String>,
+    program: Program,
+    /// Called while it does not run.
+    tidy: Box<dyn Fn() + Send + Sync>,
     /// For its settings and its socket.
     folder: PathBuf,
     /// For what it reports.
@@ -37,6 +42,7 @@ pub struct SearxNg {
 
 /// SearXNG while it runs.
 struct Running {
+    program: PathBuf,
     last_used: Instant,
     /// How many searches wait for an answer.
     open: usize,
@@ -44,10 +50,15 @@ struct Running {
     _end: Sender<()>,
 }
 
+/// For an agent, which passes it on to the user.
+const MISSING: &str = "The program for it is not on this computer yet. The user can download it in Riggy's settings, on the page \"Search\"";
+
 impl SearxNg {
-    pub fn new(command: Vec<String>, folder: PathBuf, log: PathBuf) -> Self {
+    pub fn new(pack: Arc<SearchPack>, folder: PathBuf, log: PathBuf) -> Self {
+        let tidied = pack.clone();
         Self {
-            command,
+            program: Box::new(move || pack.program()),
+            tidy: Box::new(move || tidied.tidy()),
             folder,
             log,
             idle: IDLE,
@@ -56,16 +67,19 @@ impl SearxNg {
     }
 
     fn socket(&self) -> PathBuf {
-        self.folder.join("searxng.sock")
+        socket(&self.folder)
     }
 
     /// Sees to it that SearXNG runs and stays for this search. Others that come meanwhile wait until it is ready.
     fn used(&self) -> Result<Use<'_>, String> {
         let mut running = self.running.lock().unwrap();
+        let program = (self.program)().ok_or(MISSING)?;
+        // A new version waits until no search needs the old one any more.
+        let is_old = |running: &Running| running.program != program && running.open == 0;
         // Nothing listens any more if it has crashed.
-        if running.is_none() || UnixStream::connect(self.socket()).is_err() {
+        if running.as_ref().is_none_or(is_old) || UnixStream::connect(self.socket()).is_err() {
             *running = None;
-            *running = Some(self.started()?);
+            *running = Some(self.started(program)?);
         }
         if let Some(running) = running.as_mut() {
             running.open += 1;
@@ -73,27 +87,9 @@ impl SearxNg {
         Ok(Use(&self.running))
     }
 
-    fn started(&self) -> Result<Running, String> {
-        let fault = |err: std::io::Error| err.to_string();
-        let settings = self.folder.join("searxng.json");
-        std::fs::create_dir_all(&self.folder).map_err(fault)?;
-        // JSON is YAML too.
-        replace(&settings, &settings_text()).map_err(fault)?;
-        let _ = std::fs::remove_file(self.socket());
-        let mut command = tools::command(&self.command)
-            .map_err(|_| "SearXNG, the program behind it, is not installed".to_owned())?;
-        let log = File::create(&self.log).map_err(fault)?;
-        command
-            .env("SEARXNG_SETTINGS_PATH", &settings)
-            .env(
-                "SEARXNG_BIND_ADDRESS",
-                format!("unix://{}", self.socket().display()),
-            )
-            // Where it keeps what it knows about the engines.
-            .env("TMPDIR", &self.folder)
-            .stdin(Stdio::null())
-            .stdout(log.try_clone().map_err(fault)?)
-            .stderr(log);
+    fn started(&self, program: PathBuf) -> Result<Running, String> {
+        (self.tidy)();
+        let mut command = command(&program, &self.folder, &self.log)?;
         let (sender, ready) = mpsc::channel();
         let (end, ended) = mpsc::channel::<()>();
         let (socket, running, idle) = (self.socket(), self.running.clone(), self.idle);
@@ -120,6 +116,7 @@ impl SearxNg {
         });
         ready.recv().map_err(|err| err.to_string())??;
         Ok(Running {
+            program,
             last_used: Instant::now(),
             open: 0,
             _end: end,
@@ -146,8 +143,49 @@ impl Drop for Use<'_> {
     }
 }
 
+fn socket(folder: &Path) -> PathBuf {
+    folder.join("searxng.sock")
+}
+
+/// Whether this SearXNG starts and listens; `folder` is only for that.
+fn trial(program: &Path, folder: &Path) -> Result<(), String> {
+    let mut command = command(program, folder, &folder.join("log"))?;
+    let mut child = start(&mut command, &socket(folder))?;
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+/// Starts SearXNG with Riggy's settings, which go into `folder` like its socket.
+fn command(program: &Path, folder: &Path, log: &Path) -> Result<Command, String> {
+    let fault = |err: std::io::Error| err.to_string();
+    let settings = folder.join("searxng.json");
+    // Nothing else may have written a log yet.
+    for folder in [Some(folder), log.parent()].into_iter().flatten() {
+        std::fs::create_dir_all(folder).map_err(fault)?;
+    }
+    // JSON is YAML too.
+    replace(&settings, &settings_text()).map_err(fault)?;
+    let _ = std::fs::remove_file(socket(folder));
+    let log = File::create(log).map_err(fault)?;
+    let mut command = Command::new(program);
+    command
+        .env("SEARXNG_SETTINGS_PATH", &settings)
+        .env(
+            "SEARXNG_BIND_ADDRESS",
+            format!("unix://{}", socket(folder).display()),
+        )
+        // Where it keeps what it knows about the engines.
+        .env("TMPDIR", folder)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(fault)?)
+        .stderr(log);
+    Ok(command)
+}
+
 /// Starts SearXNG and returns once it listens.
-fn start(command: &mut Command, socket: &PathBuf) -> Result<Child, String> {
+fn start(command: &mut Command, socket: &Path) -> Result<Child, String> {
     let mut child = bound_child(command).map_err(|err| err.to_string())?;
     let until = Instant::now() + START_LIMIT;
     loop {
@@ -192,6 +230,8 @@ fn settings_text() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     /// Answers every request with one result, and says in it which engines it was asked for.
@@ -213,11 +253,25 @@ class Handler(BaseHTTPRequestHandler):
 socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].removeprefix("unix://"), Handler).serve_forever()
 "#;
 
-    fn searxng(name: &str, command: &[&str]) -> SearxNg {
+    /// `script` is what the shell does instead of SearXNG; without one there is no program.
+    fn searxng(name: &str, script: Option<&str>) -> SearxNg {
         let folder = std::env::temp_dir().join(format!("riggy-{name}-{}", std::process::id()));
-        let command = command.iter().map(|&word| word.into()).collect();
         std::fs::create_dir_all(&folder).unwrap();
-        SearxNg::new(command, folder.clone(), folder.join("searxng.log"))
+        let program = script.map(|script| {
+            let program = folder.join("program");
+            std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(folder.join("fake.py"), FAKE).unwrap();
+            program
+        });
+        SearxNg {
+            program: Box::new(move || program.clone()),
+            tidy: Box::new(|| {}),
+            log: folder.join("logs/searxng.log"),
+            folder,
+            idle: IDLE,
+            running: Arc::default(),
+        }
     }
 
     fn query() -> Query {
@@ -229,8 +283,8 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
 
     #[test]
     fn it_runs_while_it_is_needed() {
-        let mut searxng = searxng("search", &["python3", "-c", FAKE]);
-        if tools::command(&searxng.command).is_err() {
+        let mut searxng = searxng("search", Some("exec python3 \"${0%/*}/fake.py\""));
+        if Command::new("python3").arg("--version").output().is_err() {
             eprintln!("Without Python this is not tested.");
             return;
         }
@@ -259,11 +313,11 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
 
     #[test]
     fn a_missing_or_broken_program_is_named() {
-        let missing = searxng("no-search", &["riggy-no-such-program"]);
+        let missing = searxng("no-search", None);
         let reason = missing.ask(&query(), &["brave"]).unwrap_err();
-        assert!(reason.contains("not installed"));
+        assert!(reason.contains("can download it"));
         std::fs::remove_dir_all(missing.folder).unwrap();
-        let broken = searxng("broken-search", &["false"]);
+        let broken = searxng("broken-search", Some("exit 1"));
         let reason = broken.ask(&query(), &["brave"]).unwrap_err();
         assert!(reason.contains("has ended"));
         std::fs::remove_dir_all(broken.folder).unwrap();

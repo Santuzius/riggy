@@ -435,11 +435,14 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	2. [x] SearXNG needs no Docker. The core starts it with the first search, talks to it through a socket file instead of an open port, and ends it when nobody has searched for a while.
 		- [x] Tried out without Docker: ready after 0.9 seconds, 27 results after another second, at most 74 MB of memory. With the engines of Riggy alone it takes 95 MB.
 		- [x] On NixOS the package brings it along, from nixpkgs
-		- [ ] In the AppImage it is missing until it can be fetched, see 4
+		- [x] Everywhere else Riggy fetches it, see 4
 	3. [x] What has proven itself so far stays: other engines step in below 5 results, `site:` returns only that website, and the agent is told how long to wait when engines are blocked. Yandex stays off.
 		- [x] Tried on 2027-01-01 from the user's computer: Google and Mojeek answer, DuckDuckGo sometimes; Brave, Qwant, Yahoo and Startpage are blocked or broken. SearXNG has switched Mojeek and Startpage off by itself, and answers for such an engine with its usual ones, so Riggy's own settings name every engine.
-	4. [ ] Updates apart from Riggy's: when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
-	5. [ ] Page "Search" in the settings: the switch and which search engines get the words (built), and the update
+	4. [ ] Updates apart from Riggy's (built, not published yet): when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
+		- [x] Pack of 53 MB with a Python of its own, tried on Ubuntu 22.04, Debian 12 and Fedora 42
+		- [x] Riggy fetches it, checks the signature and tries it before it takes the place of the old one, so going back is not needed
+		- [ ] First run of the weekly workflow, with the key as a secret of the repository
+	5. [x] Page "Search" in the settings: the switch, which search engines get the words, and the update, by click or once a day by itself (off by default)
 	6. [x] `riggy search "WORDS"` shows the results on the command line.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [ ] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
@@ -476,14 +479,15 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	8. [x] Skills in the library are taken out of the agents' own folders, so that none is loaded twice. Riggy has a folder of its own for them, `~/.config/riggy/skills`, which is the default from 0.17.0 on.
 17. [ ] **Virtual desktop**: `riggy-desktop`
 	1. [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen. The scripts with which Riggy is tested do this already, but they are no part of Riggy.
-	2. [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one. It does the same as a finished MCP server (MIT licence, one program of 5 MB) and needs KDE Plasma 6. Not tried yet, so a trial comes first.
+	2. [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one. It does the same as a finished MCP server (MIT licence, one program of 5 MB) and needs KDE Plasma 6.
+		- [x] Tried on 2027-01-01 with version 1.1.0: KCalc worked by its list of controls, by clicks and by keys, on two invisible desktops at once. First picture after 1.3 seconds, a click takes 0.05 seconds, 234 MB of memory with KCalc. On NixOS it has to be started directly, not through `steam-run`.
 	3. [ ] One desktop per agent, without sound, which ends with its agent
 	4. [ ] The setup says that it is no protection: programs on it can reach the user's files and the network.
 18. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, search engine, reader. The MCP servers are available as commands.
 		- [x] Core, view and speech server
-		- [ ] SearXNG with a Python of its own: about 70 MB more, the AppImage has 163 MB today
+		- [x] SearXNG is not part of it: Riggy fetches it when the user wants it (step 14.4)
 		- [ ] The reader as part of the core. So far it is installed apart from Riggy with `uv tool install`, on NixOS too.
 	3. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
 		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.

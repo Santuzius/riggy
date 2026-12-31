@@ -4,6 +4,7 @@ mod about;
 mod agents;
 mod avatar;
 mod browser;
+mod fetching;
 mod search;
 mod setup;
 mod skills;

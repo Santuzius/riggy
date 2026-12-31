@@ -9,7 +9,7 @@ use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::settings::View;
 
 use super::browser::choice;
-use super::search::searching;
+use super::search::{is_on, program, searching};
 use super::skills::library;
 use super::speech::{source, speaking, voice};
 use super::start::starting;
@@ -91,6 +91,8 @@ pub(super) fn finding(page: &mut Page) {
         "Your agents ask several search engines at once, without an account. These learn the words and your internet address",
         |s| &mut s.servers.searching,
     );
+    program(page);
+    page.only_while(is_on);
 }
 
 /// Whether agents can use web pages with Riggy's tools.

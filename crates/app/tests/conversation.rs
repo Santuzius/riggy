@@ -19,7 +19,7 @@ use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
-use riggy_infrastructure::search_engines::SearxNg;
+use riggy_infrastructure::search_engines::{SearchPack, SearxNg};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
@@ -92,6 +92,8 @@ fn an_agent_works_asks_and_finishes() {
 
     let path = folder.join("riggy.sock");
     let listener = socket::listener(&path).unwrap();
+    let search_pack = SearchPack::new(None, folder.join("pack"), folder.join("trial"));
+    let search_pack = Arc::new(search_pack);
     let riggy = Riggy::started(
         Ports {
             store,
@@ -101,6 +103,7 @@ fn an_agent_works_asks_and_finishes() {
             view: Box::new(Silence),
             autostart: Box::new(Silence),
             download: Box::new(QwenDownload::new(folder.join("models"))),
+            search: search_pack.clone(),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -118,7 +121,7 @@ fn an_agent_works_asks_and_finishes() {
         })
     };
     let programs = Programs::new(nothing(), nothing(), Box::new(RenderersBrowser));
-    let search_engines = SearxNg::new(Vec::new(), folder.join("search"), folder.join("log"));
+    let search_engines = SearxNg::new(search_pack, folder.join("search"), folder.join("log"));
     let agents = Arc::new(socket::Agents::new(programs, Box::new(search_engines)));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 

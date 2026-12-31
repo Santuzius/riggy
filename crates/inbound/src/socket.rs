@@ -300,6 +300,8 @@ fn serve_view(
             Request::Word(change) => riggy.change_word(&change),
             Request::DownloadVoice => riggy.download_voice(),
             Request::StopDownload => riggy.stop_download(),
+            Request::UpdateSearch => riggy.update_search(),
+            Request::StopSearchUpdate => riggy.stop_search_update(),
             Request::ChangeBrowser(change) => riggy.change_browser(&change),
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),

@@ -100,24 +100,27 @@ impl ToolProgram for PipedProgram {
 /// `words` as a command, or the name of the program that is not installed. Programs that the desktop starts often lack the user's own folder in `PATH`, where `uv tool install` puts them.
 pub fn command(words: &[String]) -> Result<Command, String> {
     let (program, arguments) = words.split_first().ok_or("there is no command")?;
-    let own = std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/bin"));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let folders = std::env::split_paths(&path).chain(own);
-    let mut command = Command::new(
-        program_file(program, folders).ok_or_else(|| format!("{program} is not installed"))?,
-    );
+    let file = installed(program.as_ref());
+    let mut command = Command::new(file.ok_or_else(|| format!("{program} is not installed"))?);
     command.args(arguments);
     Ok(command)
 }
 
+/// The file of a program that is given by its path or its name, if it is on this computer.
+pub fn installed(program: &Path) -> Option<PathBuf> {
+    let own = std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/bin"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    program_file(program, std::env::split_paths(&path).chain(own))
+}
+
 /// The file of a program that is named by its path or lies in one of `folders`.
-fn program_file(program: &str, folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+fn program_file(program: &Path, folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let is_program = |file: &PathBuf| {
         file.metadata()
             .is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
     };
-    if program.contains('/') {
+    if program.components().count() > 1 {
         Some(program.into()).filter(is_program)
     } else {
         folders.map(|folder| folder.join(program)).find(is_program)

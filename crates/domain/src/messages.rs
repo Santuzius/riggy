@@ -7,7 +7,7 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
-use crate::search::Query;
+use crate::search::{Query, SearchProgram};
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
@@ -117,6 +117,9 @@ pub enum Request {
     /// The user wants the voice model of the settings on this computer.
     DownloadVoice,
     StopDownload,
+    /// The user wants the newest version of the program that asks the search engines.
+    UpdateSearch,
+    StopSearchUpdate,
     /// The user wants another browser for the agents, or other things about it.
     ChangeBrowser(BrowserChange),
     /// The user looks at what there is to choose, which may have changed: a browser was installed, for example.
@@ -194,6 +197,8 @@ pub struct Offer {
     pub voices: Vec<String>,
     /// Those of the model in the settings.
     pub voice_files: VoiceFiles,
+    #[serde(default)]
+    pub search: SearchProgram,
     /// Builds for developers may have none.
     pub has_room: bool,
     /// Riggy can make quieter what other programs play.

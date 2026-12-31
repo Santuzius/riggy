@@ -28,9 +28,9 @@ use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
-use riggy_infrastructure::processes::tools::PipedProgram;
+use riggy_infrastructure::processes::tools::{self, PipedProgram};
 use riggy_infrastructure::processes::view::GodotView;
-use riggy_infrastructure::search_engines::SearxNg;
+use riggy_infrastructure::search_engines::{SearchPack, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
@@ -121,6 +121,7 @@ fn core(asleep: bool) -> Outcome {
     old_kwin_script::remove(&folders::config(), &folders::data());
     let models = folders::data().join("qwentts/models");
     let app_image = std::env::var_os("APPIMAGE");
+    let search_pack = Arc::new(search_pack());
     let riggy = Riggy::started(
         Ports {
             store: Arc::new(settings_files()),
@@ -140,6 +141,7 @@ fn core(asleep: bool) -> Outcome {
                 app_image.clone().map(Into::into),
             )),
             download: Box::new(QwenDownload::new(models)),
+            search: search_pack.clone(),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -147,7 +149,10 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
-    let agents = Arc::new(Agents::new(programs(), Box::new(search_engines())));
+    let agents = Arc::new(Agents::new(
+        programs(),
+        Box::new(search_engines(search_pack)),
+    ));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();
@@ -226,11 +231,18 @@ fn programs() -> Programs {
     )
 }
 
-/// SearXNG, if it is on this computer: next to Riggy, or in `PATH`.
-fn search_engines() -> SearxNg {
-    let program = child::own_program("searxng-run");
+/// SearXNG from the system, next to Riggy or in `PATH`, or else the one that Riggy fetches.
+fn search_pack() -> SearchPack {
+    SearchPack::new(
+        tools::installed(&child::own_program("searxng-run")),
+        folders::data().join("riggy/search"),
+        folders::runtime().join("search/trial"),
+    )
+}
+
+fn search_engines(pack: Arc<SearchPack>) -> SearxNg {
     SearxNg::new(
-        vec![program.to_string_lossy().into_owned()],
+        pack,
         folders::runtime().join("search"),
         folders::state().join("search.log"),
     )

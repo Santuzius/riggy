@@ -13,7 +13,7 @@ use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, Query};
+use crate::search::{Found, Query, SearchProgram};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -123,6 +123,17 @@ pub trait VoiceDownload: Send + Sync {
     fn start(&self, settings: &SpeechSettings);
     /// What has arrived stays for the next time.
     fn stop(&self);
+}
+
+/// Gets the program that asks the search engines, and its new versions.
+pub trait SearchDownload: Send + Sync {
+    fn state(&self) -> SearchProgram;
+    /// Gets the newest version unless it is here. Returns at once.
+    fn start(&self);
+    /// What has arrived stays for the next time.
+    fn stop(&self);
+    /// Looks for a new version if that was long ago. Does nothing while there is no program at all.
+    fn keep_new(&self);
 }
 
 /// The browser the agents use, with a profile of its own.

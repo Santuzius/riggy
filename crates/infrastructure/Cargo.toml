@@ -17,6 +17,7 @@ riggy-domain.workspace = true
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 cpal = "0.18"
 realfft = "3.5"
+ruzstd = "0.9"
 rustix = { version = "1", features = ["fs", "process"] }
 signal-hook = "0.4"
 signalsmith-stretch = "0.1.3"
@@ -26,5 +27,6 @@ ureq = { version = "3.6", default-features = false, features = ["json", "rustls"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+tar = { version = "0.4", default-features = false }
 toml_edit = "0.25"
 tungstenite = "0.30"

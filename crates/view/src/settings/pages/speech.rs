@@ -1,7 +1,6 @@
 //! Riggy's voice.
 
-use godot::classes::control::SizeFlags;
-use godot::classes::{CheckBox, GridContainer, HBoxContainer, ProgressBar, VBoxContainer};
+use godot::classes::{CheckBox, GridContainer, HBoxContainer};
 use godot::prelude::*;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
@@ -9,6 +8,7 @@ use riggy_domain::messages::Request;
 use riggy_domain::settings::{EffectStrength, Settings, VoiceModel, VoiceSettings};
 use riggy_domain::speech::{ServerState, VoiceEffect, VoiceFiles};
 
+use super::fetching::{Stand, amount, fetching};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button};
 
@@ -189,7 +189,7 @@ pub(super) fn source(page: &mut Page) {
         &MODELS,
         |s| &mut s.speech.model,
     );
-    files(page);
+    fetching(page, files);
     page.text(
         "Folder",
         "For those who have the files already; empty for Riggy's own",
@@ -209,74 +209,32 @@ fn needs_files(desk: &Desk) -> bool {
     desk.settings().speech.server.is_empty() && desk.offer().voice_files != VoiceFiles::Present
 }
 
-/// Whether the files of the voice model are here, and the button that gets them.
-fn files(page: &mut Page) {
-    let mut state = label("", "Hint");
-    state.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    state.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-    let desk = page.desk();
-    let mut press = button("", move || {
-        let mut desk = desk.borrow_mut();
-        let is_coming = matches!(desk.offer().voice_files, VoiceFiles::Coming { .. });
-        desk.ask(if is_coming {
-            Request::StopDownload
-        } else {
-            Request::DownloadVoice
-        });
-    });
-    let mut bar = ProgressBar::new_alloc();
-    bar.set_max(1.0);
-    bar.set_step(0.0);
-    bar.set_show_percentage(false);
-    let mut line = HBoxContainer::new_alloc();
-    line.add_child(&state);
-    line.add_child(&press);
-    let mut lines = VBoxContainer::new_alloc();
-    lines.add_child(&line);
-    lines.add_child(&bar);
-    page.add(&lines);
-    page.keep_fresh(move |desk| {
-        let files = &desk.offer().voice_files;
-        let is_needed = desk.settings().speech.server.is_empty();
-        let (written, act) = match files {
-            _ if !is_needed => (
-                "The speech server at the address below has its own.".into(),
-                "",
+/// Whether the files of the voice model are here.
+fn files(desk: &Desk) -> Stand {
+    if !desk.settings().speech.server.is_empty() {
+        return Stand::new("The speech server at the address below has its own.", None);
+    }
+    match &desk.offer().voice_files {
+        VoiceFiles::Present => Stand::new("Its files are on this computer.", None),
+        VoiceFiles::Missing(size) => Stand::new(
+            format!(
+                "{} are still to be downloaded from Hugging Face.",
+                amount(*size)
             ),
-            VoiceFiles::Present => ("Its files are on this computer.".into(), ""),
-            VoiceFiles::Missing(size) => (
-                format!(
-                    "{} are still to be downloaded from Hugging Face.",
-                    amount(*size)
-                ),
-                "Download",
-            ),
-            VoiceFiles::Coming { here, whole } if here == whole => {
-                ("Checking the files…".into(), "Stop")
-            }
-            VoiceFiles::Coming { here, whole } => {
-                (format!("{} of {}", amount(*here), amount(*whole)), "Stop")
-            }
-            VoiceFiles::Failed(reason) => {
-                (format!("The download did not work: {reason}."), "Try again")
-            }
-        };
-        state.set_text(&written);
-        press.set_text(act);
-        press.set_visible(!act.is_empty());
-        bar.set_visible(false);
-        if let VoiceFiles::Coming { here, whole } = files {
-            bar.set_visible(is_needed);
-            bar.set_value(*here as f64 / *whole as f64);
-        }
-    });
-}
-
-/// A number of bytes for people.
-fn amount(bytes: u64) -> String {
-    match bytes as f64 / 1e6 {
-        size if size < 1000.0 => format!("{size:.0} MB"),
-        size => format!("{:.2} GB", size / 1e3),
+            Some(("Download", Request::DownloadVoice)),
+        ),
+        VoiceFiles::Coming { here, whole } => Stand {
+            written: if here == whole {
+                "Checking the files…".into()
+            } else {
+                format!("{} of {}", amount(*here), amount(*whole))
+            },
+            ..Stand::coming(*here, *whole, Request::StopDownload)
+        },
+        VoiceFiles::Failed(reason) => Stand::new(
+            format!("The download did not work: {reason}."),
+            Some(("Try again", Request::DownloadVoice)),
+        ),
     }
 }
 

@@ -73,7 +73,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 
 It returns up to 20 pages with title, address and excerpt. Google, Brave and DuckDuckGo are asked every time; if they find fewer than 5 pages, Mojeek, Startpage, Qwant and Yahoo are asked too. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says how long to wait.
 
-Behind it is [SearXNG](https://docs.searxng.org), a program of its own: `searxng-run` next to Riggy or in `PATH`. The NixOS package brings it along, the AppImage does not yet. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above: for one that it does not know, SearXNG would ask its usual ones instead, also those that the user has switched off. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
+Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. Otherwise the user downloads it on the page "Search"; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above: for one that it does not know, SearXNG would ask its usual ones instead, also those that the user has switched off. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
 
 The user switches single search engines off on the page "Search":
 
@@ -83,7 +83,10 @@ searching = true
 
 [search]
 without = ["Google"]
+updates = true
 ```
+
+SearXNG has to follow the search engines when they change their pages, so it is a part of its own with updates apart from Riggy's. It comes from the release [`searxng`](https://github.com/Santuzius/riggy/releases/tag/searxng) of Riggy's repository, brings its own Python, and lies in `~/.local/share/riggy/search`, in a folder named after its day. Riggy looks for a new version when the user presses "Download" or "Update", or once a day with `updates`, which is off by default. It takes only a pack with Riggy's signature, never an older one, and only one that has started on this computer; until then the present one stays. A search that runs meanwhile keeps the old one, the next takes the new one.
 
 ## For agents: skills and rules
 A skill is a folder with a `SKILL.md`: a header with `name` and `description`, then instructions for one kind of task ([specification](https://agentskills.io/specification)). The user names one folder that holds them all, by default `~/.config/riggy/skills`, which no agent reads by itself, so that none lists them twice, and chooses for each skill when agents get it: `off`, `when-needed`, `always`, `always-claude-code` or `always-codex`; the last two are "when needed" for the other agents. They get them in two ways:

@@ -27,6 +27,13 @@ In the style of [Zed's](https://github.com/zed-industries/zed/releases): one sen
 - The room lies next to the programs as a pack of its own, `rooms/control_deck.pck`, with its credits and license among the others. A room older than its layout stops the build.
 - The voice model is not inside.
 
+## The search engine
+SearXNG, the program behind the web search, has a release of its own with the fixed tag `searxng`, which the workflow "Search" renews every Monday:
+
+1. `scripts/build-search.sh` packs the newest SearXNG with its libraries and a Python that runs on any distribution with glibc 2.28 or newer.
+2. `scripts/check-search.sh` searches with it through Riggy. Search engines often block GitHub's computers, so that alone is no failure.
+3. `scripts/sign-search.sh` signs it, in a job of its own that runs no foreign code. Its key is the repository's secret `SEARCH_KEY`; the public half is `crates/infrastructure/src/search_engines/pack.pub`. With another key, Riggys that are installed already take no updates any more.
+
 ## The Nix package
 On NixOS:
 
