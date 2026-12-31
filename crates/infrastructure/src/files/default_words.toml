@@ -6,6 +6,7 @@ todo = "to-do"
 TODO = "to-do"
 TODOs = "to-dos"
 todos = "to-dos"
+NixOS = "Nix-OS"
 # nginx = "engine X"
 
 [de]
@@ -16,4 +17,5 @@ H = "Haa"
 TODO = "to-do"
 TODOs = "to-doos"
 todos = "to-doos"
+NixOS = "Nix-OS"
 # nginx = "Engine X"
