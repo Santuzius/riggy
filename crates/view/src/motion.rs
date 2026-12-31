@@ -14,6 +14,14 @@ pub struct Turn {
 }
 
 impl Turn {
+    /// As the user has turned Riggy on the desktop.
+    pub fn of(mascot: &MascotSettings) -> Self {
+        Self {
+            side: mascot.turn,
+            tilt: mascot.tilt,
+        }
+    }
+
     /// The mouse has gone this far.
     pub fn by(self, pixels: Vector2) -> Self {
         const LIMIT: f32 = MascotSettings::TILT_LIMIT;

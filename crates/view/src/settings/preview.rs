@@ -1,15 +1,18 @@
 //! Riggy next to its colours. The user can turn it with the right mouse button, as on the desktop and in the room.
 
 use godot::classes::{
-    Camera3D, ISubViewportContainer, InputEvent, InputEventMouseButton, InputEventMouseMotion,
+    ISubViewportContainer, InputEvent, InputEventMouseButton, InputEventMouseMotion,
     SubViewportContainer,
 };
 use godot::global::MouseButton;
 use godot::obj::DynGd;
 use godot::prelude::*;
+use riggy_domain::light::SideLight;
 use riggy_domain::look::Look;
+use riggy_domain::screens::Scheme;
+use riggy_domain::settings::MascotSettings;
 
-use crate::avatar::AvatarRig;
+use crate::avatar::{AvatarRig, Studio};
 use crate::motion::Turn;
 
 #[derive(GodotClass)]
@@ -22,7 +25,7 @@ pub struct Preview {
     #[export]
     figure: OnEditor<Gd<Node3D>>,
     #[export]
-    camera: OnEditor<Gd<Camera3D>>,
+    studio: OnEditor<Gd<Studio>>,
     turn: Turn,
     /// The user turns Riggy just now.
     is_turned: bool,
@@ -50,11 +53,21 @@ impl Preview {
         self.avatar.dyn_bind_mut().dress(look);
     }
 
+    /// Looks to where Riggy looks on the desktop.
+    pub fn turn_like(&mut self, mascot: &MascotSettings) {
+        self.turn = Turn::of(mascot);
+        self.figure.set_basis(self.turn.basis());
+    }
+
+    /// Goes on fading to the light that Riggy has on the desktop in such surroundings.
+    pub fn take_light(&mut self, scheme: Scheme, seen: Option<SideLight>, delta: f32) {
+        let mut studio = self.studio.bind_mut();
+        studio.go_on(scheme, seen, delta);
+        self.avatar.dyn_bind_mut().see_light(studio.brightness());
+    }
+
     fn turn_by(&mut self, pixels: Vector2) {
         self.turn = self.turn.by(pixels);
-        // The camera looks from the side, and up and down is meant as the user sees it.
-        let camera = self.camera.get_basis();
-        let turned = camera * self.turn.basis() * camera.inverse();
-        self.figure.set_basis(turned);
+        self.figure.set_basis(self.turn.basis());
     }
 }

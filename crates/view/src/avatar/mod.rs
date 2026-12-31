@@ -6,6 +6,7 @@ mod iris;
 mod lids;
 mod lights;
 mod mood;
+mod studio;
 mod sway;
 
 use godot::prelude::{Color, Vector2};
@@ -14,6 +15,7 @@ use riggy_domain::look::Look;
 
 pub use self::lights::{Lights, SideLights};
 pub use self::mood::Act;
+pub use self::studio::{Studio, light_of};
 
 /// How an avatar crosses the screen. Speeds point to the right and up, as the user sees it, in the avatar's own sizes per second.
 #[derive(Clone, Copy, Debug, PartialEq)]

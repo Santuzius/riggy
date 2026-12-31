@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://avatars/lights.tscn" id="lights"]
+[ext_resource type="PackedScene" path="res://avatars/side_lights.tscn" id="side_lights"]
 
 [sub_resource type="ProceduralSkyMaterial" id="light"]
 sky_top_color = Color(0.247, 0.26, 0.283, 1)
@@ -16,16 +17,24 @@ energy_multiplier = 1.0
 sky_material = SubResource("light")
 radiance_size = 0
 
+; Every studio has one of its own, since its light depends on the surroundings.
 [sub_resource type="Environment" id="environment"]
+resource_local_to_scene = true
 sky = SubResource("sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.247, 0.26, 0.283, 1)
 reflected_light_source = 2
 tonemap_mode = 4
 
-[node name="Studio" type="Node3D"]
+[node name="Studio" type="Studio" node_paths=PackedStringArray("lights", "world", "side_lights")]
+lights = NodePath("Lights")
+world = NodePath("World")
+light_on_light = 2.5
+side_lights = NodePath("SideLights")
 
 [node name="World" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")
 
 [node name="Lights" parent="." instance=ExtResource("lights")]
+
+[node name="SideLights" parent="." instance=ExtResource("side_lights")]

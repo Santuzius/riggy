@@ -18,6 +18,16 @@ pub fn brightness([red, green, blue]: Light) -> f32 {
 }
 
 impl SideLight {
+    /// The same light from everywhere.
+    pub fn all_around(light: Light) -> Self {
+        Self {
+            left: light,
+            right: light,
+            above: light,
+            below: light,
+        }
+    }
+
     /// How bright it is on average of all sides.
     pub fn brightness(&self) -> f32 {
         let sides = [self.left, self.right, self.above, self.below];
@@ -75,12 +85,7 @@ mod tests {
 
     #[test]
     fn a_white_screen_all_around_is_as_bright_as_one() {
-        let white = SideLight {
-            left: [1.0; 3],
-            right: [1.0; 3],
-            above: [1.0; 3],
-            below: [1.0; 3],
-        };
+        let white = SideLight::all_around([1.0; 3]);
         assert!((white.brightness() - 1.0).abs() < 1e-6);
         assert!(brightness([0.0, 1.0, 0.0]) > brightness([1.0, 0.0, 0.0]));
         assert_eq!(SideLight::default().brightness(), 0.0);

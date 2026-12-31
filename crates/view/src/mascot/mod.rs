@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use godot::classes::{
     Camera3D, DisplayServer, INode, InputEvent, InputEventMouseButton, Node3D, RenderingServer,
-    Window, WorldEnvironment,
+    Window,
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -36,7 +36,7 @@ use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::{Glow, Lights, Noticed, SideLights, Travel};
+use crate::avatar::{Glow, Noticed, Studio, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
 use crate::start;
@@ -53,10 +53,6 @@ const FLYING: f32 = 4.0;
 
 /// How far the desktop shines on Riggy: the side of the square around it that counts, in its own sizes.
 const SHINING: f32 = 1.8;
-/// How much stronger the colours of its light are, which are greyish on average.
-const VIVID: f32 = 1.6;
-/// How bright a dark and a light desktop are if nobody tells what is on them; 1 is a white screen.
-const DESKTOPS: (f32, f32) = (0.05, 0.7);
 
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
@@ -76,18 +72,9 @@ pub struct MascotWindow {
     large_window: OnEditor<Gd<Window>>,
     #[export]
     large_camera: OnEditor<Gd<Camera3D>>,
-    /// The lights on Riggy, and the world with the even light.
+    /// The lights on Riggy.
     #[export]
-    lights: OnEditor<Gd<Node3D>>,
-    #[export]
-    world: OnEditor<Gd<WorldEnvironment>>,
-    /// How much stronger they are on a light desktop, where Riggy would look dark otherwise.
-    #[export]
-    #[init(val = 1.0)]
-    light_on_light: f32,
-    /// Those in the colours of the desktop.
-    #[export]
-    side_lights: OnEditor<Gd<Node3D>>,
+    studio: OnEditor<Gd<Studio>>,
     /// Turned by the user.
     #[export]
     figure: OnEditor<Gd<Node3D>>,
@@ -103,10 +90,6 @@ pub struct MascotWindow {
     reach: f32,
     #[init(val = OnReady::manual())]
     windows: OnReady<Windows>,
-    #[init(val = OnReady::manual())]
-    shining: OnReady<Lights>,
-    #[init(val = OnReady::manual())]
-    side_shining: OnReady<SideLights>,
     #[init(val = OnReady::manual())]
     desktop: OnReady<Box<dyn DesktopLight>>,
     /// The part of the desktop that shines on Riggy now.
@@ -166,9 +149,6 @@ impl INode for MascotWindow {
         self.carrier.init(Carrier::new(manager.clone()));
         self.windows
             .init(Windows::new(usual, large, manager, self.middle, self.reach));
-        self.shining
-            .init(Lights::below(&self.lights, self.world.get_environment()));
-        self.side_shining.init(SideLights::below(&self.side_lights));
         self.desktop.init(start::desktop_light());
         self.pointer.init(start::pointer());
         let input = self.to_gd().callable("handle");
@@ -322,10 +302,7 @@ impl Habitat for MascotWindow {
     }
 
     fn brightness(&self) -> f32 {
-        let seen = self.lit_from.and_then(|_| self.desktop.light());
-        let (dark, light) = DESKTOPS;
-        let desktop = if self.is_dark() { dark } else { light };
-        seen.map_or(desktop, |seen| seen.brightness())
+        self.studio.bind().brightness()
     }
 
     /// Riggy looks to where it comes or leaves, so it flies there now.
@@ -428,7 +405,7 @@ impl MascotWindow {
         let Some(mascot) = &self.settings else {
             return;
         };
-        self.figure.set_basis(turn(mascot).basis());
+        self.figure.set_basis(Turn::of(mascot).basis());
         let size = mascot.size;
         self.size = size as f32;
         let Some(middle) = placement::middle(mascot, &self.surroundings.screens) else {
@@ -522,12 +499,6 @@ impl MascotWindow {
         }
         let moved = surroundings.screens != self.surroundings.screens;
         self.surroundings = surroundings;
-        let strength = if self.is_dark() {
-            1.0
-        } else {
-            self.light_on_light
-        };
-        self.shining.set_strength(strength);
         self.colour_bubble();
         if moved && !self.is_handled() {
             self.arrange();
@@ -553,8 +524,9 @@ impl MascotWindow {
             self.desktop.watch(area);
         }
         let light = area.and_then(|_| self.desktop.light());
-        let light = light.unwrap_or_default().vivid(VIVID);
-        self.side_shining.fade(light, delta);
+        // A desktop that does not say what colours it has is taken for a light one.
+        let scheme = self.surroundings.scheme.unwrap_or(Scheme::Light);
+        self.studio.bind_mut().go_on(scheme, light, delta);
     }
 
     /// Looks where the mouse pointer is, if the user wants that, unless it is on the bubble, which stays then. Only a Riggy that stays where it is does, so the area seldom changes.
@@ -590,11 +562,6 @@ impl MascotWindow {
         }
         let place = place.filter(|_| looks);
         self.noticed = self.attention.after(place, middle, self.size, near, delta);
-    }
-
-    /// Whether the desktop says that its colours are dark.
-    fn is_dark(&self) -> bool {
-        self.surroundings.scheme == Some(Scheme::Dark)
     }
 
     fn colour_bubble(&mut self) {
@@ -686,7 +653,7 @@ impl MascotWindow {
         if pixels != Vector2::ZERO
             && let Some(mascot) = &mut self.settings
         {
-            let turn = turn(mascot).by(pixels);
+            let turn = Turn::of(mascot).by(pixels);
             (mascot.turn, mascot.tilt) = (turn.side, turn.tilt);
             self.figure.set_basis(turn.basis());
             self.changed = Some(Instant::now());
@@ -742,11 +709,4 @@ fn is_pressed(button: MouseButtonMask) -> bool {
 /// The closest pixel.
 fn whole(point: Vector2) -> (i32, i32) {
     (point.x.round() as i32, point.y.round() as i32)
-}
-
-fn turn(mascot: &MascotSettings) -> Turn {
-    Turn {
-        side: mascot.turn,
-        tilt: mascot.tilt,
-    }
 }

@@ -13,10 +13,11 @@ use std::time::{Duration, Instant};
 
 use godot::classes::{
     Button, ButtonGroup, IPanelContainer, Label, MarginContainer, PanelContainer, ScrollContainer,
-    VBoxContainer,
+    StyleBoxFlat, VBoxContainer,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use riggy_domain::light::SideLight;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::screens::Scheme;
 use riggy_domain::settings::Colours;
@@ -24,6 +25,7 @@ use riggy_domain::settings::Colours;
 use self::pages::{AVATAR, EVERYDAY, PAGES, SETUP};
 use self::preview::Preview;
 use self::rows::{Page, SharedDesk};
+use crate::avatar::light_of;
 use crate::themes::theme;
 
 /// How long a complaint can be read.
@@ -91,7 +93,7 @@ impl IPanelContainer for SettingsPanel {
         }
     }
 
-    fn process(&mut self, _delta: f64) {
+    fn process(&mut self, delta: f64) {
         let stale = self.desk.borrow_mut().is_stale();
         self.follow_setup();
         if self.open.is_none() && !self.desk.borrow().is_informed() {
@@ -113,6 +115,7 @@ impl IPanelContainer for SettingsPanel {
             let desk = self.desk.borrow();
             riggy.bind_mut().dress(&desk.settings().view.look);
         }
+        self.light_riggy(delta as f32);
         self.show_trouble();
     }
 }
@@ -174,8 +177,27 @@ impl SettingsPanel {
         if shows_riggy {
             let riggy = self.preview.instantiate_as::<Preview>();
             self.stand.add_child(&riggy);
+            let desk = self.desk.borrow();
+            let mascot = &desk.settings().view.mascot;
+            riggy.clone().bind_mut().turn_like(mascot);
+            drop(desk);
             self.riggy = Some(riggy);
         }
+    }
+
+    /// Lets the ground of the settings shine on Riggy as the desktop does.
+    fn light_riggy(&mut self, delta: f32) {
+        let Some(riggy) = &self.riggy else {
+            return;
+        };
+        let is_wanted = self.desk.borrow().settings().view.mascot.desktop_light;
+        let ground = self.base().get_theme_stylebox("panel");
+        let ground = ground.and_then(|ground| ground.try_cast::<StyleBoxFlat>().ok());
+        let seen = ground
+            .filter(|_| is_wanted)
+            .map(|ground| SideLight::all_around(light_of(&ground)));
+        let scheme = self.scheme.unwrap_or(Scheme::Dark);
+        riggy.clone().bind_mut().take_light(scheme, seen, delta);
     }
 
     fn show_trouble(&mut self) {
