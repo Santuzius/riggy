@@ -403,6 +403,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Tried with the real OpenCode and DeepSeek in a core of its own: it did a task, and when asked to hand one to Claude Code it found no tool for that and said so
 		- [x] An employee without a task shows "waiting", also if it has just said that it is working (user, 2026-12-31): Riggy sets the state when it asks for a task, and the instructions say so too
 		- [ ] Tried out by the user in Zed with real tasks: how well DeepSeek does them, and how much of the main agent's limit it saves, since the main agent has to check the result
+		- [x] First three real tasks for DeepSeek in Zed (2026-12-31): a read-only check of a file overview, its correction, and a comparison of a README with the repository. Every point checked was right; each took about one to three minutes and the employer a handful of calls. Next: something bigger for Codex.
 		- [ ] What waiting costs an employee and, in the linear workflow, the employer: their models read their context again at every call; perhaps longer calls or a hook
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent
 		- Other ways, not taken: Riggy starts the employees itself over ACP; it works, but nobody sees them. With Riggy between Zed and the main agent, employees could be [cards in its thread](https://github.com/zed-industries/zed/pull/66078), which is still behind Zed's switch `acp-beta`.
