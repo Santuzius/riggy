@@ -1,16 +1,12 @@
-//! The tool `speak`. What an agent says is passed on to the core.
-
-use std::sync::Mutex;
-use std::time::Duration;
+//! The tool `speak`.
 
 use riggy_domain::agent::{AgentState, Message, Visit};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Client, Event, Request};
-use riggy_domain::ports::LinkClosed;
+use riggy_domain::messages::Answer;
 use riggy_domain::settings::{AgentSettings, Settings, Suggestions};
 use serde_json::{Value, json};
 
-use super::{Connect, Core, Effect, Present, Tools, annotations, codes, language, text};
+use super::{Agent, Effect, Present, Tools, annotations, codes, language, text};
 
 /// When and how an agent speaks.
 const SPEAKING: &str = include_str!("instructions.md");
@@ -21,45 +17,27 @@ const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
 const THINKING: &str = include_str!("thinking.md");
 const THINKING_ALOUD: &str = include_str!("thinking_aloud.md");
 const GREETING: &str = include_str!("greeting.md");
-/// How long the core may take for an answer.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 pub struct Speaking<'a> {
+    agent: Agent<'a>,
     settings: &'a Present<'a>,
-    core: Mutex<Core<'a>>,
-    agent: Mutex<String>,
 }
 
 impl<'a> Speaking<'a> {
-    pub fn new(connect: &'a Connect<'a>, settings: &'a Present<'a>) -> Self {
-        Self {
-            settings,
-            core: Mutex::new(Core::new(connect)),
-            agent: Mutex::new("Agent".into()),
-        }
+    pub fn new(agent: Agent<'a>, settings: &'a Present<'a>) -> Self {
+        Self { agent, settings }
     }
 
-    /// Hands a text to the core. Returns the status for the agent: failing to speak must never look like a failed turn.
+    /// Returns the status for the agent: failing to speak must never look like a failed turn.
     fn speak(&self, arguments: &Value) -> String {
         let message = match message(arguments, &(self.settings)().speech.languages) {
             Ok(message) => message,
             Err(reason) => return format!("Not delivered. {reason}"),
         };
-        let client = Client::Agent(self.agent.lock().unwrap().clone());
-        let answer = self.core.lock().unwrap().answer(
-            &client,
-            &Request::Speak(message),
-            PATIENCE,
-            |event| match event {
-                Event::Answer(answer) => Some(answer),
-                _ => None,
-            },
-        );
-        match answer {
-            Ok(Answer::Delivered) => "Delivered.".into(),
-            Ok(Answer::NotDelivered(None)) => "Not delivered.".into(),
-            Ok(Answer::NotDelivered(Some(reason))) => format!("Not delivered. {reason}"),
-            Err(LinkClosed(reason)) => format!("Not delivered. {reason}."),
+        match self.agent.events.spoke(&self.agent.caller(), message) {
+            Answer::Delivered => "Delivered.".into(),
+            Answer::NotDelivered(None) => "Not delivered.".into(),
+            Answer::NotDelivered(Some(reason)) => format!("Not delivered. {reason}"),
         }
     }
 }
@@ -71,7 +49,7 @@ impl Tools for Speaking<'_> {
     const SIDE_BY_SIDE: bool = false;
 
     fn meet(&self, agent: &str) {
-        *self.agent.lock().unwrap() = agent.into();
+        self.agent.meet(agent);
     }
 
     fn instructions(&self) -> Option<String> {
@@ -84,6 +62,10 @@ impl Tools for Speaking<'_> {
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
         (tool == "speak").then(|| text(self.speak(arguments)))
+    }
+
+    fn leave(&self) {
+        self.agent.leave();
     }
 }
 
@@ -187,50 +169,30 @@ fn message(arguments: &Value, languages: &[Language]) -> Result<Message, String>
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use riggy_domain::agent::AgentId;
 
-    use riggy_domain::ports::CoreLink;
-    use riggy_domain::settings::Settings;
-
+    use super::super::fakes::FakeEvents;
     use super::super::{MODERN_VERSION, UNSUPPORTED_VERSION, serve};
     use super::*;
 
     /// [Claude Code](https://code.claude.com/docs/en/mcp) cuts off what is longer.
     const LONGEST: usize = 4096;
 
-    /// A core that delivers everything and keeps what it was sent.
-    struct FakeLink(Arc<Mutex<Vec<Request>>>);
-
-    impl CoreLink for FakeLink {
-        fn send(&mut self, request: &Request) -> Result<(), LinkClosed> {
-            self.0.lock().unwrap().push(request.clone());
-            Ok(())
-        }
-
-        fn event(&mut self, _: Duration) -> Result<Option<Event>, LinkClosed> {
-            Ok(Some(Event::Answer(Answer::Delivered)))
-        }
-    }
-
-    /// The replies to `lines`, the clients that connected and what they sent.
-    fn conversation(lines: &[Value]) -> (Vec<Value>, Vec<Client>, Vec<Request>) {
-        let clients = Mutex::new(Vec::new());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let connect = |client: Client| {
-            clients.lock().unwrap().push(client);
-            Ok(Box::new(FakeLink(requests.clone())) as Box<dyn CoreLink>)
-        };
+    /// The replies to `lines`, and what was said by whom.
+    fn conversation(lines: &[Value]) -> (Vec<Value>, Vec<(String, Message)>) {
+        let events = FakeEvents::default();
         let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let mut output = Vec::new();
-        let speaking = Speaking::new(&connect, &Settings::default);
+        let agent = Agent::new(&events, AgentId(7), Vec::new());
+        let speaking = Speaking::new(agent, &Settings::default);
         serve(&speaking, input.as_bytes(), &mut output).unwrap();
         let replies = String::from_utf8(output)
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let sent = requests.lock().unwrap().clone();
-        (replies, clients.into_inner().unwrap(), sent)
+        assert_eq!(*events.left.lock().unwrap(), [AgentId(7)]);
+        (replies, events.spoken.into_inner().unwrap())
     }
 
     fn call(id: u32, meta: Value) -> Value {
@@ -239,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_client_with_a_handshake_speaks() {
-        let (replies, clients, sent) = conversation(&[
+        let (replies, said) = conversation(&[
             json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "clientInfo": { "name": "claude-code" } } }),
             json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
             call(1, json!({})),
@@ -252,23 +214,20 @@ mod tests {
             replies[1]["result"],
             json!({ "content": [{ "type": "text", "text": "Delivered." }] })
         );
-        assert_eq!(clients, [Client::Agent("Claude Code".into())]);
         let message = Message {
             text: "Done.".into(),
             language: Language::English,
             state: AgentState::Done,
             user: None,
         };
-        assert_eq!(
-            sent,
-            [Request::Speak(message.clone()), Request::Speak(message)]
-        );
+        let said_once = ("Claude Code".into(), message);
+        assert_eq!(said, [said_once.clone(), said_once]);
     }
 
     #[test]
     fn a_client_without_a_handshake_speaks() {
         let meta = |version: &str| json!({ "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientInfo": { "name": "x", "title": "Zed" } });
-        let (replies, clients, _) = conversation(&[
+        let (replies, said) = conversation(&[
             json!({ "jsonrpc": "2.0", "id": "d", "method": "server/discover", "params": { "_meta": meta(MODERN_VERSION) } }),
             call(1, meta(MODERN_VERSION)),
             call(2, meta("1900-01-01")),
@@ -280,18 +239,19 @@ mod tests {
         assert!(replies[0]["result"]["instructions"].is_string());
         assert_eq!(replies[1]["result"]["resultType"], "complete");
         assert_eq!(replies[2]["error"]["code"], UNSUPPORTED_VERSION);
-        assert_eq!(clients, [Client::Agent("Zed".into())]);
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].0, "Zed");
     }
 
     #[test]
-    fn an_agent_that_never_speaks_never_connects() {
-        let (replies, clients, _) =
+    fn the_tool_is_described() {
+        let (replies, said) =
             conversation(&[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })]);
         let tool = &replies[0]["result"]["tools"][0];
         assert_eq!(tool["name"], "speak");
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
         assert_eq!(tool["annotations"]["destructiveHint"], false);
-        assert!(clients.is_empty());
+        assert!(said.is_empty());
     }
 
     #[test]

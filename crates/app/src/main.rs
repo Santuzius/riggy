@@ -1,4 +1,4 @@
-//! The program `riggy`: chooses the adapters and starts the core or the MCP server of an agent.
+//! The program `riggy`: chooses the adapters and starts the core, or what passes on between an agent and the core.
 
 use std::ffi::OsStr;
 use std::io::BufReader;
@@ -8,14 +8,15 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, Servers};
-use riggy_domain::ports::{AgentBrowser, CoreLink, SettingsStore};
+use riggy_domain::messages::{Client, McpServer, Servers};
+use riggy_domain::ports::{AgentBrowser, SettingsStore};
 use riggy_domain::settings::Settings;
-use riggy_inbound::command_line::{self, Invocation, Server, USAGE};
-use riggy_inbound::mcp;
-use riggy_inbound::mcp::browsing::{self, Browsing, Programs};
-use riggy_inbound::mcp::speaking::{self, Speaking};
-use riggy_inbound::{socket, tray};
+use riggy_inbound::command_line::{self, Invocation, USAGE};
+use riggy_inbound::mcp::browsing::{self, Programs};
+use riggy_inbound::mcp::relay::relay;
+use riggy_inbound::mcp::speaking;
+use riggy_inbound::socket::{self, Agents};
+use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
@@ -23,7 +24,7 @@ use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::child;
-use riggy_infrastructure::processes::signals::EndSignals;
+use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::processes::view::GodotView;
 use riggy_infrastructure::sound::Loudspeakers;
@@ -33,6 +34,9 @@ use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
 const CORE_START: Duration = Duration::from_secs(5);
+
+/// How long a Riggy that quits may take to close what the agents have opened.
+const CORE_END: Duration = Duration::from_secs(5);
 
 /// How often to look whether the user has edited the settings.
 const SETTINGS_WATCH: Duration = Duration::from_secs(2);
@@ -53,8 +57,8 @@ fn main() -> ExitCode {
         Ok(Invocation::Show(state)) => show(state),
         Ok(Invocation::McpHelp(server)) => {
             let help = match server {
-                Server::Speaking => speaking::help(&present_settings()),
-                Server::Browsing => browsing::help(),
+                McpServer::Speaking => speaking::help(&present_settings()),
+                McpServer::Browsing => browsing::help(),
             };
             print!("{help}");
             Ok(())
@@ -119,8 +123,15 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
+    let agents = Arc::new(Agents::new(programs()));
+    let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
+    std::thread::spawn(move || {
+        signals.wait();
+        leaving.dismiss(CORE_END);
+        std::process::exit(0);
+    });
     let in_tray = riggy.clone();
-    std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new()));
+    std::thread::spawn(move || tray::run(&in_tray, &FreeDesktop::new(), end_this_program));
     let watching = riggy.clone();
     std::thread::spawn(move || {
         watching.look_for_browsers();
@@ -134,7 +145,7 @@ fn core(asleep: bool) -> Outcome {
             watching.read_settings();
         }
     });
-    socket::serve(&listener, &riggy);
+    socket::serve(&listener, &riggy, &agents);
     Ok(())
 }
 
@@ -158,50 +169,30 @@ fn present_settings() -> Settings {
     settings_files().settings().unwrap_or_default()
 }
 
-fn mcp_server(server: Server) -> Outcome {
+/// Passes on what the agent and its server in the core say to each other.
+fn mcp_server(server: McpServer) -> Outcome {
     // Only now and never later: a Riggy that the user quits stays quit.
     let core_ready_by = start_core().then(|| Instant::now() + CORE_START);
-    let connect = |client: Client| loop {
-        match CoreSocket::connected(&folders::socket(), client.clone()) {
+    let connect = || loop {
+        match core_socket::mcp_server(&folders::socket(), server) {
             Err(_) if core_ready_by.is_some_and(|time| Instant::now() < time) => {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            link => return link.map(|link| Box::new(link) as Box<dyn CoreLink>),
+            pipes => return pipes,
         }
     };
-    let (input, output) = (std::io::stdin().lock(), std::io::stdout());
-    match server {
-        Server::Speaking => {
-            mcp::serve(&Speaking::new(&connect, &present_settings), input, output)?;
-        }
-        Server::Browsing => {
-            let settings = present_settings().browser;
-            let program = |name, command| Arc::new(PipedProgram::new(name, command));
-            let programs = Programs {
-                renderer: program("agent-web-renderer", settings.renderer_with("mcp")),
-                browser_mcp: program("Browser MCP", settings.browser_mcp()),
-                browser: Box::new(RenderersBrowser),
-            };
-            let browsing = Browsing::new(&connect, &present_settings, programs);
-            let mut signals = EndSignals::new()?;
-            std::thread::scope(|scope| {
-                scope.spawn(|| browsing.tidy_up());
-                // An agent may close the input, send a signal, or do one after the other.
-                scope.spawn(|| {
-                    signals.wait();
-                    browsing.leave();
-                    std::process::exit(0);
-                });
-                if let Err(err) = mcp::serve(&browsing, input, output) {
-                    eprintln!("riggy: {err}");
-                }
-                browsing.leave();
-                // The thread above still waits.
-                std::process::exit(0);
-            });
-        }
-    }
+    relay(server, &connect, std::io::stdin().lock(), std::io::stdout())?;
     Ok(())
+}
+
+/// The programs behind the browser tools.
+fn programs() -> Programs {
+    let program = |name, command| Arc::new(PipedProgram::new(name, command));
+    Programs::new(
+        Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
+        Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
+        Box::new(RenderersBrowser),
+    )
 }
 
 /// Starts the core, asleep, unless it runs already. Returns whether it was started.

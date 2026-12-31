@@ -1,17 +1,25 @@
-//! `riggy.sock`: the core's side. Every client gets a thread that reads its requests; a view gets a second one that sends it the events.
+//! `riggy.sock`: the core's side. Every client gets a thread that reads its requests; a view gets a second one that sends it the events. An agent talks to its [MCP server](crate::mcp) over the same socket.
 
+use std::collections::HashMap;
 use std::fs::{File, TryLockError};
 use std::io::{self, BufRead, BufReader, Lines, Write};
+use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
-use riggy_domain::agent::{AgentId, Caller};
-use riggy_domain::messages::{Client, Event, PROTOCOL, Request};
+use riggy_domain::agent::AgentId;
+use riggy_domain::messages::{Client, Event, McpServer, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
 use riggy_services::{Riggy, Silence};
+use serde_json::Value;
+
+use crate::mcp::browsing::{Browsing, Programs};
+use crate::mcp::speaking::Speaking;
+use crate::mcp::{self, Agent};
 
 /// Makes this the only core on the socket at `path` for as long as the file is held; none if another one runs. The system lets go of it even after a crash.
 pub fn only_core(path: &Path) -> io::Result<Option<File>> {
@@ -44,84 +52,106 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
     }
 }
 
+/// The agents that are connected, and the programs behind their tools.
+pub struct Agents {
+    programs: Programs,
+    connected: Mutex<HashMap<AgentId, UnixStream>>,
+    one_left: Condvar,
+}
+
+impl Agents {
+    pub fn new(programs: Programs) -> Self {
+        Self {
+            programs,
+            connected: Mutex::default(),
+            one_left: Condvar::new(),
+        }
+    }
+
+    fn join(&self, agent: AgentId, stream: UnixStream) {
+        self.connected.lock().unwrap().insert(agent, stream);
+    }
+
+    fn leave(&self, agent: AgentId) {
+        self.connected.lock().unwrap().remove(&agent);
+        self.one_left.notify_all();
+    }
+
+    /// Ends all connections before Riggy quits, and waits at most this long until everything the agents have opened is closed.
+    pub fn dismiss(&self, patience: Duration) {
+        let connected = self.connected.lock().unwrap();
+        for stream in connected.values() {
+            let _ = stream.shutdown(Shutdown::Read);
+        }
+        let _ = self
+            .one_left
+            .wait_timeout_while(connected, patience, |connected| !connected.is_empty());
+    }
+}
+
 /// Serves the clients of `listener` for as long as the core runs.
-pub fn serve(listener: &UnixListener, riggy: &Arc<Riggy>) {
+pub fn serve(listener: &UnixListener, riggy: &Arc<Riggy>, agents: &Arc<Agents>) {
     static NEXT_AGENT: AtomicU64 = AtomicU64::new(1);
     for stream in listener.incoming().flatten() {
-        let riggy = riggy.clone();
+        let (riggy, agents) = (riggy.clone(), agents.clone());
         std::thread::spawn(move || {
+            let id = AgentId(NEXT_AGENT.fetch_add(1, Ordering::Relaxed));
             // A client that goes away in the middle of a message is no error.
-            let _ = serve_client(
-                stream,
-                &riggy,
-                AgentId(NEXT_AGENT.fetch_add(1, Ordering::Relaxed)),
-            );
+            let _ = serve_client(&stream, &riggy, &agents, id);
         });
     }
 }
 
-fn serve_client(stream: UnixStream, riggy: &Riggy, id: AgentId) -> io::Result<()> {
-    let mut requests = BufReader::new(stream.try_clone()?).lines();
-    match next_request(&mut requests)? {
-        Some(Request::Hello {
-            protocol: PROTOCOL,
-            client,
-            ancestors,
-        }) => match client {
-            Client::Agent(name) | Client::Browser(name) => {
-                let caller = Caller {
-                    id,
-                    name,
-                    ancestors,
-                };
-                let result = serve_agent(&stream, requests, riggy, &caller);
-                riggy.left(id);
-                result
-            }
-            Client::View => {
-                let result = serve_view(&stream, requests, riggy, riggy.view_joined());
-                riggy.view_left();
-                result
-            }
-            Client::Settings => serve_view(&stream, requests, riggy, riggy.settings_joined()),
-            Client::Terminal => serve_terminal(&stream, requests, riggy),
-        },
-        Some(Request::Hello { protocol, .. }) => send(
-            &stream,
-            &Event::Refused(format!(
-                "This Riggy speaks version {PROTOCOL} of its protocol, not {protocol}; restart Riggy and your agent after an update"
-            )),
-        ),
-        _ => send(
-            &stream,
-            &Event::Refused("The first message must be a hello".into()),
-        ),
+fn serve_client(
+    stream: &UnixStream,
+    riggy: &Riggy,
+    agents: &Agents,
+    id: AgentId,
+) -> io::Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let (client, ancestors) = match hello(&line) {
+        Ok(client) => client,
+        Err(reason) => return send(stream, &Event::Refused(reason)),
+    };
+    match client {
+        Client::Agent(server) => {
+            let agent = Agent::new(riggy, id, ancestors);
+            agents.join(id, stream.try_clone()?);
+            let result = serve_agent(stream, reader, riggy, agents, server, agent);
+            // Once more, since a call may have ended after the agent had gone.
+            riggy.left(id);
+            agents.leave(id);
+            result
+        }
+        Client::View => {
+            let result = serve_view(stream, reader.lines(), riggy, riggy.view_joined());
+            riggy.view_left();
+            result
+        }
+        Client::Settings => serve_view(stream, reader.lines(), riggy, riggy.settings_joined()),
+        Client::Terminal => serve_terminal(stream, reader.lines(), riggy),
     }
 }
 
+/// Runs the MCP server of one agent until the agent has gone.
 fn serve_agent(
     stream: &UnixStream,
-    mut requests: Lines<BufReader<UnixStream>>,
-    riggy: &dyn AgentEvents,
-    agent: &Caller,
+    requests: BufReader<UnixStream>,
+    riggy: &Riggy,
+    agents: &Agents,
+    server: McpServer,
+    agent: Agent,
 ) -> io::Result<()> {
-    while let Some(request) = next_request(&mut requests)? {
-        match request {
-            Request::Speak(message) => {
-                send(stream, &Event::Answer(riggy.spoke(agent, message)))?;
-            }
-            Request::ShowPage(page) => send(
-                stream,
-                &match riggy.shows(agent, page) {
-                    Ok(answer) => Event::PageShown(answer),
-                    Err(reason) => Event::Trouble(reason),
-                },
-            )?,
-            Request::LastSaid => send(stream, &Event::LastSaid(riggy.last_said(agent)))?,
-            _ => {}
+    let settings = || riggy.settings();
+    match server {
+        McpServer::Speaking => mcp::serve(&Speaking::new(agent, &settings), requests, stream),
+        McpServer::Browsing => {
+            let browsing = Browsing::new(agent, &settings, &agents.programs);
+            mcp::serve(&browsing, requests, stream)
         }
     }
-    Ok(())
 }
 
 fn serve_terminal(
@@ -203,6 +233,26 @@ fn next_request(lines: &mut Lines<BufReader<UnixStream>>) -> io::Result<Option<R
         .transpose()
 }
 
+/// The client that says hello, or why the core does not work with it.
+fn hello(line: &str) -> Result<(Client, Vec<u32>), String> {
+    // The version first, since other versions may know other clients.
+    let version = serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|request| request["hello"]["protocol"].as_u64());
+    match (version, serde_json::from_str(line)) {
+        (Some(version), _) if version != u64::from(PROTOCOL) => Err(format!(
+            "This Riggy speaks version {PROTOCOL} of its protocol, not {version}; restart Riggy and your agent after an update"
+        )),
+        (
+            _,
+            Ok(Request::Hello {
+                client, ancestors, ..
+            }),
+        ) => Ok((client, ancestors)),
+        _ => Err("The first message must be a hello".into()),
+    }
+}
+
 fn send(mut stream: &UnixStream, event: &Event) -> io::Result<()> {
     writeln!(stream, "{}", serde_json::to_string(event)?)
 }
@@ -210,6 +260,18 @@ fn send(mut stream: &UnixStream, event: &Event) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clients_of_another_version_learn_why_they_are_refused() {
+        let browsing = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
+        let known = (Client::Agent(McpServer::Browsing), vec![7]);
+        assert_eq!(hello(browsing), Ok(known));
+        // As Riggy 0.13 says it, with a client that no longer exists.
+        let old = r#"{"hello":{"protocol":3,"client":{"browser":"Codex"}}}"#;
+        assert!(hello(old).unwrap_err().contains("version 4"));
+        assert!(hello("\"sleep\"").unwrap_err().contains("hello"));
+        assert!(hello("").is_err());
+    }
 
     #[test]
     fn only_one_core_runs_at_a_time() {

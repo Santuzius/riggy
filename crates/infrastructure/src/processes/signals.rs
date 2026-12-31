@@ -2,6 +2,7 @@
 
 use std::io;
 
+use rustix::process::{Signal, getpid, kill_process};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
@@ -19,10 +20,13 @@ impl EndSignals {
     }
 }
 
+/// Asks this program to end, as others would.
+pub fn end_this_program() {
+    let _ = kill_process(getpid(), Signal::TERM);
+}
+
 #[cfg(test)]
 mod tests {
-    use rustix::process::{Signal, getpid, kill_process};
-
     use super::*;
 
     #[test]

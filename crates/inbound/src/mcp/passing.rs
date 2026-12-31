@@ -26,6 +26,8 @@ enum State {
     Starting,
     Running(Arc<Running>),
     Failed(String),
+    /// Nobody needs it any more, so it never starts again.
+    Ended,
 }
 
 /// Why there are no tools at the moment.
@@ -50,12 +52,12 @@ impl PassedOn {
     /// Starts the program unless it runs or starts already. Returns at once.
     pub fn start(self: &Arc<Self>, agent: &str) {
         let mut state = self.state.lock().unwrap();
-        let is_there = match &*state {
-            State::Starting => true,
+        let stays = match &*state {
+            State::Starting | State::Ended => true,
             State::Running(running) => running.lives(),
             State::Resting | State::Failed(_) => false,
         };
-        if is_there {
+        if stays {
             return;
         }
         *state = State::Starting;
@@ -65,15 +67,29 @@ impl PassedOn {
                 .program
                 .start()
                 .and_then(|pipes| Running::greeted(pipes, &agent));
-            *starting.state.lock().unwrap() = match started {
+            let mut state = starting.state.lock().unwrap();
+            if matches!(*state, State::Ended) {
+                return;
+            }
+            *state = match started {
                 Ok(running) => State::Running(Arc::new(running)),
                 Err(reason) => {
                     eprintln!("riggy: {} does not start: {reason}", starting.name());
                     State::Failed(reason)
                 }
             };
+            drop(state);
             starting.changed.notify_all();
         });
+    }
+
+    /// Ends the program for good, also while calls still wait for it.
+    pub fn end(&self) {
+        let state = std::mem::replace(&mut *self.state.lock().unwrap(), State::Ended);
+        self.changed.notify_all();
+        if let State::Running(running) = state {
+            running.end();
+        }
     }
 
     /// The program once it runs, for at most this time.
@@ -89,6 +105,7 @@ impl PassedOn {
             State::Failed(reason) => Err(Absence::Failed(reason.clone())),
             State::Starting => Err(Absence::StillStarting),
             State::Resting => Err(Absence::Failed("It was never started".into())),
+            State::Ended => Err(Absence::Failed("It has ended".into())),
         }
     }
 }
@@ -161,12 +178,17 @@ impl Running {
         }
         self.link.result("tools/call", params, patience)
     }
+
+    /// The program ends when its input does.
+    fn end(&self) {
+        *self.link.input.lock().unwrap() = Box::new(std::io::sink());
+    }
 }
 
-/// The program ends when its input does, but the listening thread holds the link too.
+/// The listening thread holds the link too, so its input would stay open.
 impl Drop for Running {
     fn drop(&mut self) {
-        *self.link.input.lock().unwrap() = Box::new(std::io::sink());
+        self.end();
     }
 }
 

@@ -1,19 +1,19 @@
-//! The MCP servers of one agent, over stdin and stdout: [`speaking`] with the voice, [`browsing`] with everything around web pages.
+//! The MCP servers: [`speaking`] with the voice, [`browsing`] with everything around web pages. They run in the core, once for each agent that is connected; the program that the agent starts only passes on what both say ([`relay`]).
 //!
 //! They serve both kinds of clients the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) knows: those that open with `initialize` (up to revision 2025-11-25) and those that send version and name with every request.
 
 use std::io::{self, BufRead, Write};
 use std::sync::Mutex;
-use std::time::Duration;
 
+use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, Event, Request};
-use riggy_domain::ports::{CoreLink, LinkClosed};
+use riggy_domain::ports::AgentEvents;
 use riggy_domain::settings::Settings;
 use serde_json::{Value, json};
 
 pub mod browsing;
 mod passing;
+pub mod relay;
 pub mod speaking;
 mod tabs;
 
@@ -23,12 +23,43 @@ const MODERN_VERSION: &str = "2026-07-28";
 const HANDSHAKE_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const UNKNOWN_METHOD: i64 = -32601;
 const UNSUPPORTED_VERSION: i64 = -32022;
-
-/// Connects to the core as this client.
-pub type Connect<'a> = dyn Fn(Client) -> Result<Box<dyn CoreLink>, LinkClosed> + Sync + 'a;
+const INTERNAL_ERROR: i64 = -32603;
+/// Where a request without a handshake names its revision.
+const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 
 /// The settings at this moment: the user may change them while the agent runs.
 pub type Present<'a> = dyn Fn() -> Settings + Sync + 'a;
+
+/// The agent that a server works for.
+pub struct Agent<'a> {
+    events: &'a dyn AgentEvents,
+    caller: Mutex<Caller>,
+}
+
+impl<'a> Agent<'a> {
+    /// `ancestors` are the process numbers of the programs that started its end of the connection.
+    pub fn new(events: &'a dyn AgentEvents, id: AgentId, ancestors: Vec<u32>) -> Self {
+        let caller = Mutex::new(Caller {
+            id,
+            name: "Agent".into(),
+            ancestors,
+        });
+        Self { events, caller }
+    }
+
+    fn meet(&self, name: &str) {
+        self.caller.lock().unwrap().name = name.into();
+    }
+
+    fn caller(&self) -> Caller {
+        self.caller.lock().unwrap().clone()
+    }
+
+    fn leave(&self) {
+        let id = self.caller.lock().unwrap().id;
+        self.events.left(id);
+    }
+}
 
 /// What one server offers.
 pub trait Tools: Sync {
@@ -49,6 +80,10 @@ pub trait Tools: Sync {
     }
     /// The result of a call; none if there is no such tool.
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value>;
+    /// What there is to do beside the calls. Returns after [`Tools::leave`].
+    fn look_after(&self) {}
+    /// The agent is gone, though some of its calls may still run.
+    fn leave(&self);
 }
 
 struct Failure {
@@ -57,7 +92,7 @@ struct Failure {
     data: Value,
 }
 
-/// Answers the requests in `input` until it ends.
+/// Answers the requests in `input` until it ends, and the agent has gone with it.
 pub fn serve<T: Tools>(
     tools: &T,
     input: impl BufRead,
@@ -65,8 +100,10 @@ pub fn serve<T: Tools>(
 ) -> io::Result<()> {
     let output = Mutex::new(output);
     let send = |message: Value| {
+        // In one piece, since each write to a socket costs time.
+        let line = format!("{message}\n");
         let mut output = output.lock().unwrap();
-        writeln!(output, "{message}")?;
+        output.write_all(line.as_bytes())?;
         output.flush()
     };
     let answer = |id: Value, method: String, params: Value| {
@@ -91,6 +128,8 @@ pub fn serve<T: Tools>(
         Ok(())
     };
     std::thread::scope(|scope| {
+        scope.spawn(|| tools.look_after());
+        let _leaving = Leaving(tools);
         for line in input.lines() {
             let Ok(mut message) = serde_json::from_str::<Value>(&line?) else {
                 continue;
@@ -115,9 +154,18 @@ pub fn serve<T: Tools>(
     })
 }
 
+/// Says that the agent is gone, whatever has ended the conversation.
+struct Leaving<'a, T: Tools>(&'a T);
+
+impl<T: Tools> Drop for Leaving<'_, T> {
+    fn drop(&mut self) {
+        self.0.leave();
+    }
+}
+
 /// The result of a request, and whether more tools than those in it may come.
 fn result<T: Tools>(tools: &T, method: &str, params: &Value) -> Result<(Value, bool), Failure> {
-    let version = params["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str();
+    let version = params["_meta"][VERSION].as_str();
     if let Some(version) = version
         && version != MODERN_VERSION
     {
@@ -255,63 +303,6 @@ fn codes(languages: &[Language]) -> Vec<&'static str> {
     languages.iter().map(|language| language.code()).collect()
 }
 
-/// The core as one client sees it. The connection is opened by the first request, because some agents start their servers twice and use only one.
-struct Core<'a> {
-    connect: &'a Connect<'a>,
-    link: Option<Box<dyn CoreLink>>,
-}
-
-impl<'a> Core<'a> {
-    fn new(connect: &'a Connect<'a>) -> Self {
-        Self {
-            connect,
-            link: None,
-        }
-    }
-
-    /// What `wanted` makes of the first event that it takes.
-    fn answer<A>(
-        &mut self,
-        client: &Client,
-        request: &Request,
-        patience: Duration,
-        wanted: impl Fn(Event) -> Option<A>,
-    ) -> Result<A, LinkClosed> {
-        let is_old = self.link.is_some();
-        let mut answer = self.first_answer(client, request, patience, &wanted);
-        // The core may have been restarted since the last request.
-        if answer.is_err() && is_old {
-            self.link = None;
-            answer = self.first_answer(client, request, patience, &wanted);
-        }
-        if !matches!(answer, Ok(Some(_))) {
-            self.link = None;
-        }
-        answer?.ok_or_else(|| LinkClosed("Riggy does not answer".into()))
-    }
-
-    /// None if the core takes too long.
-    fn first_answer<A>(
-        &mut self,
-        client: &Client,
-        request: &Request,
-        patience: Duration,
-        wanted: &impl Fn(Event) -> Option<A>,
-    ) -> Result<Option<A>, LinkClosed> {
-        let link = match &mut self.link {
-            Some(link) => link,
-            none => none.insert((self.connect)(client.clone())?),
-        };
-        link.send(request)?;
-        while let Some(event) = link.event(patience)? {
-            if let Some(answer) = wanted(event) {
-                return Ok(Some(answer));
-            }
-        }
-        Ok(None)
-    }
-}
-
 /// The name of an agent as people write it: "claude-code" becomes "Claude Code", "codex-mcp-client" becomes "Codex".
 fn agent_name(name: &str) -> String {
     let words = name.split(['-', '_', ' ']).filter(|word| {
@@ -330,6 +321,77 @@ fn agent_name(name: &str) -> String {
         name.into()
     } else {
         words.join(" ")
+    }
+}
+
+#[cfg(test)]
+mod fakes {
+    use std::io::{BufReader, PipeReader, PipeWriter};
+
+    use riggy_domain::agent::{Message, Page, Said};
+    use riggy_domain::messages::Answer;
+
+    use super::*;
+
+    /// What the agent gets for `lines` from `serve`. Its input ends once all requests are answered; `one_by_one`, each line waits for the answers to the earlier ones.
+    pub fn conversation(
+        lines: &[Value],
+        one_by_one: bool,
+        serve: impl FnOnce(BufReader<PipeReader>, PipeWriter),
+    ) -> Vec<Value> {
+        let (input, mut requests) = io::pipe().unwrap();
+        let (answers, output) = io::pipe().unwrap();
+        std::thread::scope(|scope| {
+            let agent = scope.spawn(move || {
+                let mut answers = BufReader::new(answers).lines();
+                let (mut replies, mut open) = (Vec::new(), 0);
+                for (number, line) in lines.iter().enumerate() {
+                    writeln!(requests, "{line}").unwrap();
+                    open += usize::from(line.get("id").is_some());
+                    while open > 0 && (one_by_one || number == lines.len() - 1) {
+                        let reply = answers.next().unwrap().unwrap();
+                        let reply: Value = serde_json::from_str(&reply).unwrap();
+                        open -= usize::from(reply.get("id").is_some());
+                        replies.push(reply);
+                    }
+                }
+                replies
+            });
+            serve(BufReader::new(input), output);
+            agent.join().unwrap()
+        })
+    }
+
+    /// Delivers everything, shows every page but broken ones, and keeps what the agents say.
+    #[derive(Default)]
+    pub struct FakeEvents {
+        /// With the names of the agents.
+        pub spoken: Mutex<Vec<(String, Message)>>,
+        pub left: Mutex<Vec<AgentId>>,
+    }
+
+    impl AgentEvents for FakeEvents {
+        fn spoke(&self, agent: &Caller, message: Message) -> Answer {
+            let mut spoken = self.spoken.lock().unwrap();
+            spoken.push((agent.name.clone(), message));
+            Answer::Delivered
+        }
+
+        fn shows(&self, _: &Caller, page: Page) -> Result<Answer, String> {
+            if page.url.contains("broken") {
+                Err("no".into())
+            } else {
+                Ok(Answer::Delivered)
+            }
+        }
+
+        fn last_said(&self, _: &Caller) -> Option<Said> {
+            None
+        }
+
+        fn left(&self, agent: AgentId) {
+            self.left.lock().unwrap().push(agent);
+        }
     }
 }
 

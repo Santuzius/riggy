@@ -24,10 +24,11 @@ const VIEWS: [(&str, View); 3] = [
 /// How often the tray looks for changes that did not come from its menu.
 const WATCH: Duration = Duration::from_secs(2);
 
-/// Shows the icon for as long as the core runs. Without a desktop that has a tray, Riggy works without it.
-pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop) {
+/// Shows the icon for as long as the core runs. Without a desktop that has a tray, Riggy works without it. `quit` ends Riggy.
+pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
     let tray = RiggyTray {
         riggy: riggy.clone(),
+        quit,
         dark: desktop.dark(),
         icons: Icons::drawn(riggy.settings().view.look.holo_color),
     };
@@ -52,6 +53,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop) {
 
 struct RiggyTray {
     riggy: Arc<Riggy>,
+    quit: fn(),
     icons: Icons,
     /// The icon has to be light.
     dark: bool,
@@ -210,7 +212,7 @@ impl ksni::Tray for RiggyTray {
             action("Settings", "configure", |tray| {
                 tray.riggy.open_settings();
             }),
-            action("Quit", "application-exit", |_| std::process::exit(0)),
+            action("Quit", "application-exit", |tray| (tray.quit)()),
         ]);
         items
     }

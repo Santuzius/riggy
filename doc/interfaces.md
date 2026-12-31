@@ -3,7 +3,7 @@
 How agents, users and other programs reach Riggy.
 
 ## For agents: the voice
-`riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. It has one tool:
+`riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
 
 | `speak` | |
 |---|---|
@@ -19,15 +19,15 @@ The server also tells the agent what to do, each part with a switch in the setti
 Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): reading tools nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
-`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. It passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own:
+`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. The core passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own. All agents share one agent-web-renderer:
 
 | Tools | From | Needs |
 |---|---|---|
 | `render_page`, `render_pages` and others for reading | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
 | `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
-| `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser, and a running core |
+| `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
 
-Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. `riggy-browser` starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
+Tools whose program is missing are not offered. Calls run side by side, so a slow page holds no other up. The core starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
 
 | `show_page` | |
 |---|---|
@@ -41,7 +41,7 @@ Nothing has to be cleaned up by the agent:
 
 | What | Closes |
 |---|---|
-| tabs the agent has opened with `browser` | 30 seconds after `done`, 5 minutes after their last use while it works, or at once when the agent leaves; not while it waits for the user (`question`, `plan`) |
+| tabs the agent has opened with `browser` | 30 seconds after `done`, 5 minutes after their last use while it works, or at once when the agent leaves or the user quits Riggy; not while it waits for the user (`question`, `plan`) |
 | a page of `show_page`, and tabs the user has opened | only when the user closes them |
 | the agent browser | 5 minutes after its last page was closed (agent-web-renderer sees to this, also without Riggy) |
 
@@ -158,10 +158,10 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
-{"hello":{"protocol":3,"client":"view"}}
+{"hello":{"protocol":4,"client":"view"}}
 ```
 
-A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
+A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}` or `{"agent":"browsing"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
 
 ## Environment variables
 | Variable | Effect |

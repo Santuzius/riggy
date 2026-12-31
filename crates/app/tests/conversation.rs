@@ -1,21 +1,22 @@
-//! An agent works, asks and finishes. Everything between the agent and a view is real: MCP server, socket, core, settings files and the client of the speech server. Only the speech server and the loudspeakers are stand-ins.
+//! An agent works, asks and finishes. Everything between the agent and a view is real: the program that the agent starts, socket, core with the MCP server, settings files and the client of the speech server. Only the speech server and the loudspeakers are stand-ins.
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, Event, Servers};
+use riggy_domain::messages::{Client, Event, McpServer, Servers};
 use riggy_domain::ports::{
     Autostart, CoreLink, OtherSounds, Playback, SettingsStore, SoundOutput, ViewProgram,
 };
 use riggy_domain::settings::{Dimming, Settings, Stage};
 use riggy_domain::speech::{Delivery, Loudness};
-use riggy_inbound::mcp::{self, speaking::Speaking};
+use riggy_inbound::mcp::{browsing::Programs, relay::relay};
 use riggy_inbound::{command_line, socket};
 use riggy_infrastructure::agent_browser::RenderersBrowser;
-use riggy_infrastructure::core_socket::CoreSocket;
+use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::files::settings::SettingsFiles;
+use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
@@ -90,7 +91,7 @@ fn an_agent_works_asks_and_finishes() {
     let listener = socket::listener(&path).unwrap();
     let riggy = Riggy::started(
         Ports {
-            store: store.clone(),
+            store,
             server: Arc::new(QwenServer::new(folder.join("models"), folder.join("log"))),
             sound: Box::new(Silence),
             others: Box::new(Silence),
@@ -102,17 +103,17 @@ fn an_agent_works_asks_and_finishes() {
         },
         false,
     );
-    std::thread::spawn(move || socket::serve(&listener, &riggy));
+    let nothing = || Box::new(|_: &_| Arc::new(PipedProgram::new("Nothing", Vec::new())) as _);
+    let programs = Programs::new(nothing(), nothing(), Box::new(RenderersBrowser));
+    let agents = Arc::new(socket::Agents::new(programs));
+    std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 
     let mut view = CoreSocket::connected(&path, Client::View).unwrap();
     // The view is known to the core once it has heard the present state.
     let first = view.event(Duration::from_secs(5)).unwrap();
     assert_eq!(first, Some(Event::Settings(Box::new(settings.clone()))));
 
-    let connect = |client| {
-        CoreSocket::connected(&path, client).map(|link| Box::new(link) as Box<dyn CoreLink>)
-    };
-    let present = || store.settings().unwrap();
+    let connect = || core_socket::mcp_server(&path, McpServer::Speaking);
     let lines = [
         json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "claude-code" } } }),
         speak(1, "working", "en", "I set up `nginx` v1.0 now."),
@@ -122,13 +123,8 @@ fn an_agent_works_asks_and_finishes() {
     ];
     let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let mut output = Vec::new();
-    // The agent leaves when its server is gone.
-    mcp::serve(
-        &Speaking::new(&connect, &present),
-        input.as_bytes(),
-        &mut output,
-    )
-    .unwrap();
+    // The agent leaves with the end of its input.
+    relay(McpServer::Speaking, &connect, input.as_bytes(), &mut output).unwrap();
     let replies: Vec<Value> = String::from_utf8(output)
         .unwrap()
         .lines()

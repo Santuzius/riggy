@@ -6,16 +6,23 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  MCP servers of each agent: riggy, and riggy-browser with agent-web-renderer and Browser MCP as child processes
+   │  riggy mcp, riggy mcp browser: started by each agent, only pass lines on
+   │  riggy.sock: messages of MCP
    ▼
-riggy (core) ──┬── tray icon
+riggy (core) ──┬── MCP servers, one for each connected agent
+   │           ├── tray icon
    │           ├── speech server (child process)
+   │           ├── agent-web-renderer (child process), one for all agents
+   │           ├── Browser MCP (child process), one per agent
    │           └── agent browser (started by agent-web-renderer)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
 riggy-view (Godot): desktop mascot | window with the room
 ```
 
+- **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
+- **What agents share:** one agent-web-renderer reads for all of them and ends with the last one. Browser MCP tells by its connection whose tabs are whose, so each agent has one of its own.
+- **Sleep concerns voice and view only.** The tools work while Riggy sleeps, but not after the user has quit it. Before it quits, it closes the tabs the agents have opened.
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and sends the view only what it needs to move Riggy.
 - **Child processes end with the program that started them**, even if it crashes. Two things run on by themselves: the agent browser, which other programs may use as well and which ends when no page has been open for five minutes, and the background process of Browser MCP, which all agents share and which ends ten minutes after the last one.
@@ -30,7 +37,7 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
 | `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment | `domain` |
 | `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, browser | `domain` |
-| `inbound` | what calls Riggy from outside: MCP server, socket, tray, command line | `domain`, `services` |
+| `inbound` | what calls Riggy from outside: MCP servers, socket, tray, command line | `domain`, `services` |
 | `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
 | `app` | start-up of the program `riggy` | all |
 
@@ -61,7 +68,7 @@ And those of the adapters:
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, the pack with the room |
-| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one |
+| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
@@ -73,7 +80,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Gap | Now | Later |
 |---|---|---|
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
-| Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent, with role, avatar and monitor |
+| Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent program, later per session, with role, avatar and monitor |
 | `AgentEvents` | `speak` and `show_page` of the MCP servers | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | not built | any program on a monitor |

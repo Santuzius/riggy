@@ -100,19 +100,17 @@ pub struct Present {
 }
 
 /// What an agent tells the user, and what it is doing meanwhile.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub text: String,
     pub language: Language,
     pub state: AgentState,
     /// None if the user has neither greeted the agent nor said goodbye.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<Visit>,
 }
 
 /// What the user has said about their own coming and going.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visit {
     Arrives,
     Leaves,
@@ -141,14 +139,14 @@ impl FromStr for Visit {
 }
 
 /// What an agent has said last that it is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Said {
     pub state: AgentState,
     pub ago: Duration,
 }
 
 /// A web page an agent wants the user to see.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub url: String,
     pub reason: PageReason,
@@ -158,8 +156,7 @@ pub struct Page {
 }
 
 /// Why the user should see a page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageReason {
     /// The agent needs the user's sign-in.
     SignIn,

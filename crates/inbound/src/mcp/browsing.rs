@@ -1,17 +1,18 @@
 //! Everything around web pages: the tools of agent-web-renderer and Browser MCP, which are passed on, and `show_page`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::{Page, PageReason, Said};
+use riggy_domain::agent::{Page, PageReason};
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Answer, Client, Event, Request};
-use riggy_domain::ports::{AgentBrowser, LinkClosed, ToolProgram};
+use riggy_domain::messages::Answer;
+use riggy_domain::ports::{AgentBrowser, ToolProgram};
+use riggy_domain::settings::BrowserSettings;
 use serde_json::{Value, json};
 
 use super::passing::{Absence, PassedOn, Running};
 use super::tabs::{Tabs, own_tabs};
-use super::{Connect, Core, Effect, Present, Tools, annotations, codes, failed, language, text};
+use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language, text};
 
 const READING: &str = include_str!("reading.md");
 const CLICKING: &str = include_str!("clicking.md");
@@ -20,8 +21,6 @@ const SHOWING: &str = include_str!("showing.md");
 const LIST: Duration = Duration::from_secs(20);
 /// How long a call waits for a program that still starts.
 const START: Duration = Duration::from_secs(120);
-/// How long the core may take to open a page, with the start of the browser.
-const OPENING: Duration = Duration::from_secs(40);
 /// How long the extension of a browser that was just started may take to connect.
 const CONNECTING: Duration = Duration::from_secs(20);
 /// How long to wait for that before a browser that asks for the user's permission counts as the agents' one.
@@ -34,70 +33,79 @@ const SETTLED: Duration = Duration::from_secs(1);
 const LISTING: Duration = Duration::from_secs(15);
 /// How the answer of Browser MCP begins while no browser is connected.
 const NO_BROWSER: &str = "No browser is connected";
-/// How long the core may take to say what the agent has said.
-const ASKING: Duration = Duration::from_secs(5);
 /// How long Browser MCP may take to close a tab, when it still works through commands of the agent.
 const CLOSING: Duration = Duration::from_secs(30);
 
-/// The programs behind the tools.
+/// Chooses a program by the settings.
+type Choice = Box<dyn Fn(&BrowserSettings) -> Arc<dyn ToolProgram> + Send + Sync>;
+
+/// The programs behind the tools of all agents.
 pub struct Programs {
     /// agent-web-renderer, which reads pages and starts the agent browser.
-    pub renderer: Arc<dyn ToolProgram>,
-    pub browser_mcp: Arc<dyn ToolProgram>,
-    pub browser: Box<dyn AgentBrowser>,
+    renderer: Choice,
+    browser_mcp: Choice,
+    browser: Box<dyn AgentBrowser>,
+    /// The renderer that runs as long as an agent is connected, and the settings that chose it.
+    shared: Mutex<(BrowserSettings, Weak<PassedOn>)>,
+}
+
+impl Programs {
+    pub fn new(renderer: Choice, browser_mcp: Choice, browser: Box<dyn AgentBrowser>) -> Self {
+        Self {
+            renderer,
+            browser_mcp,
+            browser,
+            shared: Mutex::default(),
+        }
+    }
+
+    /// The one for all agents; none if it is not installed.
+    fn renderer(&self, settings: &BrowserSettings) -> Option<Arc<PassedOn>> {
+        let mut shared = self.shared.lock().unwrap();
+        if let Some(renderer) = shared.1.upgrade()
+            && shared.0 == *settings
+        {
+            return Some(renderer);
+        }
+        let renderer = installed((self.renderer)(settings))?;
+        *shared = (settings.clone(), Arc::downgrade(&renderer));
+        Some(renderer)
+    }
+
+    /// One more for a single agent, since it knows by its connection whose tabs are whose; none if it is not installed.
+    fn browser_mcp(&self, settings: &BrowserSettings) -> Option<Arc<PassedOn>> {
+        installed((self.browser_mcp)(settings))
+    }
+}
+
+fn installed(program: Arc<dyn ToolProgram>) -> Option<Arc<PassedOn>> {
+    program.is_installed().then(|| PassedOn::new(program))
 }
 
 pub struct Browsing<'a> {
+    agent: Agent<'a>,
     settings: &'a Present<'a>,
-    core: Mutex<Core<'a>>,
-    agent: Mutex<String>,
     /// None if they are not installed.
     renderer: Option<Arc<PassedOn>>,
     browser_mcp: Option<Arc<PassedOn>>,
     tabs: Tabs,
-    browser: Box<dyn AgentBrowser>,
+    browser: &'a dyn AgentBrowser,
     /// How Browser MCP calls the agent browser, once it is known. The user's own browser may have its extension too.
     browser_id: Mutex<Option<String>>,
 }
 
 impl<'a> Browsing<'a> {
-    pub fn new(connect: &'a Connect<'a>, settings: &'a Present<'a>, programs: Programs) -> Self {
-        let installed =
-            |program: Arc<dyn ToolProgram>| program.is_installed().then(|| PassedOn::new(program));
+    pub fn new(agent: Agent<'a>, settings: &'a Present<'a>, programs: &'a Programs) -> Self {
+        let present = settings().browser;
         Self {
+            agent,
             settings,
-            core: Mutex::new(Core::new(connect)),
-            agent: Mutex::new("Agent".into()),
-            renderer: installed(programs.renderer),
-            browser_mcp: installed(programs.browser_mcp),
+            renderer: programs.renderer(&present),
+            browser_mcp: programs.browser_mcp(&present),
             tabs: Tabs::default(),
-            browser: programs.browser,
+            browser: programs.browser.as_ref(),
             browser_id: Mutex::default(),
         }
-    }
-
-    /// Closes the agent's tabs whenever it no longer needs them, until it leaves.
-    pub fn tidy_up(&self) {
-        self.tabs.tidy_up(|| self.last_said(), || self.close_tabs());
-    }
-
-    /// The agent is gone. Returns when its tabs are closed.
-    pub fn leave(&self) {
-        self.tabs.leave(|| self.close_tabs());
-    }
-
-    /// None if the core does not run or knows nothing of the agent.
-    fn last_said(&self) -> Option<Said> {
-        let client = Client::Browser(self.agent.lock().unwrap().clone());
-        let wanted = |event| match event {
-            Event::LastSaid(said) => Some(said),
-            _ => None,
-        };
-        self.core
-            .lock()
-            .unwrap()
-            .answer(&client, &Request::LastSaid, ASKING, wanted)
-            .ok()?
     }
 
     /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
@@ -129,9 +137,11 @@ impl<'a> Browsing<'a> {
     }
 
     fn start_programs(&self) {
-        let agent = self.agent.lock().unwrap().clone();
-        for program in self.programs() {
-            program.start(&agent);
+        if let Some(renderer) = &self.renderer {
+            renderer.start("Riggy");
+        }
+        if let Some(browser_mcp) = &self.browser_mcp {
+            browser_mcp.start(&self.agent.caller().name);
         }
     }
 
@@ -207,28 +217,14 @@ impl<'a> Browsing<'a> {
             Err(reason) => return failed(format!("{reason} The page is not open.")),
         };
         let needs_user = page.reason.needs_user();
-        let client = Client::Browser(self.agent.lock().unwrap().clone());
-        let answer =
-            self.core
-                .lock()
-                .unwrap()
-                .answer(
-                    &client,
-                    &Request::ShowPage(page),
-                    OPENING,
-                    |event| match event {
-                        Event::PageShown(answer) => Some(Ok(answer)),
-                        Event::Trouble(reason) => Some(Err(reason)),
-                        _ => None,
-                    },
-                );
+        let answer = self.agent.events.shows(&self.agent.caller(), page);
         let told = match answer {
-            Ok(Ok(Answer::Delivered)) => "The page is open and the user has been told.".to_owned(),
-            Ok(Ok(Answer::NotDelivered(_))) => {
+            Ok(Answer::Delivered) => "The page is open and the user has been told.".to_owned(),
+            Ok(Answer::NotDelivered(_)) => {
                 "The page is open, but the user has not been told. Tell them in your message."
                     .to_owned()
             }
-            Ok(Err(reason)) | Err(LinkClosed(reason)) => {
+            Err(reason) => {
                 return failed(format!(
                     "The page is not open: {reason}. Give the user its address in your message."
                 ));
@@ -249,7 +245,7 @@ impl Tools for Browsing<'_> {
     const SIDE_BY_SIDE: bool = true;
 
     fn meet(&self, agent: &str) {
-        *self.agent.lock().unwrap() = agent.into();
+        self.agent.meet(agent);
     }
 
     fn instructions(&self) -> Option<String> {
@@ -302,6 +298,21 @@ impl Tools for Browsing<'_> {
             Some(self.show_page(arguments))
         } else {
             self.passed_on(tool, arguments)
+        }
+    }
+
+    /// Closes the agent's tabs whenever it no longer needs them.
+    fn look_after(&self) {
+        let last_said = || self.agent.events.last_said(&self.agent.caller());
+        self.tabs.tidy_up(last_said, || self.close_tabs());
+    }
+
+    /// Returns when the agent's tabs are closed.
+    fn leave(&self) {
+        self.agent.leave();
+        self.tabs.leave(|| self.close_tabs());
+        if let Some(browser_mcp) = &self.browser_mcp {
+            browser_mcp.end();
         }
     }
 }
@@ -471,10 +482,12 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    use riggy_domain::agent::AgentId;
     use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
-    use riggy_domain::ports::{CoreLink, Pipes};
-    use riggy_domain::settings::{BrowserSettings, Settings};
+    use riggy_domain::ports::Pipes;
+    use riggy_domain::settings::Settings;
 
+    use super::super::fakes::FakeEvents;
     use super::super::serve;
     use super::*;
 
@@ -620,25 +633,14 @@ mod tests {
         }
     }
 
-    /// A core that shows every page but broken ones.
-    struct FakeLink(Option<Event>);
-
-    impl CoreLink for FakeLink {
-        fn send(&mut self, request: &Request) -> Result<(), LinkClosed> {
-            let Request::ShowPage(page) = request else {
-                unreachable!("nothing else is asked for");
-            };
-            self.0 = Some(if page.url.contains("broken") {
-                Event::Trouble("no".into())
-            } else {
-                Event::PageShown(Answer::Delivered)
-            });
-            Ok(())
-        }
-
-        fn event(&mut self, _: Duration) -> Result<Option<Event>, LinkClosed> {
-            Ok(self.0.take())
-        }
+    fn programs(renderer: &Arc<FakeProgram>, browser_mcp: &Arc<FakeProgram>) -> Programs {
+        let (renderer, browser_mcp) = (renderer.clone(), browser_mcp.clone());
+        let browser = Box::new(browser_mcp.agent_browser.clone());
+        Programs::new(
+            Box::new(move |_| renderer.clone()),
+            Box::new(move |_| browser_mcp.clone()),
+            browser,
+        )
     }
 
     /// The replies to `lines` in the order in which they come.
@@ -647,29 +649,19 @@ mod tests {
         browser_mcp: &Arc<FakeProgram>,
         lines: &[Value],
     ) -> Vec<Value> {
-        let connect = |client: Client| {
-            assert_eq!(client, Client::Browser("Codex".into()));
-            Ok(Box::new(FakeLink(None)) as Box<dyn CoreLink>)
-        };
-        let programs = Programs {
-            renderer: renderer.clone(),
-            browser_mcp: browser_mcp.clone(),
-            browser: Box::new(browser_mcp.agent_browser.clone()),
-        };
-        let browsing = Browsing::new(&connect, &Settings::default, programs);
+        let events = FakeEvents::default();
+        let programs = programs(renderer, browser_mcp);
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let browsing = Browsing::new(agent, &Settings::default, &programs);
         let greeting = json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "codex" } } });
-        let input: String = std::iter::once(&greeting)
-            .chain(lines)
-            .map(|line| format!("{line}\n"))
+        let lines: Vec<Value> = std::iter::once(greeting)
+            .chain(lines.iter().cloned())
             .collect();
-        let mut output = Vec::new();
-        serve(&browsing, input.as_bytes(), &mut output).unwrap();
-        browsing.leave();
-        String::from_utf8(output)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+        let replies = super::super::fakes::conversation(&lines, false, |input, output| {
+            serve(&browsing, input, output).unwrap();
+        });
+        assert_eq!(browsing.agent.caller().name, "Codex");
+        replies
     }
 
     fn call(id: u32, tool: &str, arguments: Value) -> Value {
@@ -743,6 +735,36 @@ mod tests {
             "Unknown tool: nowhere"
         );
         assert_eq!(renderer.starts.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn all_agents_share_the_reader_and_each_has_its_own_browser_mcp() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let events = FakeEvents::default();
+        let programs = programs(&renderer, &browser_mcp);
+        let connected = |id| {
+            let agent = Agent::new(&events, AgentId(id), Vec::new());
+            let browsing = Browsing::new(agent, &Settings::default, &programs);
+            assert_eq!(browsing.tools().0.len(), 3);
+            browsing
+        };
+        let starts = || [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
+        let (first, second) = (connected(1), connected(2));
+        assert_eq!(starts(), [1, 2]);
+        first.leave();
+        drop(first);
+        // The other one is not disturbed.
+        let read = |agent: &Browsing| agent.call("render_page", &json!(1));
+        assert_eq!(read(&second), Some(text("1")));
+        second.leave();
+        let used = second.call("browser", &json!({ "commands": "goto" }));
+        assert_eq!(used.unwrap()["isError"], true);
+        drop(second);
+        assert_eq!(starts(), [1, 2]);
+        // With the last agent the reader has ended.
+        assert_eq!(read(&connected(3)), Some(text("1")));
+        assert_eq!(starts(), [2, 3]);
     }
 
     #[test]

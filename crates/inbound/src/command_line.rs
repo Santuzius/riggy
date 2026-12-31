@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Event, Request};
+use riggy_domain::messages::{Event, McpServer, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
 
 pub const USAGE: &str = r#"Usage:
@@ -38,8 +38,8 @@ pub enum Invocation {
     Browse(Option<String>),
     /// Riggy asks this of itself, so users are not told about it: other programs get quieter by the shares that come in as lines, until the input ends.
     Dim,
-    Mcp(Server),
-    McpHelp(Server),
+    Mcp(McpServer),
+    McpHelp(McpServer),
     Say {
         text: String,
         language: Language,
@@ -50,39 +50,30 @@ pub enum Invocation {
     Help,
 }
 
-/// The MCP servers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Server {
-    Speaking,
-    Browsing,
+/// Every MCP server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14. The main server needs no word.
+const MCP_SERVERS: [(McpServer, Option<&str>, &str); 2] = [
+    (McpServer::Speaking, None, "riggy-mcp"),
+    (McpServer::Browsing, Some("browser"), "riggy-browser"),
+];
+
+fn server_with_word(word: Option<&str>) -> Option<McpServer> {
+    let mut servers = MCP_SERVERS.into_iter();
+    servers.find_map(|(server, own, _)| (own == word).then_some(server))
 }
 
-impl Server {
-    /// Every server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14. The main server needs no word.
-    const ALL: [(Self, Option<&str>, &str); 2] = [
-        (Self::Speaking, None, "riggy-mcp"),
-        (Self::Browsing, Some("browser"), "riggy-browser"),
-    ];
-
-    fn with_word(word: Option<&str>) -> Option<Self> {
-        let mut servers = Self::ALL.into_iter();
-        servers.find_map(|(server, own, _)| (own == word).then_some(server))
-    }
-
-    fn with_name(program: &str) -> Option<Self> {
-        let mut servers = Self::ALL.into_iter();
-        servers.find_map(|(server, _, name)| (name == program).then_some(server))
-    }
+fn server_with_name(program: &str) -> Option<McpServer> {
+    let mut servers = MCP_SERVERS.into_iter();
+    servers.find_map(|(server, _, name)| (name == program).then_some(server))
 }
 
 /// The invocation that `args` ask for, the first being the name the program was started with: it can be that of an MCP server.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, String> {
     let mut args = args.into_iter().peekable();
     let program = args.next().unwrap_or_default();
-    let mut server = program.rsplit('/').next().and_then(Server::with_name);
+    let mut server = program.rsplit('/').next().and_then(server_with_name);
     if server.is_none() && args.next_if(|arg| arg == "mcp").is_some() {
-        let word = args.next_if(|arg| Server::with_word(Some(arg)).is_some());
-        server = Server::with_word(word.as_deref());
+        let word = args.next_if(|arg| server_with_word(Some(arg)).is_some());
+        server = server_with_word(word.as_deref());
     }
     if let Some(server) = server {
         return match args.next().as_deref() {
@@ -233,8 +224,8 @@ mod tests {
             Ok(Invocation::Core { asleep: true })
         );
         for (server, name, command) in [
-            (Server::Speaking, "riggy-mcp", "riggy mcp"),
-            (Server::Browsing, "riggy-browser", "riggy mcp browser"),
+            (McpServer::Speaking, "riggy-mcp", "riggy mcp"),
+            (McpServer::Browsing, "riggy-browser", "riggy mcp browser"),
         ] {
             assert!(USAGE.contains(&format!("\n  {command} --help ")));
             for line in [format!("/usr/bin/{name}"), command.into()] {

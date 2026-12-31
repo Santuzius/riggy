@@ -3,6 +3,7 @@
 use std::io;
 use std::net::TcpStream;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
@@ -28,8 +29,11 @@ impl AgentBrowser for RenderersBrowser {
         // Whether it runs already is agent-web-renderer's business, so there is never a second one, whoever starts it.
         let started = run(settings, &[])?;
         let devtools = devtools(&started).ok_or("agent-web-renderer names no address")?;
+        // Several agents may look for the browser at once, each with a page of its own.
+        static NEXT_MARK: AtomicU64 = AtomicU64::new(1);
+        let mark = NEXT_MARK.fetch_add(1, Ordering::Relaxed);
         // DevTools' own page, since Browser MCP does not see empty ones.
-        let address = format!("{devtools}/version?riggy={}", std::process::id());
+        let address = format!("{devtools}/version?riggy={}-{mark}", std::process::id());
         let tab = Tab::opened(&started, &devtools, &address)?;
         work(&address);
         drop(tab);

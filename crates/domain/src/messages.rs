@@ -1,31 +1,39 @@
-//! The messages on `riggy.sock` between the core and its clients: one JSON object per line. Clients send [`Request`]s, the core sends [`Event`]s. The first request is [`Request::Hello`].
+//! The messages on `riggy.sock` between the core and its clients: one JSON object per line. Clients send [`Request`]s, the core sends [`Event`]s. The first request is [`Request::Hello`]. After it, the connection of an agent carries the messages of MCP instead.
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentState, Message, Page, Present, Said};
+use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
-/// Grows with every change that an agent's MCP server would misread, because that one keeps running while Riggy is updated. The core refuses clients of another version.
-pub const PROTOCOL: u32 = 3;
+/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. The core refuses clients of another version.
+pub const PROTOCOL: u32 = 4;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Client {
-    /// The MCP server of the agent with this name.
-    Agent(String),
-    /// The server with the browser tools of the agent with this name.
-    Browser(String),
+    /// An agent that uses this MCP server. It says itself who it is, as MCP has it.
+    Agent(McpServer),
     /// A window that shows Riggy. It gets everything it shows as events, first the present state.
     View,
     /// The window with the settings alone. It gets the same events.
     Settings,
     /// The user on the command line.
     Terminal,
+}
+
+/// The MCP servers that Riggy offers to agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpServer {
+    /// The voice, and what the agent is doing.
+    Speaking,
+    /// Everything around web pages.
+    Browsing,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,13 +46,7 @@ pub enum Request {
         #[serde(default)]
         ancestors: Vec<u32>,
     },
-    /// An agent speaks; the core answers with [`Event::Answer`].
-    Speak(Message),
-    /// An agent wants the user to see a page. The core answers with [`Event::PageShown`], or with [`Event::Trouble`] if it cannot be opened.
-    ShowPage(Page),
-    /// An agent's server with the browser tools wants to know whether the agent is done. The core answers with [`Event::LastSaid`].
-    LastSaid,
-    /// Riggy speaks for the user. The core answers with [`Event::Answer`] and, once the text has been played, with [`Event::Played`].
+    /// Riggy speaks for the user. The core answers with [`Event::Saying`] and, once the text has been played, with [`Event::Played`].
     Say {
         text: String,
         language: Language,
@@ -81,12 +83,6 @@ pub enum Request {
 pub enum Event {
     /// The core does not work with this client, and why.
     Refused(String),
-    /// What became of a request.
-    Answer(Answer),
-    /// The page of [`Request::ShowPage`] is open, and what became of its text.
-    PageShown(Answer),
-    /// What the agent of [`Request::LastSaid`] has said last; none if it has said nothing yet.
-    LastSaid(Option<Said>),
     /// The text of [`Request::Say`] will be spoken. If not, [`Event::Trouble`] comes instead.
     Saying,
     /// The text of [`Request::Say`] has been played.
@@ -141,8 +137,7 @@ pub struct Servers {
 }
 
 /// What became of an agent's text. How the user gets it is their choice and nothing the agent needs to know.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// The user can hear or read it.
     Delivered,
@@ -156,23 +151,21 @@ mod tests {
 
     #[test]
     fn requests_keep_their_written_form() {
-        let request = Request::Speak(Message {
+        let request = Request::Say {
             text: "Hi".into(),
             language: Language::English,
-            state: AgentState::Done,
-            user: None,
-        });
-        let line = r#"{"speak":{"text":"Hi","language":"en","state":"done"}}"#;
+        };
+        let line = r#"{"say":{"text":"Hi","language":"en"}}"#;
         assert_eq!(serde_json::to_string(&request).unwrap(), line);
         assert_eq!(serde_json::from_str::<Request>(line).unwrap(), request);
     }
 
     #[test]
-    fn clients_from_before_the_ancestors_are_understood() {
-        let line = r#"{"hello":{"protocol":3,"client":{"agent":"Codex"}}}"#;
+    fn agents_without_ancestors_are_understood() {
+        let line = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"}}}"#;
         let hello = Request::Hello {
-            protocol: 3,
-            client: Client::Agent("Codex".into()),
+            protocol: 4,
+            client: Client::Agent(McpServer::Browsing),
             ancestors: Vec::new(),
         };
         assert_eq!(serde_json::from_str::<Request>(line).unwrap(), hello);
