@@ -1,6 +1,6 @@
 //! Where Riggy is seen.
 
-use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotSettings, View};
+use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotPlace, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 use crate::start;
@@ -51,7 +51,7 @@ pub fn page(desk: SharedDesk) -> Page {
     };
     page.slider_for(
         "Size",
-        "",
+        "For Claude Code and when Riggy is idle",
         size,
         |settings| settings.view.mascot.size as f32,
         |settings, value| settings.view.mascot.size = value as u32,
@@ -146,6 +146,36 @@ pub fn page(desk: SharedDesk) -> Page {
         let is_home =
             mascot.places.is_empty() && (mascot.turn, mascot.tilt) == (usual.turn, usual.tilt);
         home.set_disabled(is_home);
+    });
+    page.group("Codex on the desktop");
+    page.slider_for(
+        "Size",
+        "",
+        size,
+        |settings| settings.view.codex.size as f32,
+        |settings, value| settings.view.codex.size = value as u32,
+    );
+    let desk = page.desk();
+    let mut home = page.button(
+        "Place and direction",
+        "Back beside the first mascot, looking at you",
+        "Reset",
+        move || {
+            desk.borrow_mut().change(|settings| {
+                let codex = &mut settings.view.codex;
+                *codex = MascotPlace {
+                    size: codex.size,
+                    ..MascotPlace::default()
+                };
+            });
+        },
+    );
+    page.keep_fresh(move |desk| {
+        let codex = &desk.settings().view.codex;
+        let usual = MascotPlace::default();
+        home.set_disabled(
+            codex.places.is_empty() && (codex.turn, codex.tilt) == (usual.turn, usual.tilt),
+        );
     });
     page
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
-use crate::look::Look;
+use crate::look::{Look, Rgb};
 use crate::rules::RulesSettings;
 use crate::screens::Scheme;
 use crate::skills::SkillSettings;
@@ -71,11 +71,7 @@ impl Settings {
         mascot.size = mascot.size.clamp(smallest, largest);
         let (smallest, largest) = MascotSettings::BUBBLE_TEXTS;
         mascot.bubble_text = mascot.bubble_text.clamp(smallest, largest);
-        if !mascot.turn.is_finite() {
-            mascot.turn = usual.turn;
-        }
-        let tilts = (-MascotSettings::TILT_LIMIT, MascotSettings::TILT_LIMIT);
-        mascot.tilt = within(mascot.tilt, tilts, usual.tilt);
+        usable_direction(&mut mascot.turn, &mut mascot.tilt);
         let times = MascotSettings::FLIGHT_TIMES;
         mascot.flight_time = within(mascot.flight_time, times, usual.flight_time);
         let distances = MascotSettings::POINTER_DISTANCES;
@@ -83,6 +79,12 @@ impl Settings {
             within(mascot.pointer_distance, distances, usual.pointer_distance);
         let speeds = MascotSettings::POINTER_SPEEDS;
         mascot.pointer_speed = within(mascot.pointer_speed, speeds, usual.pointer_speed);
+
+        let codex = &mut self.view.codex;
+        codex.size = codex
+            .size
+            .clamp(MascotSettings::SIZES.0, MascotSettings::SIZES.1);
+        usable_direction(&mut codex.turn, &mut codex.tilt);
 
         let (smallest, largest) = RoomSettings::SIDES;
         let room = &mut self.view.room;
@@ -107,6 +109,15 @@ fn within(value: f32, (least, most): (f32, f32), usual: f32) -> f32 {
     }
 }
 
+fn usable_direction(turn: &mut f32, tilt: &mut f32) {
+    let usual = MascotSettings::default();
+    if !turn.is_finite() {
+        *turn = usual.turn;
+    }
+    let limit = MascotSettings::TILT_LIMIT;
+    *tilt = within(*tilt, (-limit, limit), usual.tilt);
+}
+
 /// One part of the settings as the user wants it from now on. Parts that nobody has touched are left out, so that two windows do not undo each other's changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +136,8 @@ pub enum Change {
     ClickThrough(bool),
     Colours(Colours),
     Mascot(MascotSettings),
+    CodexPlace(MascotPlace),
+    CodexColour(Rgb),
     Room(RoomSettings),
     Look(Look),
     Start(StartSettings),
@@ -152,6 +165,8 @@ impl Change {
             Self::ClickThrough(on) => view.click_through = on,
             Self::Colours(colours) => view.colors = colours,
             Self::Mascot(mascot) => view.mascot = mascot,
+            Self::CodexPlace(place) => view.codex = place,
+            Self::CodexColour(colour) => view.codex_color = colour,
             Self::Room(room) => view.room = room,
             Self::Look(look) => view.look = look,
             Self::Start(start) => settings.start = start,
@@ -218,6 +233,12 @@ impl Settings {
             ),
             part(&view.colors, &view_before.colors, Change::Colours),
             part(&view.mascot, &view_before.mascot, Change::Mascot),
+            part(&view.codex, &view_before.codex, Change::CodexPlace),
+            part(
+                &view.codex_color,
+                &view_before.codex_color,
+                Change::CodexColour,
+            ),
             part(&view.room, &view_before.room, Change::Room),
             part(&view.look, &view_before.look, Change::Look),
             part(&self.start, &before.start, Change::Start),
@@ -539,6 +560,9 @@ pub struct ViewSettings {
     /// Those of the bubbles, the settings and the monitors.
     pub colors: Colours,
     pub mascot: MascotSettings,
+    /// Where Codex's mascot stands and how it is turned.
+    pub codex: MascotPlace,
+    pub codex_color: Rgb,
     pub room: RoomSettings,
     pub look: Look,
 }
@@ -550,6 +574,8 @@ impl Default for ViewSettings {
             click_through: true,
             colors: Colours::System,
             mascot: MascotSettings::default(),
+            codex: MascotPlace::default(),
+            codex_color: Self::CODEX_COLOUR,
             room: RoomSettings::default(),
             look: Look::default(),
         }
@@ -557,6 +583,8 @@ impl Default for ViewSettings {
 }
 
 impl ViewSettings {
+    pub const CODEX_COLOUR: Rgb = Rgb(0x9C71F2);
+
     /// What the view has to be started with; none while nothing is shown.
     pub fn stage(&self) -> Option<Stage> {
         match self.shown {
@@ -662,6 +690,41 @@ impl Default for MascotSettings {
             bubble_text: 17,
             places: Vec::new(),
         }
+    }
+}
+
+/// What the user can change by handling one mascot on the desktop.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MascotPlace {
+    pub size: u32,
+    pub turn: f32,
+    pub tilt: f32,
+    pub places: Vec<Place>,
+}
+
+impl MascotPlace {
+    pub fn of(mascot: &MascotSettings) -> Self {
+        Self {
+            size: mascot.size,
+            turn: mascot.turn,
+            tilt: mascot.tilt,
+            places: mascot.places.clone(),
+        }
+    }
+
+    pub fn put_on(&self, mut mascot: MascotSettings) -> MascotSettings {
+        mascot.size = self.size;
+        mascot.turn = self.turn;
+        mascot.tilt = self.tilt;
+        mascot.places.clone_from(&self.places);
+        mascot
+    }
+}
+
+impl Default for MascotPlace {
+    fn default() -> Self {
+        Self::of(&MascotSettings::default())
     }
 }
 

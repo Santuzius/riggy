@@ -382,15 +382,15 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Switched on by the user for their own agents. Claude Code has the skills in its own folder as well, see step 16.
 	5. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected. First on the desktop with colour and voice (user, 2026-12-31), then tray and room.
 		- [x] Core: one state, last message and bubble per agent program, by the name it gives when connecting. Socket version 5 sends them together and names the program for each spoken text and its loudness. The shared avatar still shows the first entry. Tested with two programs, one leaving during speech, and a view joining while the other text waits.
-		- [ ] Settings: colour and place per agent program. Existing desktop settings go to the first Riggy. The voice, tempo and effects already have their own settings below.
-		- [ ] Colour: each hologram has its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: hologram and lights on the body, the frame of its bubble, later the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
+		- [x] Settings: Claude Code keeps the existing desktop settings. Codex has its own hologram colour in Avatar and size and position reset in View. Dragging, turning and resizing either mascot saves its own settings.
+		- [x] Desktop colour: orange (`#F67400`) for Claude Code and violet (`#9C71F2`) for Codex by default. The hologram, body lights and bubble frame use the same colour. The monitor and tray ring follow with the room and tray below.
 		- [x] Voice: the Speech settings let the user choose a voice, tempo and effects for Claude Code and Codex, listen to each and reset either to the default. Riggy chooses by the agent's name from its MCP connection. Tested two voices in consecutive requests to the same speech server running one model.
-		- [ ] Desktop: a second mascot with a place of its own, by default beside the first and not on top of it. Its bubble names the agent. Both are drawn by the one `riggy-view` that runs already, so that model and textures are loaded only once *(suggestion)*.
-		- [ ] Only the one that speaks moves its ring and ray; the other keeps showing its own state. Moving, zooming and dismissing a bubble count only for the mascot under the pointer.
-		- [ ] An agent that leaves takes its mascot along. The first one stays, as now without an agent.
-		- [ ] Several sessions of the same program share a Riggy, which shows the one that spoke last, as now *(suggestion)*
-		- [ ] Tested: two agents at once in a test core, texts one after the other, one agent leaves while its text is spoken. Pictures of both mascots in the invisible session.
-		- [ ] Measured with two mascots: load of the graphics chip and memory, compared with one
+		- [x] Desktop: Codex has a place of its own, beside the first mascot by default. Both bubbles name their agent. One `riggy-view` draws both from the same model and textures.
+		- [x] Only the one that speaks moves its ring and ray. The other keeps showing its own state. Moving, zooming and dismissing a bubble affect the mascot under the pointer.
+		- [x] The Codex mascot leaves when its last session disconnects. The first mascot stays and is idle without an agent.
+		- [x] Several sessions of the same program share a Riggy. It shows the most recent session that still has something for the user.
+		- [x] Two MCP clients took turns speaking through a test core with a silent audio sink in the invisible Plasma session. Tested closing just Codex's bubble, zooming and moving its mascot, disconnecting it during speech, and reconnecting it at its saved place. Checked a picture of both mascots.
+		- [x] Measured two 400-pixel mascots in the invisible Plasma session on Intel UHD Graphics (CML GT2). In the 8-second idle samples, the second mascot added 6 to 7 percentage points of render-engine time and about 3 MiB of proportional memory.
 		- [ ] Tray: one icon per Riggy, so that they can be told apart without a view. The first is always there, the second comes and goes with its agent. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for both.
 		- [ ] Room: the second Riggy stands at the left corner, where there is space for it already, and the monitor there shows its agent.
 	6. [ ] Only once for both: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.

@@ -106,6 +106,8 @@ A test core writes into the real files too if its settings name none and its `HO
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
 
+On the desktop, Claude Code uses the original mascot. Codex gets a second mascot beside it when it first has something to show, and takes it along when it disconnects. The text bubbles name the agent. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
+
 | Action | Effect |
 |---|---|
 | drag with the left button | Riggy flies after the mouse and lands where it is let go; the place is kept per screen |
@@ -117,6 +119,8 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 
 ## Settings
 "Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.
+
+Avatar has a separate hologram colour for Codex, used for its desktop mascot's hologram, body lights and bubble frame. It is kept in `view.codex_color`. View has a separate size and position reset for Codex. Its size, direction and saved positions are kept under `[view.codex]`, beside those of the original mascot in `[view.mascot]`.
 
 | Page | Content |
 |---|---|
@@ -195,7 +199,7 @@ The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, 
 
 A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}` or `{"agent":"browsing"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
 
-In version 5, `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone.
+In version 5, `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set shows a state the user is trying or repeats a departed agent's message on the original mascot.
 
 Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For speech from the command line the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 agent relays can reconnect after an update because they exchange only MCP messages after the hello. Views and settings windows need version 5.
 

@@ -38,6 +38,7 @@ pub struct Page {
 }
 
 /// What a slider can be set to.
+#[derive(Clone, Copy)]
 pub struct Scale {
     pub from: f32,
     pub to: f32,

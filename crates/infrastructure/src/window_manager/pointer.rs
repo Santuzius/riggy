@@ -1,6 +1,7 @@
 //! Where the mouse pointer is while it is near the mascot. The X server does not notice it over Wayland windows, so KWin tells it, through a script that runs there as long as somebody wants to know.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -49,7 +50,9 @@ impl KWinPointer {
             use x11rb::connection::Connection as _;
             scale(&x11, x11.setup().roots[screen].root)
         });
-        let file = runtime.join(format!("pointer-{}.js", std::process::id()));
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let file = runtime.join(format!("pointer-{}-{id}.js", std::process::id()));
         let place = seen.clone();
         let thread = std::thread::spawn(move || {
             if let Err(err) = keep_watching(&wanted, &place, &file, scale) {

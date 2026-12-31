@@ -1,6 +1,6 @@
 //! Riggy's colours and lights, the same as in Blender, and its movements.
 
-use riggy_domain::look::Look;
+use riggy_domain::{look::Look, settings::ViewSettings};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 
@@ -9,8 +9,13 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Light");
     page.colour(
         "Hologram",
-        "Also the lights on the body, the tray icon and the marks on the monitor",
+        "The colour of Claude Code’s mascot, including its body lights and bubble. Also used in the room and tray",
         |s| &mut s.view.look.holo_color,
+    );
+    page.colour(
+        "Codex hologram",
+        "The hologram, body lights and text bubble of Codex’s desktop mascot",
+        |s| &mut s.view.codex_color,
     );
     let up_to = |to| Scale {
         from: 0.0,
@@ -61,12 +66,17 @@ pub fn page(desk: SharedDesk) -> Page {
         "Takes back everything on this page",
         "Reset",
         move || {
-            desk.borrow_mut()
-                .change(|settings| settings.view.look = Look::default());
+            desk.borrow_mut().change(|settings| {
+                settings.view.look = Look::default();
+                settings.view.codex_color = ViewSettings::CODEX_COLOUR;
+            });
         },
     );
     page.keep_fresh(move |desk| {
-        reset.set_disabled(desk.settings().view.look == Look::default());
+        let view = &desk.settings().view;
+        reset.set_disabled(
+            view.look == Look::default() && view.codex_color == ViewSettings::CODEX_COLOUR,
+        );
     });
     page
 }

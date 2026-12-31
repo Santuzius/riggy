@@ -3,6 +3,7 @@
 use godot::classes::display_server::HandleType;
 use godot::classes::{DisplayServer, Engine};
 use godot::obj::Singleton;
+use riggy_domain::agent::Present;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::settings::{View, ViewSettings};
@@ -22,7 +23,7 @@ pub trait Habitat {
     /// Nothing is left to see.
     fn is_gone(&self) -> bool;
     /// Whether something happens that needs smooth pictures.
-    fn set_lively(&mut self, lively: bool);
+    fn frame_rate(&self, lively: bool) -> i32;
     /// The user turns Riggy, whatever it does by itself.
     fn is_turned(&self) -> bool;
     /// How Riggy moves at this moment.
@@ -39,6 +40,8 @@ pub trait Habitat {
     fn requests(&mut self) -> Vec<Request>;
     /// Everything the core reports, for what is no concern of the avatar.
     fn hear(&mut self, _event: &Event) {}
+    /// What this avatar's agent last said.
+    fn present(&mut self, _present: Option<&Present>) {}
     /// What the monitors show, the large one first.
     fn fill_monitors(&mut self, _contents: &[Content]) {}
     /// Riggy gives off this light.
@@ -47,7 +50,14 @@ pub trait Habitat {
 
 /// The X11 number of the first window of this process. None without an X server.
 pub fn window_number() -> Option<u32> {
-    let number = DisplayServer::singleton().window_get_native_handle(HandleType::WINDOW_HANDLE);
+    window_number_for(0)
+}
+
+pub fn window_number_for(id: i32) -> Option<u32> {
+    let number = DisplayServer::singleton()
+        .window_get_native_handle_ex(HandleType::WINDOW_HANDLE)
+        .window_id(id)
+        .done();
     u32::try_from(number).ok().filter(|&number| number > 0)
 }
 

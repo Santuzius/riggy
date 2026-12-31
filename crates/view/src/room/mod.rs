@@ -33,7 +33,7 @@ use self::scene::{Scene, Spot};
 use self::settings::SettingsPicture;
 use self::surface::Surface;
 use crate::avatar::{Glow, Travel};
-use crate::habitat::{Habitat, LOCKED_RATE, draw_at, window_number};
+use crate::habitat::{Habitat, LOCKED_RATE, window_number};
 use crate::start;
 use crate::themes::theme;
 
@@ -260,13 +260,13 @@ impl Habitat for RoomWindow {
         self.gone
     }
 
-    fn set_lively(&mut self, lively: bool) {
+    fn frame_rate(&self, lively: bool) -> i32 {
         let moves = self.eye.is_riding()
             || self
                 .looked_around
                 .is_some_and(|time| time.elapsed() < LOOKED_AROUND)
             || self.monitors.as_ref().is_some_and(Monitors::is_changing);
-        draw_at(if self.locked {
+        if self.locked {
             LOCKED_RATE
         } else if moves {
             MOVING_RATE
@@ -274,7 +274,7 @@ impl Habitat for RoomWindow {
             LIVELY_RATE
         } else {
             CALM_RATE
-        });
+        }
     }
 
     fn is_turned(&self) -> bool {

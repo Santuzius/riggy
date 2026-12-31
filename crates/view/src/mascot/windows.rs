@@ -11,7 +11,7 @@ use riggy_domain::screens::{Area, Surroundings};
 use super::moves::Moves;
 use super::placement;
 use super::zoom::{Step, Zoom};
-use crate::habitat::window_number;
+use crate::habitat::window_number_for;
 
 /// The side of the large window while it is not needed. It lies in the middle of Riggy.
 const PARKED: i32 = 8;
@@ -49,7 +49,7 @@ impl Windows {
         middle: Vector3,
         reach: f32,
     ) -> Self {
-        let number = window_number();
+        let number = window_number_for(usual.window.get_window_id());
         if let Some(number) = number {
             manager.keep_as_mascot(number);
         }

@@ -20,11 +20,12 @@ use godot::classes::{
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
+use riggy_domain::agent::Present;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
 use riggy_domain::screens::{Area, Scheme, Surroundings};
 use riggy_domain::settings::{
-    Bubbles, Change, Colours, MascotSettings, SpeechSettings, View, ViewSettings,
+    Bubbles, Change, Colours, MascotPlace, MascotSettings, SpeechSettings, View, ViewSettings,
 };
 use riggy_domain::speech::{ServerState, Spoken};
 
@@ -37,7 +38,7 @@ use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
 use crate::avatar::{Glow, Noticed, Studio, Travel};
-use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
+use crate::habitat::{Habitat, LOCKED_RATE};
 use crate::motion::{Turn, eased};
 use crate::start;
 
@@ -104,6 +105,9 @@ pub struct MascotWindow {
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
+    codex: bool,
+    /// The other mascot's place when Codex first appeared or its place was reset.
+    beside: Option<MascotPlace>,
     speech: SpeechSettings,
     #[init(val = ServerState::Off)]
     server: ServerState,
@@ -154,7 +158,6 @@ impl INode for MascotWindow {
         let input = self.to_gd().callable("handle");
         self.large_window.connect("window_input", &input);
         self.figure.set_visible(false);
-        self.set_lively(false);
     }
 
     fn process(&mut self, delta: f64) {
@@ -194,7 +197,23 @@ impl Habitat for MascotWindow {
 
     /// Shows what is kept, unless the user is just changing it.
     fn show(&mut self, settings: &ViewSettings) {
-        let (mascot, click_through) = (&settings.mascot, settings.click_through);
+        let shared = &settings.mascot;
+        let own;
+        let mascot = if self.codex {
+            let reset = settings.codex.places.is_empty()
+                && self
+                    .settings
+                    .as_ref()
+                    .is_some_and(|kept| !kept.places.is_empty());
+            if self.beside.is_none() || reset {
+                self.beside = Some(MascotPlace::of(shared));
+            }
+            own = settings.codex.put_on(shared.clone());
+            &own
+        } else {
+            shared
+        };
+        let click_through = settings.click_through;
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outline.forget();
@@ -255,8 +274,8 @@ impl Habitat for MascotWindow {
     }
 
     /// Whether something happens that needs smooth pictures.
-    fn set_lively(&mut self, lively: bool) {
-        draw_at(if self.surroundings.locked {
+    fn frame_rate(&self, lively: bool) -> i32 {
+        if self.surroundings.locked {
             LOCKED_RATE
         } else if self.is_handled() {
             HANDLED_RATE
@@ -264,7 +283,7 @@ impl Habitat for MascotWindow {
             LIVELY_RATE
         } else {
             CALM_RATE
-        });
+        }
     }
 
     fn is_turned(&self) -> bool {
@@ -340,21 +359,29 @@ impl Habitat for MascotWindow {
             _ => {}
         }
         let mut bubble = self.bubble.bind_mut();
-        match event {
-            Event::Shown(programs) => match programs.first() {
-                Some(present) if !present.known => bubble.say(Spoken {
+        // Several texts may wait for the voice, and some come from no agent.
+        if let Event::Speaking {
+            program,
+            spoken: Some(spoken),
+            already_playing: false,
+        } = event
+        {
+            bubble.say(spoken.clone(), program.as_deref());
+        }
+    }
+
+    fn present(&mut self, present: Option<&Present>) {
+        let mut bubble = self.bubble.bind_mut();
+        if let Some(present) = present.filter(|present| !present.known) {
+            bubble.say(
+                Spoken {
                     agent: Some(present.session.id),
                     text: present.session.text.clone(),
-                }),
-                _ => bubble.fall_silent(),
-            },
-            // Several texts may wait for the voice, and some come from no agent.
-            Event::Speaking {
-                spoken: Some(spoken),
-                already_playing: false,
-                ..
-            } => bubble.say(spoken.clone()),
-            _ => {}
+                },
+                Some(&present.session.name),
+            );
+        } else {
+            bubble.fall_silent();
         }
     }
 
@@ -364,8 +391,13 @@ impl Habitat for MascotWindow {
 
     /// What the user has changed, once they are done with it, and the bubble they have closed.
     fn requests(&mut self) -> Vec<Request> {
-        let mascot = self.change();
-        let mascot = mascot.map(|mascot| Request::Change(Change::Mascot(mascot)));
+        let mascot = self.change().map(|mascot| {
+            Request::Change(if self.codex {
+                Change::CodexPlace(MascotPlace::of(&mascot))
+            } else {
+                Change::Mascot(mascot)
+            })
+        });
         let closed = self.bubble.bind_mut().closed().map(Request::Dismiss);
         mascot.into_iter().chain(closed).collect()
     }
@@ -373,6 +405,10 @@ impl Habitat for MascotWindow {
 
 #[godot_api]
 impl MascotWindow {
+    pub fn for_codex(&mut self) {
+        self.codex = true;
+    }
+
     /// What the mouse does in one of the windows.
     #[func]
     fn handle(&mut self, event: Gd<InputEvent>) {
@@ -414,7 +450,7 @@ impl MascotWindow {
         self.figure.set_basis(Turn::of(mascot).basis());
         let size = mascot.size;
         self.size = size as f32;
-        let Some(middle) = placement::middle(mascot, &self.surroundings.screens) else {
+        let Some(middle) = self.home_pixel() else {
             return;
         };
         let seen = self.figure.is_visible();
@@ -443,9 +479,17 @@ impl MascotWindow {
 
     /// The place the settings name.
     fn home(&self) -> Option<Vector2> {
-        let mascot = self.settings.as_ref()?;
-        let (x, y) = placement::middle(mascot, &self.surroundings.screens)?;
+        let (x, y) = self.home_pixel()?;
         Some(Vector2::new(x as f32, y as f32))
+    }
+
+    fn home_pixel(&self) -> Option<(i32, i32)> {
+        let mascot = self.settings.as_ref()?;
+        let screens = &self.surroundings.screens;
+        match &self.beside {
+            Some(first) => placement::beside(mascot, first, screens),
+            None => placement::middle(mascot, screens),
+        }
     }
 
     /// Flies to the place the settings name.

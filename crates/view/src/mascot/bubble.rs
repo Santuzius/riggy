@@ -79,6 +79,7 @@ pub struct Bubble {
     opened: Option<Opened>,
     /// The latest text, and when it came if it can still be read.
     text_shown: Option<Spoken>,
+    speaker: Option<String>,
     said: Option<Instant>,
     /// When the pointer was last on the bubble, which stays for the user then.
     held: Option<Instant>,
@@ -166,18 +167,26 @@ impl Bubble {
         // The first settings come before there is anybody to see.
         if self.opened.as_ref().is_some_and(Opened::is_known) {
             let last = self.text_shown.clone();
-            self.say(last.unwrap_or_else(|| Spoken {
-                agent: None,
-                text: SAMPLE.into(),
-            }));
+            let speaker = self.speaker.clone();
+            self.say(
+                last.unwrap_or_else(|| Spoken {
+                    agent: None,
+                    text: SAMPLE.into(),
+                }),
+                speaker.as_deref(),
+            );
         }
     }
 
-    pub fn say(&mut self, text: Spoken) {
+    pub fn say(&mut self, text: Spoken, speaker: Option<&str>) {
         if self.opened.is_none() || text.text.is_empty() {
             return;
         }
-        self.text.set_text(&text.text);
+        match speaker {
+            Some(name) => self.text.set_text(&format!("{name}\n{}", text.text)),
+            None => self.text.set_text(&text.text),
+        }
+        self.speaker = speaker.map(str::to_owned);
         self.text_shown = Some(text);
         self.said = Some(Instant::now());
     }

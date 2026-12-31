@@ -1,23 +1,73 @@
 //! Where the mascot's window goes. The window is always a square around Riggy.
 
 use riggy_domain::screens::{Area, Screen};
-use riggy_domain::settings::{MascotSettings, Place};
+use riggy_domain::settings::{MascotPlace, MascotSettings, Place};
 
 /// How many pixels of the window stay on the screen when Riggy is outside. The space around it is wider.
 const EDGE: i32 = 2;
 
 /// The middle of the mascot: where the user has put it last on a screen that is there, else the bottom right corner of the main screen. None without a screen.
 pub fn middle(mascot: &MascotSettings, screens: &[Screen]) -> Option<(i32, i32)> {
-    let kept = mascot.places.iter().find_map(|place| {
+    kept_middle(&mascot.places, screens).or_else(|| {
+        let free = screens.first()?.free;
+        let half = mascot.size as i32 / 2;
+        Some(free.closest((free.right() - half, free.bottom() - half)))
+    })
+}
+
+fn kept_middle(places: &[Place], screens: &[Screen]) -> Option<(i32, i32)> {
+    places.iter().find_map(|place| {
         let screen = screens.iter().find(|screen| screen.name == place.screen)?;
-        Some((screen, place.from_right, place.from_bottom))
-    });
-    let half = mascot.size as i32 / 2;
-    let (screen, from_right, from_bottom) =
-        kept.or_else(|| screens.first().map(|screen| (screen, half, half)))?;
-    let free = screen.free;
-    // The screen may have become smaller since.
-    Some(free.closest((free.right() - from_right, free.bottom() - from_bottom)))
+        let free = screen.free;
+        // The screen may have become smaller since.
+        Some(free.closest((
+            free.right().saturating_sub(place.from_right),
+            free.bottom().saturating_sub(place.from_bottom),
+        )))
+    })
+}
+
+/// Use the second mascot's own place if available, or find space beside the first.
+pub fn beside(
+    mascot: &MascotSettings,
+    first: &MascotPlace,
+    screens: &[Screen],
+) -> Option<(i32, i32)> {
+    if let Some(kept) = kept_middle(&mascot.places, screens) {
+        return Some(kept);
+    }
+    let first = first.put_on(MascotSettings::default());
+    let (x, y) = middle(&first, screens)?;
+    let occupied = Area::around((x, y), first.size as i32);
+    let size = mascot.size as i32;
+    let gap = (first.size as i32 + size + 1) / 2;
+    let candidates = [(x - gap, y), (x + gap, y), (x, y - gap), (x, y + gap)];
+    let mut best = None;
+    for candidate in candidates {
+        for screen in screens {
+            let free = screen.free;
+            let margin_x = (size / 2).min(free.width / 2);
+            let margin_y = (size / 2).min(free.height / 2);
+            let point = (
+                candidate
+                    .0
+                    .clamp(free.x + margin_x, free.right() - margin_x),
+                candidate
+                    .1
+                    .clamp(free.y + margin_y, free.bottom() - margin_y),
+            );
+            let overlap = occupied.shared_with(Area::around(point, size));
+            let distance = i64::from(point.0 - x).pow(2) + i64::from(point.1 - y).pow(2);
+            let score = (
+                i64::from(overlap.width) * i64::from(overlap.height),
+                distance,
+            );
+            if best.is_none_or(|(current, _)| score < current) {
+                best = Some((score, point));
+            }
+        }
+    }
+    best.map(|(_, point)| point)
 }
 
 /// The place of the point on the screen it is on, or the closest one.
@@ -124,6 +174,19 @@ mod tests {
         assert_eq!(mascot.places.len(), 2);
         assert_eq!(middle(&mascot, &both), Some((2600, 700)));
         assert_eq!(middle(&mascot, &[main]), Some((300, 500)));
+    }
+
+    #[test]
+    fn the_second_mascot_uses_its_own_place_or_stands_beside_the_first() {
+        let screens = [screen("main", 0), screen("second", 1920)];
+        let mut mascot = MascotSettings::default();
+        let mut first = MascotPlace::default();
+        assert_eq!(beside(&mascot, &first, &screens), Some((1290, 810)));
+        first.places = vec![place((2750, 500), &screens).unwrap()];
+        assert_eq!(beside(&mascot, &first, &screens), Some((2330, 500)));
+        remember(&mut mascot, (900, 600), &screens);
+        assert_eq!(beside(&mascot, &first, &screens), Some((900, 600)));
+        assert_eq!(beside(&mascot, &first, &screens[1..]), Some((2330, 500)));
     }
 
     #[test]

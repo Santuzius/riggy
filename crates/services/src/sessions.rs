@@ -66,6 +66,7 @@ impl Connected {
         Present {
             message: self.message,
             session: self.session.clone(),
+            preview: false,
             known: self.known,
         }
     }
@@ -339,7 +340,10 @@ impl Sessions {
     pub fn present(&self) -> Option<Present> {
         match &self.trial {
             Some(Trial::Idle) => None,
-            Some(Trial::State(known)) => Some(known.present()),
+            Some(Trial::State(known)) => Some(Present {
+                preview: true,
+                ..known.present()
+            }),
             None => self.priority().next().map(Connected::present),
         }
     }
@@ -618,6 +622,7 @@ mod tests {
         assert_eq!(sessions.present().unwrap().session.name, "Zed");
         assert_eq!(sessions.repeat(), Some(last.clone()));
         assert_eq!(sessions.shown(), Some(last.session));
+        assert!(sessions.programs()[0].preview);
         assert_eq!(sessions.agents.len(), 1);
     }
 

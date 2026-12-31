@@ -103,6 +103,8 @@ Each gap is a trait or a manifest without unused code behind it:
 Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second NVIDIA card, Godot 4.7.2 and godot-rust 0.5.6. The code that builds on a finding follows it.
 
 ### Mascot window
+
+The desktop instances share `godot/mascot.tscn` in one view process. Codex's window gets its own 3D world from Godot, so its lights and camera are separate while the model and textures come from the same scene. The stage routes the agent's state and bubble by program and attaches the voice and loudness to the mascot that starts speaking. If that mascot leaves, the remaining speech does not animate the other one.
 - **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the power-saving chip by default, on which the core starts it with `VK_DRIVER_FILES`: the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
 - **Nothing is cut off:** the window is square, and the camera stands as far away as a sphere around the whole space Riggy moves in needs. The size of the window only changes the scale. In 20,000 random poses Riggy filled at most 92 % of the way to the edge.
 - **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.

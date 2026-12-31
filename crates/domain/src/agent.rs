@@ -97,6 +97,9 @@ pub struct Present {
     /// Changes when the message comes again, even with the same words. Other programs keep their bubbles as they were.
     pub message: u64,
     pub session: AgentSession,
+    /// A state the user tries or a message replayed after its agent has left.
+    #[serde(default)]
+    pub preview: bool,
     /// The user has seen its message long enough, or saw it before Riggy moved to another place. Riggy does not show it large again and only hints at it.
     pub known: bool,
 }

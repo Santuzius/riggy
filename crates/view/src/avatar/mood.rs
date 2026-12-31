@@ -95,6 +95,7 @@ mod tests {
             Some(&Present {
                 message: 1,
                 session,
+                preview: false,
                 known,
             }),
             &mut Rng::with_seed(1),
