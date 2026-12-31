@@ -171,13 +171,16 @@ Both switches are under `[start]` in `settings.toml` and on at first. If the use
 
 The first agent starts Riggy if it does not run, and so does the login if that is switched on; both use `riggy --asleep`. If neither switch can wake it, Riggy starts awake.
 
-## Tray icon
+## Tray icons
+
+The first icon stays in the tray. Codex has its own icon from its first message until its last session disconnects. The tooltip shows what the agent is doing and which voice it uses.
+
 | Part | Filled | Only an outline |
 |---|---|---|
-| ring, in the colour of Riggy's hologram | speech is on | speech is off |
+| ring, in the agent's hologram colour | speech is on | speech is off |
 | dot, white on a dark panel and dark on a light one | the mascot or the window is open | no view is open |
 
-A click puts Riggy to sleep, voice and view together, or wakes it. The menu of the right mouse button switches the two one by one, for the time Riggy is awake.
+When the agent has no view open, its ring dims and brightens with the loudness of its own speech. A click on either icon puts Riggy to sleep or wakes it. The menu's speech and view switches apply to both agents.
 
 ## Files
 | File | Content |

@@ -1,19 +1,25 @@
-//! The tray icon: the few things needed daily. Everything else is in the settings.
+//! Each agent's state and the shared controls in the system tray.
 
 mod icon;
 
+use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ksni::blocking::TrayMethods;
+use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{Icon, MenuItem, ToolTip};
+use riggy_domain::agent::AgentSession;
+use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::look::Rgb;
+use riggy_domain::messages::Event;
 use riggy_domain::ports::Desktop;
 use riggy_domain::settings::{Settings, View};
-use riggy_domain::speech::ServerState;
+use riggy_domain::speech::{Loudness, ServerState};
 use riggy_services::Riggy;
 
-use icon::{Icons, TrayState};
+use icon::{FULL, Icons, TrayState};
 
 /// The room comes last.
 const VIEWS: [(&str, View); 3] = [
@@ -21,40 +27,200 @@ const VIEWS: [(&str, View); 3] = [
     ("Mascot on the desktop", View::Mascot),
     ("Window", View::Window),
 ];
-/// How often the tray looks for changes that did not come from its menu.
+/// How often the tray looks for changes to the panel and for changes without an event.
 const WATCH: Duration = Duration::from_secs(2);
+/// Limit pixmap updates while following the voice.
+const FRAME: Duration = Duration::from_millis(100);
 
-/// Shows the icon for as long as the core runs. Without a desktop that has a tray, Riggy works without it. `quit` ends Riggy.
+/// Keeps the first icon and shows a second for as long as Codex has a session.
 pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
+    let events = riggy.settings_joined();
+    let dark = desktop.dark();
+    let Some(first) = open(riggy, quit, AgentProgram::ClaudeCode, dark, None) else {
+        return;
+    };
+    let mut trays = Trays {
+        riggy,
+        quit,
+        first,
+        second: None,
+        dark,
+    };
+    let mut frame = Instant::now();
+    let mut watch = frame + WATCH;
+    let mut speaker = None;
+    let mut levels: VecDeque<Loudness> = VecDeque::new();
+    let mut level = 0.0;
+    let mut brightness = FULL;
+    while !trays.first.is_closed() {
+        let now = Instant::now();
+        if now >= watch {
+            trays.dark = desktop.dark();
+            trays.refresh();
+            watch = Instant::now() + WATCH;
+        }
+        if speaker == Some(AgentProgram::Codex) && trays.second.is_none() {
+            speaker = None;
+            levels.clear();
+        }
+        if let Some(program) = speaker
+            && now >= frame
+        {
+            let heard_at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            while levels.front().is_some_and(|moment| moment.at <= heard_at) {
+                level = levels.pop_front().unwrap().level;
+            }
+            // Both desktop mascots and the shared room already show the voice.
+            let desired = if riggy.seen() {
+                FULL
+            } else {
+                icon::brightness(level)
+            };
+            if brightness != desired {
+                trays.light(program, desired);
+                brightness = desired;
+            }
+            frame = Instant::now() + FRAME;
+        }
+        let next = if speaker.is_some() {
+            frame.min(watch)
+        } else {
+            watch
+        };
+        match events.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            Ok(Event::Speaking {
+                program, spoken, ..
+            }) => {
+                if let Some(previous) = speaker.take() {
+                    trays.light(previous, FULL);
+                }
+                levels.clear();
+                level = 0.0;
+                brightness = FULL;
+                if spoken.is_some() {
+                    // A replay or a voice preview can come from Codex without a session.
+                    let codex = program.as_deref().and_then(AgentProgram::named)
+                        == Some(AgentProgram::Codex);
+                    speaker = Some(if codex && trays.second.is_some() {
+                        AgentProgram::Codex
+                    } else {
+                        AgentProgram::ClaudeCode
+                    });
+                    frame = Instant::now();
+                }
+            }
+            Ok(Event::Loudness { moment, .. }) if speaker.is_some() => levels.push_back(moment),
+            Ok(Event::Settings(_) | Event::Shown(_) | Event::Asleep(_) | Event::Offer(_)) => {
+                trays.refresh();
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+            _ => {}
+        }
+    }
+}
+
+struct Trays<'a> {
+    riggy: &'a Arc<Riggy>,
+    quit: fn(),
+    first: Handle<RiggyTray>,
+    second: Option<Handle<RiggyTray>>,
+    dark: bool,
+}
+
+impl Trays<'_> {
+    fn refresh(&mut self) {
+        let sessions = self.riggy.connected_sessions();
+        let program = |session: &AgentSession| AgentProgram::named(&session.name);
+        let first = sessions
+            .iter()
+            .find(|session| program(session) == Some(AgentProgram::ClaudeCode))
+            .or_else(|| sessions.iter().find(|session| program(session).is_none()))
+            .cloned();
+        let second = sessions
+            .into_iter()
+            .find(|session| program(session) == Some(AgentProgram::Codex));
+        let settings = self.riggy.settings();
+        refresh(&self.first, self.dark, first, settings.view.look.holo_color);
+        match (second, &self.second) {
+            (Some(session), Some(handle)) => {
+                refresh(handle, self.dark, Some(session), settings.view.codex_color);
+            }
+            (Some(session), None) => {
+                self.second = open(
+                    self.riggy,
+                    self.quit,
+                    AgentProgram::Codex,
+                    self.dark,
+                    Some(session),
+                );
+            }
+            (None, _) => {
+                if let Some(handle) = self.second.take() {
+                    handle.shutdown().wait();
+                }
+            }
+        }
+    }
+
+    fn light(&self, program: AgentProgram, brightness: usize) {
+        let handle = match program {
+            AgentProgram::ClaudeCode => Some(&self.first),
+            AgentProgram::Codex => self.second.as_ref(),
+        };
+        if let Some(handle) = handle {
+            handle.update(|tray| tray.brightness = brightness);
+        }
+    }
+}
+
+fn refresh(handle: &Handle<RiggyTray>, dark: bool, agent: Option<AgentSession>, ring: Rgb) {
+    handle.update(move |tray| {
+        tray.dark = dark;
+        tray.agent = agent;
+        if tray.icons.ring != ring {
+            tray.icons = Icons::drawn(ring);
+        }
+    });
+}
+
+fn open(
+    riggy: &Arc<Riggy>,
+    quit: fn(),
+    program: AgentProgram,
+    dark: bool,
+    agent: Option<AgentSession>,
+) -> Option<Handle<RiggyTray>> {
+    let view = riggy.settings().view;
+    let ring = match program {
+        AgentProgram::ClaudeCode => view.look.holo_color,
+        AgentProgram::Codex => view.codex_color,
+    };
     let tray = RiggyTray {
         riggy: riggy.clone(),
         quit,
-        dark: desktop.dark(),
-        icons: Icons::drawn(riggy.settings().view.look.holo_color),
+        program,
+        agent,
+        dark,
+        icons: Icons::drawn(ring),
+        brightness: FULL,
     };
-    // At login Riggy may start before the panel; the icon then appears together with it.
-    let shown = tray
-        .assume_sni_available(true)
+    // At login Riggy may start before the panel; each icon appears with it.
+    tray.assume_sni_available(true)
         .spawn()
-        .inspect_err(|err| eprintln!("riggy: no tray icon: {err}"));
-    let Ok(handle) = shown else { return };
-    while !handle.is_closed() {
-        std::thread::sleep(WATCH);
-        let dark = desktop.dark();
-        let ring = riggy.settings().view.look.holo_color;
-        handle.update(|tray: &mut RiggyTray| {
-            tray.dark = dark;
-            if tray.icons.ring != ring {
-                tray.icons = Icons::drawn(ring);
-            }
-        });
-    }
+        .inspect_err(|err| eprintln!("riggy: no tray icon for {}: {err}", program.name()))
+        .ok()
 }
 
 struct RiggyTray {
     riggy: Arc<Riggy>,
     quit: fn(),
+    program: AgentProgram,
+    agent: Option<AgentSession>,
     icons: Icons,
+    brightness: usize,
     /// The icon has to be light.
     dark: bool,
 }
@@ -65,7 +231,7 @@ impl RiggyTray {
             speech: self.riggy.in_effect().speech.on,
             view: self.riggy.seen(),
         };
-        self.icons.pick(state, self.dark)
+        self.icons.pick(state, self.dark, self.brightness)
     }
 
     /// How the speech does, and what the agent does if there is one.
@@ -74,14 +240,20 @@ impl RiggyTray {
             _ if self.riggy.is_asleep() => "Asleep".into(),
             ServerState::Off => "Speech is off".into(),
             ServerState::Starting => "Speech is starting…".into(),
-            ServerState::Ready => format!("Speaks as {}", self.riggy.settings().speech.voice.name),
+            ServerState::Ready => {
+                let program = self
+                    .agent
+                    .as_ref()
+                    .map_or(Some(self.program), |agent| AgentProgram::named(&agent.name));
+                format!("Speaks as {}", self.riggy.settings().voice(program).name)
+            }
             ServerState::Failed(reason) => format!("No speech: {reason}"),
         };
-        let agent = self
-            .riggy
-            .present()
-            .map(|session| format!("{}: {}", session.name, session.state));
-        std::iter::once(speech).chain(agent).collect()
+        let agent = self.agent.as_ref().map_or_else(
+            || "Idle".into(),
+            |session| format!("{}: {}", session.name, session.state),
+        );
+        vec![speech, agent]
     }
 }
 
@@ -155,11 +327,17 @@ fn views(shown: View, has_room: bool) -> MenuItem<RiggyTray> {
 
 impl ksni::Tray for RiggyTray {
     fn id(&self) -> String {
-        "riggy".into()
+        match self.program {
+            AgentProgram::ClaudeCode => "riggy".into(),
+            AgentProgram::Codex => "riggy-codex".into(),
+        }
     }
 
     fn title(&self) -> String {
-        "Riggy".into()
+        match self.program {
+            AgentProgram::ClaudeCode => "Riggy".into(),
+            AgentProgram::Codex => "Riggy — Codex".into(),
+        }
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
@@ -168,7 +346,7 @@ impl ksni::Tray for RiggyTray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Riggy".into(),
+            title: self.title(),
             description: self.status().join("\n"),
             ..Default::default()
         }

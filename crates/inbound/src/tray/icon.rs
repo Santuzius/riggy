@@ -1,4 +1,4 @@
-//! The pictures of the tray icon, drawn from `assets/icons/`: a ring, thick and in the colour of Riggy's hologram while speech is on, around a dot, filled while a view is open.
+//! The pictures of a tray icon, drawn from `assets/icons/`: a ring in the colour of the agent's hologram, thick while speech is on, around a dot, filled while a view is open.
 //!
 //! The SVGs carry KDE's `current-color-scheme` classes. Pixmaps instead of theme icon names keep the colour of the ring, which KDE would otherwise recolour; so each state is drawn twice, with a dark and a light text colour, and [`Icons::pick`] hands out the one that contrasts with the panel.
 
@@ -13,6 +13,14 @@ const DARK_TEXT: &str = "#232629";
 const RING: &str = "#f67400";
 /// Breeze Dark's text colour, used on dark panels.
 const LIGHT_TEXT: &str = "#fcfcfc";
+
+/// Ring opacity while speaking, from the dimmest to the usual icon.
+const OPACITIES: [f32; 4] = [0.2, 0.45, 0.7, 1.0];
+pub const FULL: usize = OPACITIES.len() - 1;
+
+pub fn brightness(level: f32) -> usize {
+    (level.clamp(0.0, 1.0) * FULL as f32).round() as usize
+}
 
 /// What the icon shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,39 +62,70 @@ impl TrayState {
 /// Every state in both colour variants, each at every size in [`SIZES`].
 pub struct Icons {
     pub ring: Rgb,
-    /// Per state as in [`TrayState::ALL`]: (for light panels, for dark panels).
-    variants: Vec<(TrayState, Vec<Icon>, Vec<Icon>)>,
+    variants: Vec<Variant>,
+}
+
+struct Variant {
+    state: TrayState,
+    /// One set for every ring opacity when the tray shows the voice.
+    on_light: Vec<Vec<Icon>>,
+    on_dark: Vec<Vec<Icon>>,
 }
 
 impl Icons {
     /// With the ring in this colour.
     pub fn drawn(ring: Rgb) -> Self {
+        let colour = ring.to_string();
         let variants = TrayState::ALL
             .into_iter()
             .map(|state| {
-                let svg = &state.svg().replace(RING, &ring.to_string());
-                (
+                let svg = state.svg();
+                let draw = |svg: &str| {
+                    let svg = svg.replace(RING, &colour);
+                    let opacities = if state.speech && !state.view {
+                        &OPACITIES[..]
+                    } else {
+                        &OPACITIES[FULL..]
+                    };
+                    opacities
+                        .iter()
+                        .map(|opacity| {
+                            let svg = svg.replace(
+                                r#"class="ColorScheme-NeutralText""#,
+                                &format!(r#"opacity="{opacity}" class="ColorScheme-NeutralText""#),
+                            );
+                            rasterise(&with_plain_colours(&svg))
+                        })
+                        .collect()
+                };
+                Variant {
                     state,
-                    rasterise(&with_plain_colours(svg)),
-                    rasterise(&with_plain_colours(&svg.replace(DARK_TEXT, LIGHT_TEXT))),
-                )
+                    on_light: draw(svg),
+                    on_dark: draw(&svg.replace(DARK_TEXT, LIGHT_TEXT)),
+                }
             })
             .collect();
         Self { ring, variants }
     }
 
     /// The icon of `state` that contrasts with a dark or light panel.
-    pub fn pick(&self, state: TrayState, dark_panel: bool) -> Vec<Icon> {
-        let (_, on_light, on_dark) = self
+    pub fn pick(&self, state: TrayState, dark_panel: bool, brightness: usize) -> Vec<Icon> {
+        let variant = self
             .variants
             .iter()
-            .find(|(s, _, _)| *s == state)
+            .find(|variant| variant.state == state)
             .expect("every state is drawn");
-        if dark_panel {
-            on_dark.clone()
+        let frames = if dark_panel {
+            &variant.on_dark
         } else {
-            on_light.clone()
-        }
+            &variant.on_light
+        };
+        let frame = if state.speech && !state.view {
+            brightness
+        } else {
+            frames.len() - 1
+        };
+        frames[frame].clone()
     }
 }
 
@@ -169,7 +208,10 @@ mod tests {
     fn every_state_has_visible_pixels_at_every_size_in_both_variants() {
         let icons = Icons::drawn(Look::default().holo_color);
         for state in TrayState::ALL {
-            for set in [icons.pick(state, false), icons.pick(state, true)] {
+            for set in [
+                icons.pick(state, false, FULL),
+                icons.pick(state, true, FULL),
+            ] {
                 assert_eq!(set.len(), SIZES.len());
                 for icon in set {
                     assert_eq!(icon.data.len(), (icon.width * icon.height * 4) as usize);
@@ -195,19 +237,13 @@ mod tests {
             speech: false,
             view: false,
         };
-        let brightest = |set: Vec<Icon>| {
-            set[0]
-                .data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|p| p[0] > 100)
-                .map(|p| p[1])
-                .max()
-                .unwrap()
+        let centre = |set: Vec<Icon>| {
+            let icon = &set[5];
+            let pixel = ((icon.height / 2 - 10) * icon.width + icon.width / 2) as usize;
+            icon.data.as_chunks::<4>().0[pixel][1]
         };
-        assert!(brightest(icons.pick(state, true)) > 200);
-        assert!(brightest(icons.pick(state, false)) < 60);
+        assert!(centre(icons.pick(state, true, FULL)) > 200);
+        assert!(centre(icons.pick(state, false, FULL)) < 60);
     }
 
     #[test]
@@ -219,11 +255,35 @@ mod tests {
         };
         // The middle of the left side of the ring.
         let [_, colour @ ..] = {
-            let icon = &Icons::drawn(Rgb(0x3080C0)).pick(state, true)[5];
+            let icon = &Icons::drawn(Rgb(0x3080C0)).pick(state, true, FULL)[5];
             let pixel = (icon.width * icon.height / 2 + icon.width * 3 / 20) as usize;
             icon.data.as_chunks::<4>().0[pixel]
         };
         assert_eq!(colour, [0x30, 0x80, 0xC0]);
+    }
+
+    #[test]
+    fn speech_dims_only_the_ring_of_an_icon_without_an_open_view() {
+        let icons = Icons::drawn(Rgb(0x9C71F2));
+        let state = TrayState {
+            speech: true,
+            view: false,
+        };
+        let dim = icons.pick(state, true, brightness(0.0));
+        let bright = icons.pick(state, true, brightness(1.0));
+        let pixels =
+            |icons: &[Icon], x: usize, y: usize| icons[5].data.as_chunks::<4>().0[y * 64 + x];
+        assert!(pixels(&dim, 9, 32)[0] < pixels(&bright, 9, 32)[0] / 2);
+        assert_eq!(pixels(&dim, 22, 32), pixels(&bright, 22, 32));
+        assert!(pixels(&bright, 22, 32)[0] > 100);
+        let shown = TrayState {
+            view: true,
+            ..state
+        };
+        assert_eq!(
+            icons.pick(shown, true, 0)[5].data,
+            icons.pick(shown, true, FULL)[5].data
+        );
     }
 
     #[test]

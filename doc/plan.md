@@ -391,7 +391,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Several sessions of the same program share a Riggy. It shows the most recent session that still has something for the user.
 		- [x] Two MCP clients took turns speaking through a test core with a silent audio sink in the invisible Plasma session. Tested closing just Codex's bubble, zooming and moving its mascot, disconnecting it during speech, and reconnecting it at its saved place. Checked a picture of both mascots.
 		- [x] Measured two 400-pixel mascots in the invisible Plasma session on Intel UHD Graphics (CML GT2). In the 8-second idle samples, the second mascot added 6 to 7 percentage points of render-engine time and about 3 MiB of proportional memory.
-		- [ ] Tray: one icon per Riggy, so that they can be told apart without a view. The first is always there, the second comes and goes with its agent. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for both.
+		- [x] Tray: each Riggy has an icon in its hologram colour and names its agent and state. The first stays and Codex's icon leaves with its last session. With the view off, the speaking ring dims and brightens with the voice. The tray switches apply to both. Tested in isolated Plasma with each voice, with the mascots open and closed, with Codex disconnecting during speech, and with a change to its hologram colour.
 		- [ ] Room: the second Riggy stands at the left corner, where there is space for it already, and the monitor there shows its agent.
 	6. [ ] Only once for both: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
 	7. [ ] Tried out by the user in January 2027

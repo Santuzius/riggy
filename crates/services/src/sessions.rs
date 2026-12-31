@@ -329,14 +329,21 @@ impl Sessions {
         if self.trial.is_some() {
             return self.present().into_iter().collect();
         }
-        let mut names = std::collections::HashSet::new();
-        self.priority()
-            .filter(|agent| names.insert(&agent.session.name))
-            .map(Connected::present)
-            .collect()
+        self.connected_programs().map(Connected::present).collect()
     }
 
-    /// The shared avatar, tray and large monitor.
+    /// What each connected program is doing, even while the user is trying a state.
+    pub fn connected_sessions(&self) -> impl Iterator<Item = &AgentSession> {
+        self.connected_programs().map(|agent| &agent.session)
+    }
+
+    fn connected_programs(&self) -> impl Iterator<Item = &Connected> {
+        let mut names = std::collections::HashSet::new();
+        self.priority()
+            .filter(move |agent| names.insert(&agent.session.name))
+    }
+
+    /// The shared avatar and large monitor.
     pub fn present(&self) -> Option<Present> {
         match &self.trial {
             Some(Trial::Idle) => None,

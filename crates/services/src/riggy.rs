@@ -364,6 +364,16 @@ impl Riggy {
         present.map(|present| present.session)
     }
 
+    /// The latest state of each connected program, in the order they are shown.
+    pub fn connected_sessions(&self) -> Vec<AgentSession> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .connected_sessions()
+            .cloned()
+            .collect()
+    }
+
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
     }
