@@ -155,10 +155,12 @@ impl Sessions {
     }
 
     /// An agent does something for another one, as a server of its own tells. It has not said this itself, so [`Sessions::repeat`] leaves it out.
-    pub fn helped(&mut self, helper: &Caller, state: AgentState, text: &str) {
+    pub fn helped(&mut self, employee: &Caller, state: AgentState, text: &str) {
         let last = self.last.clone();
-        let only_browses = self.agent_of(helper).is_none_or(|known| known.only_browses);
-        let agent = self.owner(helper);
+        let only_browses = self
+            .agent_of(employee)
+            .is_none_or(|known| known.only_browses);
+        let agent = self.owner(employee);
         let shown = (text, Language::English);
         self.take_over(&agent, state, Instant::now(), shown, only_browses);
         self.last = last;
@@ -477,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn a_helper_is_shown_at_its_task() {
+    fn an_employee_is_shown_at_its_task() {
         let mut sessions = Sessions::default();
         sessions.spoke(&agent(1, "Claude Code"), &message(AgentState::Working));
         // It has not spoken yet, and then it does through another server.

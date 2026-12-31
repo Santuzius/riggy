@@ -104,7 +104,7 @@ pub(super) fn skills(page: &mut Page) {
 pub(super) fn work(page: &mut Page) {
     page.switch(
         "Hand work to each other",
-        "Start another agent yourself and write \"Work for Riggy\" to it. Your main agent can then send it tasks and gets its reports",
+        "Start another agent yourself and write \"Work for Riggy\" to it. The employer, at first Claude Code, can then send it tasks and gets its reports",
         |s| &mut s.servers.delegating,
     );
 }

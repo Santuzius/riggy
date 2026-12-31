@@ -14,7 +14,7 @@ use std::time::Duration;
 use riggy_domain::agent::AgentId;
 use riggy_domain::messages::{Client, Event, McpServer, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
-use riggy_services::helpers::Helpers;
+use riggy_services::employees::Employees;
 use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
@@ -58,7 +58,7 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 /// The agents that are connected, and the programs behind their tools.
 pub struct Agents {
     programs: Programs,
-    helpers: Helpers,
+    employees: Employees,
     connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
 }
@@ -72,7 +72,7 @@ impl Agents {
     pub fn new(programs: Programs) -> Self {
         Self {
             programs,
-            helpers: Helpers::default(),
+            employees: Employees::default(),
             connected: Mutex::default(),
             one_left: Condvar::new(),
         }
@@ -195,7 +195,7 @@ fn serve_agent(
             mcp::serve(&library, changes, requests, stream)
         }
         McpServer::Delegating => {
-            let delegating = Delegating::new(agent, &settings, &agents.helpers);
+            let delegating = Delegating::new(agent, &settings, &agents.employees);
             mcp::serve(&delegating, changes, requests, stream)
         }
     }

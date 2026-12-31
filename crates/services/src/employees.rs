@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::{AgentId, Caller};
 
 #[derive(Default)]
-pub struct Helpers {
+pub struct Employees {
     state: Mutex<State>,
     /// A task or a report has come, or somebody has left.
     changed: Condvar,
@@ -15,14 +15,14 @@ pub struct Helpers {
 
 #[derive(Default)]
 struct State {
-    helpers: Vec<Helper>,
+    employees: Vec<Employee>,
     /// For the agents that have sent the tasks, the oldest first.
     reports: Vec<(AgentId, Report)>,
     /// How many tasks there have been.
     tasks: u32,
 }
 
-struct Helper {
+struct Employee {
     id: AgentId,
     name: String,
     about: About,
@@ -37,7 +37,7 @@ struct Helper {
     waiting: usize,
 }
 
-/// What a helper says about itself.
+/// What an employee says about itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct About {
     pub model: String,
@@ -54,7 +54,7 @@ pub struct Task {
     pub text: String,
 }
 
-/// What a helper gets when it asks for a task.
+/// What an employee gets when it asks for a task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Next {
     Task(Task),
@@ -70,7 +70,7 @@ pub enum Next {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     pub task: u32,
-    pub helper: String,
+    pub employee: String,
     pub kind: ReportKind,
     pub text: String,
 }
@@ -84,7 +84,7 @@ pub enum ReportKind {
     Left,
 }
 
-/// A helper as other agents see it.
+/// An employee as other agents see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outline {
     pub name: String,
@@ -100,13 +100,22 @@ pub struct Outline {
 }
 
 impl State {
-    fn helper(&mut self, id: AgentId) -> Option<&mut Helper> {
-        self.helpers.iter_mut().find(|helper| helper.id == id)
+    fn employee(&mut self, id: AgentId) -> Option<&mut Employee> {
+        self.employees.iter_mut().find(|employee| employee.id == id)
     }
 
-    /// The first free name for a helper of this program: "Codex", then "Codex 2".
+    /// Whether tasks of this agent are open or wait to be begun.
+    fn work_for(&self, id: AgentId) -> bool {
+        let mut employees = self.employees.iter();
+        employees.any(|employee| {
+            let mut tasks = employee.open.iter().chain(&employee.tasks);
+            tasks.any(|task| task.from == id)
+        })
+    }
+
+    /// The first free name for an employee of this program: "Codex", then "Codex 2".
     fn free_name(&self, program: &str) -> String {
-        let is_free = |name: &String| self.helpers.iter().all(|helper| helper.name != *name);
+        let is_free = |name: &String| self.employees.iter().all(|employee| employee.name != *name);
         let numbered = (2..).map(|number| format!("{program} {number}"));
         let mut names = std::iter::once(program.to_owned()).chain(numbered);
         names.find(is_free).unwrap_or_default()
@@ -114,13 +123,13 @@ impl State {
 
     fn register(&mut self, caller: &Caller, about: About) {
         let now = Instant::now();
-        if let Some(helper) = self.helper(caller.id) {
-            helper.about = about;
-            helper.heard = now;
+        if let Some(employee) = self.employee(caller.id) {
+            employee.about = about;
+            employee.heard = now;
             return;
         }
         let name = self.free_name(&caller.name);
-        self.helpers.push(Helper {
+        self.employees.push(Employee {
             id: caller.id,
             name,
             about,
@@ -132,10 +141,10 @@ impl State {
         });
     }
 
-    fn tell(&mut self, helper: String, task: &Task, kind: ReportKind, text: String) {
+    fn tell(&mut self, employee: String, task: &Task, kind: ReportKind, text: String) {
         let report = Report {
             task: task.number,
-            helper,
+            employee,
             kind,
             text,
         };
@@ -143,7 +152,7 @@ impl State {
     }
 }
 
-impl Helpers {
+impl Employees {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
     }
@@ -161,86 +170,87 @@ impl Helpers {
         if let Some(text) = report {
             self.finish(&mut state, caller.id, text);
         }
-        let Some(helper) = state.helper(caller.id) else {
+        let Some(employee) = state.employee(caller.id) else {
             return Next::Over;
         };
-        if let Some(open) = &helper.open {
+        if let Some(open) = &employee.open {
             return Next::Again(open.clone());
         }
-        helper.waiting += 1;
+        employee.waiting += 1;
         let has_news = |state: &mut State| {
-            let helper = state.helper(caller.id);
-            helper.is_none_or(|helper| helper.open.is_some() || !helper.tasks.is_empty())
+            let employee = state.employee(caller.id);
+            employee.is_none_or(|employee| employee.open.is_some() || !employee.tasks.is_empty())
         };
         let (mut state, _) = self
             .changed
             .wait_timeout_while(state, patience, |state| !has_news(state))
             .unwrap();
-        let Some(helper) = state.helper(caller.id) else {
+        let Some(employee) = state.employee(caller.id) else {
             return Next::Over;
         };
-        helper.waiting -= 1;
-        helper.heard = Instant::now();
+        employee.waiting -= 1;
+        employee.heard = Instant::now();
         // Another call of the same agent may have got it.
-        if let Some(open) = &helper.open {
+        if let Some(open) = &employee.open {
             return Next::Again(open.clone());
         }
-        match helper.tasks.pop_front() {
+        match employee.tasks.pop_front() {
             Some(task) => {
-                helper.open = Some(task.clone());
+                employee.open = Some(task.clone());
                 Next::Task(task)
             }
-            None => Next::Nothing(helper.idle.elapsed()),
+            None => Next::Nothing(employee.idle.elapsed()),
         }
     }
 
-    /// What the helper works on.
+    /// What the employee works on.
     pub fn task(&self, id: AgentId) -> Option<Task> {
-        self.state().helper(id)?.open.clone()
+        self.state().employee(id)?.open.clone()
     }
 
     fn finish(&self, state: &mut State, id: AgentId, text: String) {
-        let Some(helper) = state.helper(id) else {
+        let Some(employee) = state.employee(id) else {
             return;
         };
-        let name = helper.name.clone();
-        if let Some(task) = helper.open.take() {
-            helper.idle = Instant::now();
+        let name = employee.name.clone();
+        if let Some(task) = employee.open.take() {
+            employee.idle = Instant::now();
             state.tell(name, &task, ReportKind::Done, text);
             self.changed.notify_all();
         }
     }
 
-    /// The helper tells how its present task goes. Returns the texts that have been sent to it since; an error if it has no task.
+    /// The employee tells how its present task goes. Returns the texts that have been sent to it since; an error if it has no task.
     pub fn progress(&self, id: AgentId, text: String) -> Result<usize, String> {
         let mut state = self.state();
-        let helper = state.helper(id);
-        let helper = helper.ok_or("You do not work for another agent yet")?;
-        helper.heard = Instant::now();
-        let task = helper.open.clone().ok_or("You have no task")?;
-        let (name, queued) = (helper.name.clone(), helper.tasks.len());
+        let employee = state.employee(id);
+        let employee = employee.ok_or("You do not work for another agent yet")?;
+        employee.heard = Instant::now();
+        let task = employee.open.clone().ok_or("You have no task")?;
+        let (name, queued) = (employee.name.clone(), employee.tasks.len());
         state.tell(name, &task, ReportKind::Progress, text);
         self.changed.notify_all();
         Ok(queued)
     }
 
-    /// Hands a task to the helper with this name. Returns its number.
-    pub fn send(&self, caller: &Caller, helper: &str, text: String) -> Result<u32, String> {
+    /// Hands a task to the employee with this name. Returns its number.
+    pub fn send(&self, caller: &Caller, employee: &str, text: String) -> Result<u32, String> {
         let mut state = self.state();
-        if state.helper(caller.id).is_some() {
+        if state.employee(caller.id).is_some() {
             return Err("You work for another agent yourself, so you cannot send tasks".into());
         }
         let number = state.tasks + 1;
-        let mut helpers = state.helpers.iter_mut();
-        let Some(helper) = helpers.find(|known| known.name.eq_ignore_ascii_case(helper)) else {
-            let names: Vec<_> = state.helpers.iter().map(|h| h.name.as_str()).collect();
+        let mut employees = state.employees.iter_mut();
+        let Some(employee) = employees.find(|known| known.name.eq_ignore_ascii_case(employee))
+        else {
+            let names: Vec<_> = state.employees.iter().map(|h| h.name.as_str()).collect();
             return Err(if names.is_empty() {
-                "No agent has registered as a helper".into()
+                "No agent has registered as an employee".into()
             } else {
-                format!("No helper has this name. There are: {}", names.join(", "))
+                format!("No employee has this name. There are: {}", names.join(", "))
             });
         };
-        helper.tasks.push_back(Task {
+        employee.tasks.push_back(Task {
             number,
             from: caller.id,
             sender: caller.name.clone(),
@@ -251,14 +261,10 @@ impl Helpers {
         Ok(number)
     }
 
-    /// The reports for this agent that it has not got yet. If there are none it waits for one, at most this long and only while a helper has a task of its own.
+    /// The reports for this agent that it has not got yet. If there are none it waits for one, at most this long and only while an employee has a task of its own.
     pub fn reports(&self, id: AgentId, patience: Duration) -> Vec<Report> {
         let has_to_wait = |state: &mut State| {
-            let is_mine = |task: &Task| task.from == id;
-            let mut helpers = state.helpers.iter();
-            let at_work =
-                helpers.any(|helper| helper.open.iter().chain(&helper.tasks).any(is_mine));
-            at_work && state.reports.iter().all(|(whose, _)| *whose != id)
+            state.work_for(id) && state.reports.iter().all(|(whose, _)| *whose != id)
         };
         let (mut state, _) = self
             .changed
@@ -268,30 +274,39 @@ impl Helpers {
         mine.map(|(_, report)| report).collect()
     }
 
+    /// Whether tasks of this agent are open or wait to be begun.
+    pub fn work_for(&self, id: AgentId) -> bool {
+        self.state().work_for(id)
+    }
+
     pub fn outlines(&self) -> Vec<Outline> {
         let state = self.state();
-        let outline = |helper: &Helper| Outline {
-            name: helper.name.clone(),
-            about: helper.about.clone(),
-            task: helper.open.as_ref().map(|task| task.number),
-            queued: helper.tasks.len(),
-            waits: helper.waiting > 0,
-            silence: helper.heard.elapsed(),
+        let outline = |employee: &Employee| Outline {
+            name: employee.name.clone(),
+            about: employee.about.clone(),
+            task: employee.open.as_ref().map(|task| task.number),
+            queued: employee.tasks.len(),
+            waits: employee.waiting > 0,
+            silence: employee.heard.elapsed(),
         };
-        state.helpers.iter().map(outline).collect()
+        state.employees.iter().map(outline).collect()
     }
 
     /// The agent is gone. Those that have sent it tasks learn it, and tasks that it has sent itself and nobody has begun are dropped.
     pub fn left(&self, id: AgentId) {
         let mut state = self.state();
-        if let Some(place) = state.helpers.iter().position(|helper| helper.id == id) {
-            let helper = state.helpers.remove(place);
-            for task in helper.open.iter().chain(&helper.tasks) {
-                state.tell(helper.name.clone(), task, ReportKind::Left, String::new());
+        if let Some(place) = state
+            .employees
+            .iter()
+            .position(|employee| employee.id == id)
+        {
+            let employee = state.employees.remove(place);
+            for task in employee.open.iter().chain(&employee.tasks) {
+                state.tell(employee.name.clone(), task, ReportKind::Left, String::new());
             }
         }
-        for helper in &mut state.helpers {
-            helper.tasks.retain(|task| task.from != id);
+        for employee in &mut state.employees {
+            employee.tasks.retain(|task| task.from != id);
         }
         state.reports.retain(|(whose, _)| *whose != id);
         self.changed.notify_all();
@@ -313,21 +328,26 @@ mod tests {
         }
     }
 
-    fn asks(helpers: &Helpers, caller: &Caller, report: Option<&str>, patience: Duration) -> Next {
-        helpers.next(caller, About::default(), report.map(Into::into), patience)
+    fn asks(
+        employees: &Employees,
+        caller: &Caller,
+        report: Option<&str>,
+        patience: Duration,
+    ) -> Next {
+        employees.next(caller, About::default(), report.map(Into::into), patience)
     }
 
     #[test]
-    fn a_helper_gets_a_task_and_reports() {
-        let helpers = Helpers::default();
+    fn an_employee_gets_a_task_and_reports() {
+        let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         assert!(matches!(
-            asks(&helpers, &codex, None, SHORT),
+            asks(&employees, &codex, None, SHORT),
             Next::Nothing(_)
         ));
         std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| asks(&helpers, &codex, None, LONG));
-            assert_eq!(helpers.send(&main, "codex", "Count".into()), Ok(1));
+            let waiting = scope.spawn(|| asks(&employees, &codex, None, LONG));
+            assert_eq!(employees.send(&main, "codex", "Count".into()), Ok(1));
             let Next::Task(task) = waiting.join().unwrap() else {
                 panic!("no task");
             };
@@ -336,11 +356,14 @@ mod tests {
                 ("Count", "Claude Code")
             );
             // It may have missed it, as when the user interrupts it.
-            assert_eq!(asks(&helpers, &codex, None, LONG), Next::Again(task));
-            assert_eq!(helpers.progress(codex.id, "Half".into()), Ok(0));
-            assert_eq!(helpers.reports(main.id, LONG)[0].kind, ReportKind::Progress);
-            let done = scope.spawn(|| helpers.reports(main.id, LONG));
-            asks(&helpers, &codex, Some("Seven"), SHORT);
+            assert_eq!(asks(&employees, &codex, None, LONG), Next::Again(task));
+            assert_eq!(employees.progress(codex.id, "Half".into()), Ok(0));
+            assert_eq!(
+                employees.reports(main.id, LONG)[0].kind,
+                ReportKind::Progress
+            );
+            let done = scope.spawn(|| employees.reports(main.id, LONG));
+            asks(&employees, &codex, Some("Seven"), SHORT);
             let done = done.join().unwrap();
             assert_eq!(
                 (done[0].kind, done[0].text.as_str()),
@@ -348,51 +371,51 @@ mod tests {
             );
         });
         // Nothing is open any more, so nobody waits.
-        assert!(helpers.reports(main.id, LONG).is_empty());
-        assert!(helpers.progress(codex.id, "More".into()).is_err());
+        assert!(employees.reports(main.id, LONG).is_empty());
+        assert!(employees.progress(codex.id, "More".into()).is_err());
     }
 
     #[test]
-    fn names_are_unique_and_helpers_send_nothing() {
-        let helpers = Helpers::default();
+    fn names_are_unique_and_employees_send_nothing() {
+        let employees = Employees::default();
         let main = agent(1, "Claude Code");
-        assert!(helpers.send(&main, "Codex", String::new()).is_err());
+        assert!(employees.send(&main, "Codex", String::new()).is_err());
         for id in [2, 3] {
-            asks(&helpers, &agent(id, "Codex"), None, Duration::ZERO);
+            asks(&employees, &agent(id, "Codex"), None, Duration::ZERO);
         }
-        let names: Vec<_> = helpers.outlines().into_iter().map(|h| h.name).collect();
+        let names: Vec<_> = employees.outlines().into_iter().map(|h| h.name).collect();
         assert_eq!(names, ["Codex", "Codex 2"]);
         assert!(
-            helpers
+            employees
                 .send(&agent(2, "Codex"), "Codex 2", String::new())
                 .is_err()
         );
-        let refused = helpers.send(&main, "Pi", String::new()).unwrap_err();
+        let refused = employees.send(&main, "Pi", String::new()).unwrap_err();
         assert!(refused.ends_with("Codex, Codex 2"));
     }
 
     #[test]
     fn who_leaves_keeps_nobody_waiting() {
-        let helpers = Helpers::default();
+        let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
-        asks(&helpers, &codex, None, Duration::ZERO);
-        helpers.send(&main, "Codex", "Count".into()).unwrap();
-        helpers.left(codex.id);
-        assert_eq!(helpers.reports(main.id, LONG)[0].kind, ReportKind::Left);
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees.left(codex.id);
+        assert_eq!(employees.reports(main.id, LONG)[0].kind, ReportKind::Left);
         std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| asks(&helpers, &codex, None, LONG));
-            while !helpers.outlines().iter().any(|helper| helper.waits) {
+            let waiting = scope.spawn(|| asks(&employees, &codex, None, LONG));
+            while !employees.outlines().iter().any(|employee| employee.waits) {
                 std::thread::yield_now();
             }
-            helpers.left(codex.id);
+            employees.left(codex.id);
             assert_eq!(waiting.join().unwrap(), Next::Over);
         });
         // A task of somebody who is gone is not begun.
-        asks(&helpers, &codex, None, Duration::ZERO);
-        helpers.send(&main, "Codex", "Count".into()).unwrap();
-        helpers.left(main.id);
+        asks(&employees, &codex, None, Duration::ZERO);
+        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees.left(main.id);
         assert!(matches!(
-            asks(&helpers, &codex, None, SHORT),
+            asks(&employees, &codex, None, SHORT),
             Next::Nothing(_)
         ));
     }

@@ -512,6 +512,30 @@ pub struct AgentSettings {
     pub thinking: Suggestions,
     /// To say when a good moment has come to compact the context.
     pub compacting: Suggestions,
+    /// The agent that may hand tasks to the others.
+    pub employer: AgentProgram,
+    /// Whether the employer waits while an employee works, so that the user can follow.
+    pub linear: bool,
+}
+
+/// What an agent is when agents hand work to each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// It hands out tasks.
+    Employer,
+    /// It does them.
+    Employee,
+}
+
+impl AgentSettings {
+    /// The role of the agent with this name.
+    pub fn role(&self, agent: &str) -> Role {
+        if AgentProgram::named(agent) == Some(self.employer) {
+            Role::Employer
+        } else {
+            Role::Employee
+        }
+    }
 }
 
 impl Default for AgentSettings {
@@ -521,6 +545,8 @@ impl Default for AgentSettings {
             speak_while_working: true,
             thinking: Suggestions::Suggest,
             compacting: Suggestions::Suggest,
+            employer: AgentProgram::ClaudeCode,
+            linear: true,
         }
     }
 }

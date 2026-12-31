@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::messages::McpServer;
-use crate::settings::Settings;
+use crate::settings::{Role, Settings};
 use crate::skills::Skill;
 
 /// Claude Code [leaves such comments out](https://code.claude.com/docs/en/memory).
@@ -78,7 +78,14 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
         points.push(format!("- Before a task that one of these skills fits, load it with `load_skills` of the MCP server `{}`: {}.", McpServer::Library.name(), names.join(", ")));
     }
     if servers.delegating {
-        points.push(format!("- If the user tells you to work for Riggy or to hand work to another agent, use the MCP server `{}` and follow its instructions.", McpServer::Delegating.name()));
+        let wish = match settings.agents.role(agent.name()) {
+            Role::Employer => "wants you to hand work to another agent",
+            Role::Employee => "tells you to work for Riggy",
+        };
+        points.push(format!(
+            "- If the user {wish}, use the MCP server `{}` and follow its instructions.",
+            McpServer::Delegating.name()
+        ));
     }
     let mut parts = vec![
         format!("{BEGINNING}\n{HEADING}"),
@@ -160,6 +167,7 @@ mod tests {
     fn the_section_names_the_servers_and_holds_the_skills_that_always_apply() {
         let mut settings = Settings::default();
         settings.servers.library = true;
+        settings.servers.delegating = true;
         settings.skills.uses = [("talk".into(), SkillUse::AlwaysClaudeCode)].into();
         let skills = [
             skill(
@@ -175,6 +183,7 @@ mod tests {
         let codex = section(AgentProgram::Codex, &settings, &skills);
         assert!(codex.contains("`riggy-library`: `talk`, `jobs`.\n"));
         assert!(!codex.contains("# Talk"));
+        assert!(claude.contains("hand work") && codex.contains("work for Riggy"));
 
         settings.servers = crate::settings::Settings::fresh().servers;
         let nothing = section(AgentProgram::Codex, &settings, &skills);

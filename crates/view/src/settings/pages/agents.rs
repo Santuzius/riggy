@@ -1,5 +1,6 @@
 //! What Riggy tells the agents.
 
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::settings::Suggestions;
 
 use super::setup::{skills, telling, web, work};
@@ -9,6 +10,12 @@ const SUGGESTIONS: [(&str, Suggestions); 3] = [
     ("No", Suggestions::Off),
     ("Write it", Suggestions::Suggest),
     ("Write and say it", Suggestions::SuggestAloud),
+];
+
+const EMPLOYERS: [(&str, AgentProgram); 3] = [
+    ("Claude Code", AgentProgram::ClaudeCode),
+    ("Codex", AgentProgram::Codex),
+    ("OpenCode", AgentProgram::OpenCode),
 ];
 
 pub fn page(desk: SharedDesk) -> Page {
@@ -22,6 +29,19 @@ pub fn page(desk: SharedDesk) -> Page {
         "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Claude Code notices a change at once, other agents may need a new start.",
         "Hint",
     ));
+    page.group("Working together");
+    page.group_while(|desk| desk.settings().servers.delegating);
+    page.choice(
+        "Employer",
+        "The agent that hands out tasks. The others are its employees: they do tasks and cannot hand out any",
+        &EMPLOYERS,
+        |s| &mut s.agents.employer,
+    );
+    page.switch(
+        "Linear workflow",
+        "One agent works at a time, so that you can follow everything: the employer gives out one task and waits for the report before it goes on",
+        |s| &mut s.agents.linear,
+    );
     page.group("Instructions");
     page.group_while(|desk| desk.settings().servers.speaking);
     page.switch(
