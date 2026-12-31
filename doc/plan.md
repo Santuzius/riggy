@@ -19,7 +19,8 @@ Tick a box when its step is committed. A decision that changes is updated here a
 | Settings GUI | Godot's own controls | They can be shown and clicked on a monitor in the room. Iced draws into its own window; no bridge to Godot was found. |
 | Agent browser | A normal, minimised window of a Chromium-based browser with a profile of its own, brought to the front only when the user is needed. No hidden screen, no browser in the room. | Agents need it rarely and are done within seconds, so there is little to watch. A normal window keeps clipboard, file dragging and sign-ins as the user knows them. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so the settings only link to its download. |
 | Tools for agents | One small MCP server per job, all from the same AppImage: `riggy` (speech and state), `riggy-search`, `riggy-browser` (reading pages, using the browser, showing a page), `riggy-library` (skills) and `riggy-desktop` (virtual desktop). Each has a switch in the settings. | If the program behind one fails, the others keep working, and whoever only wants the voice needs none of the others. Claude Code takes [4,096 characters](https://code.claude.com/docs/en/mcp) of instructions from each server, too few for all of them together. |
-| Where the tools run | In the core, once for all agents; the servers only pass calls on | One search engine, one reader, one browser and one pause per domain for all agents. So far every `riggy-browser` starts a reader of its own. |
+| Where the tools run | In the core, once for all agents; the program that an agent starts only passes lines on | One search engine, one reader, one browser and one pause per domain for all agents. After an update of Riggy the agents go on with the new one. |
+| Several agents | From step 13 on a Riggy for each agent program, with its own colour, voice, monitor and tray icon; one core, one speech server and one set of tools for all | The user sees and hears at once which agent it is. Texts are spoken one after the other, so two never talk at the same time. |
 | Reading pages | In Rust inside Riggy, with an invisible browser. Single websites get plugins. | It is built anew anyway, and queue, browser and kept pages are then in one place, without Python and Node.js for it. |
 | Search engine | SearXNG, shipped with Riggy, without Docker, with updates of its own | It asks many search engines without an account, and its licence is the same as Riggy's (AGPL 3). |
 | Voice model | Downloaded or connected in the setup routine | 1.26 GB, rarely changes; updates of the AppImage stay small. |
@@ -73,7 +74,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 | Gap | Now | Later |
 |---|---|---|
 | `AvatarRig` (mood, gaze, voice, colours; no drone terms) | drone | humanoids |
-| Agent sessions with ID, name, role, avatar and monitor | one Riggy shows the latest session | one Riggy per agent |
+| Agent sessions with ID, name, role, avatar and monitor | one Riggy shows the latest session | one Riggy per agent program (step 13), later one per session |
 | `AgentEvents` | `speak` tool of the MCP server | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights) | sci-fi room | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | not built | any program on a monitor |
@@ -356,7 +357,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	54. [x] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` stays.
 12. [ ] **One toolbox with one setup**, first with Claude Code alone
 	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
-	2. [ ] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working.
+	2. [x] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working. Quitting Riggy ends the tools too.
 	3. [ ] Every server has a switch in the settings. Switched off, it offers no tools and no instructions, and nothing runs behind it. The agents' own files stay as they are; Claude Code notices the change at once, Codex in its next session.
 	4. [ ] The setup shows all features: voice, mascot, window, search, reading and browser, skills, virtual desktop. Each one says what it does, what leaves the computer and how much it downloads. Nothing is on until the user has chosen it. An update keeps what was in use.
 	5. [ ] The entries to copy (Claude Code, Codex, Zed, OpenCode) get a general one for all other agents.
@@ -369,14 +370,21 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	7. [ ] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
 	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
 	9. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
-		- [ ] The AppImage holds core, speech server and view, since setup and settings are drawn by the view. The room takes up about half of it today.
-		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built). The room is fetched too, once its licence has been checked for this.
+		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.
+		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built).
 		- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
 		- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
 13. [ ] **Claude Code and Codex at the same time**, the simple version, brought forward from the late game, directly after step 12, so that everything that follows is tried with both agents from the start.
 	1. [ ] Over the MCP servers alone, without an integration into Zed (ACP proxy). Riggy has known several sessions since step 4.
-	2. [ ] One Riggy for both, as now: it shows who spoke last, and after that who still works. Their messages are spoken one after the other.
-	3. [ ] So that the user can tell them apart, Riggy takes on the colour of the agent it shows, as planned for the late game, and the bubble names the agent while two are connected.
+	2. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected
+		- [ ] Colour: each hologram has its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
+		- [ ] Voice: each has its own, chosen in the settings
+		- [ ] Desktop: a second mascot with a place of its own. Its bubble names the agent.
+		- [ ] Room: the second Riggy stands at the left corner, where there is space for it already, and the monitor there shows its agent.
+		- [ ] Tray: one icon per Riggy, so that they can be told apart without a view. The first is always there, the second comes and goes with its agent. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for both.
+		- [ ] Several sessions of the same program share a Riggy, which shows the one that spoke last, as now *(suggestion)*
+		- [ ] Measured with two mascots: load of the graphics chip and memory
+	3. [ ] Only once for both: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
 	4. [ ] The instructions work in Codex too: the most important part stands in their [first 512 characters](https://learn.chatgpt.com/docs/extend/mcp).
 	5. [ ] Tried out by the user in January 2027
 14. [ ] **Search**: `riggy-search`
@@ -441,10 +449,8 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 In descending priority:
 
 1. [ ] Several agents at the same time, beyond the simple version of step 13
-	1. [ ] One Riggy per session with its own colours and linked monitor; places for the first three, see the corrections before step 8
-		- [ ] Each Riggy's hologram has a colour of its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
-		- [ ] Tray: one icon per agent, so that agents can be told apart without a view. The first icon is always there, the others come and go with their agents. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for all.
-		- [ ] Mascot mode: a setting in the tray menu and in the settings window, either one mascot per agent, or one mascot that takes on the colour of the agent it shows
+	1. [ ] One Riggy per session instead of one per agent program; places for the first three, see the corrections before step 8
+		- [ ] Mascot mode: a setting in the tray menu and in the settings window, either one mascot per agent, as in step 13, or one mascot that takes on the colour of the agent it shows
 	2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
 	3. [ ] Agents send each other messages like a user, through `riggy-mcp`, which marks them as coming from an agent and not from the user; visible to the user and with a limit against endless loops
 	4. [ ] "Speaking" and "brainstorming" animations in pairs and groups
