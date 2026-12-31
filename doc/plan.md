@@ -355,19 +355,20 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	53. [x] `riggy repeat` repeats the last text and state of an agent, also if that agent has left meanwhile.
 	54. [x] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` stays.
 12. [ ] **One toolbox with one setup**, first with Claude Code alone
-	1. [ ] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp search` and so on start them. `riggy-mcp` stays as a second name, so that existing entries keep working.
+	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
 	2. [ ] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working.
 	3. [ ] Every server has a switch in the settings. Switched off, it offers no tools and no instructions, and nothing runs behind it. The agents' own files stay as they are; Claude Code notices the change at once, Codex in its next session.
 	4. [ ] The setup shows all features: voice, mascot, window, search, reading and browser, skills, virtual desktop. Each one says what it does, what leaves the computer and how much it downloads. Nothing is on until the user has chosen it. An update keeps what was in use.
 	5. [ ] The entries to copy (Claude Code, Codex, Zed, OpenCode) get a general one for all other agents.
 	6. [ ] What both agents need from the tools
-		- [ ] Each tool says whether it only reads or also changes something. Without that, Codex asks the user before each call, and pages are read one after the other instead of side by side.
+		- [x] Each tool says whether it only reads or also changes something. Without that, Codex asks the user before each call, and pages are read one after the other instead of side by side.
 		- [ ] `speak`, `search` and `read_page` are there from the start in Claude Code ([`alwaysLoad`](https://code.claude.com/docs/en/mcp)) instead of being looked for first.
+			- [x] `speak`
 		- [ ] Each server lists its tools at once, even while the program behind it still starts. Codex waits only [one second](https://learn.chatgpt.com/docs/extend/mcp) for them.
 		- [ ] Each call ends within 50 seconds, since Codex gives up after [60](https://learn.chatgpt.com/docs/extend/mcp). What is not ready by then comes with the next call.
 	7. [ ] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
 	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
-	9. [ ] To decide: Riggy in parts (idea of the user). *(suggestion)* One program that fetches its other parts itself, instead of separate packages to install
+	9. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
 		- [ ] The AppImage holds core, speech server and view, since setup and settings are drawn by the view. The room takes up about half of it today.
 		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built). The room is fetched too, once its licence has been checked for this.
 		- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
