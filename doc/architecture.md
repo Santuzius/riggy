@@ -6,7 +6,7 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  riggy mcp, riggy mcp browser: started by each agent, only pass lines on
+   │  riggy mcp, riggy mcp browser, riggy mcp library: started by each agent, only pass lines on
    │  riggy.sock: messages of MCP
    ▼
 riggy (core) ──┬── MCP servers, one for each connected agent

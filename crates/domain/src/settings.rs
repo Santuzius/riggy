@@ -6,7 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::language::Language;
 use crate::look::Look;
+use crate::rules::RulesSettings;
 use crate::screens::Scheme;
+use crate::skills::SkillSettings;
 use crate::speech::{Delivery, ServerState, VoiceEffect};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -18,6 +20,8 @@ pub struct Settings {
     pub speech: SpeechSettings,
     pub servers: ServerSettings,
     pub agents: AgentSettings,
+    pub rules: RulesSettings,
+    pub skills: SkillSettings,
     pub browser: BrowserSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
@@ -34,6 +38,7 @@ impl Settings {
             servers: ServerSettings {
                 speaking: false,
                 browsing: false,
+                library: false,
             },
             ..Self::default()
         };
@@ -109,6 +114,8 @@ pub enum Change {
     Servers(ServerSettings),
     Speech(SpeechSettings),
     Agents(AgentSettings),
+    Rules(RulesSettings),
+    Skills(SkillSettings),
     Shown(View),
     ClickThrough(bool),
     Colours(Colours),
@@ -126,6 +133,8 @@ impl Change {
             Self::Servers(servers) => settings.servers = servers,
             Self::Speech(speech) => settings.speech = speech,
             Self::Agents(agents) => settings.agents = agents,
+            Self::Rules(rules) => settings.rules = rules,
+            Self::Skills(skills) => settings.skills = skills,
             Self::Shown(shown) => view.shown = shown,
             Self::ClickThrough(on) => view.click_through = on,
             Self::Colours(colours) => view.colors = colours,
@@ -138,6 +147,20 @@ impl Change {
 }
 
 impl Settings {
+    /// Whether the main server tells agents to do anything.
+    pub fn has_instructions(&self) -> bool {
+        let agents = &self.agents;
+        let suggestions = [agents.thinking, agents.compacting];
+        agents.instructions
+            || self.start.with_greeting
+            || suggestions.iter().any(|&choice| choice != Suggestions::Off)
+    }
+
+    /// Whether any agent gets skills from Riggy.
+    pub fn hand_out_skills(&self) -> bool {
+        self.servers.library || self.rules.are_kept()
+    }
+
     /// Whether the user can read what an agent says where Riggy is shown: on a monitor of the room, or in a bubble while the speech server is in this state.
     pub fn show_texts(&self, server: &ServerState) -> bool {
         match self.view.shown {
@@ -165,6 +188,8 @@ impl Settings {
             part(&self.servers, &before.servers, Change::Servers),
             part(&self.speech, &before.speech, Change::Speech),
             part(&self.agents, &before.agents, Change::Agents),
+            part(&self.rules, &before.rules, Change::Rules),
+            part(&self.skills, &before.skills, Change::Skills),
             part(&view.shown, &view_before.shown, Change::Shown),
             part(
                 &view.click_through,
@@ -363,14 +388,17 @@ pub struct ServerSettings {
     pub speaking: bool,
     /// Everything around web pages.
     pub browsing: bool,
+    /// The user's skills.
+    pub library: bool,
 }
 
-/// These two were there before they could be switched off.
+/// Those that were there before they could be switched off are on.
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
             speaking: true,
             browsing: true,
+            library: false,
         }
     }
 }

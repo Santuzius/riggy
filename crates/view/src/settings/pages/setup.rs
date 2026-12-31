@@ -9,6 +9,7 @@ use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::settings::View;
 
 use super::browser::choice;
+use super::skills::library;
 use super::speech::{source, speaking, voice};
 use super::start::starting;
 use super::view::place;
@@ -28,6 +29,7 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     telling(&mut page);
     web(&mut page);
+    skills(&mut page);
 
     page.group("Voice");
     page.group_while(|desk| desk.settings().servers.speaking);
@@ -88,6 +90,15 @@ pub(super) fn web(page: &mut Page) {
     );
 }
 
+/// Whether agents can load the user's skills.
+pub(super) fn skills(page: &mut Page) {
+    page.switch(
+        "Load your skills",
+        "Every agent gets the same instructions for certain tasks, from a folder of yours, and loads them when it needs them",
+        |s| &mut s.servers.library,
+    );
+}
+
 /// The servers whose tools agents can use.
 fn switched_on(desk: &Desk) -> Vec<Server> {
     let servers = desk.settings().servers;
@@ -95,6 +106,7 @@ fn switched_on(desk: &Desk) -> Vec<Server> {
     let parts = [
         servers.speaking.then(speaking),
         servers.browsing.then(|| browsing(desk)),
+        servers.library.then(|| library(desk)),
     ];
     parts.into_iter().flatten().collect()
 }

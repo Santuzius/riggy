@@ -1,5 +1,6 @@
 //! The core: takes what the agents say, speaks it and tells the views what to show.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -12,10 +13,12 @@ use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, McpServer, Offer, Servers};
 use riggy_domain::ports::{
-    AgentBrowser, AgentEvents, AgentPrograms, Autostart, OtherSounds, SettingsStore, SoundOutput,
-    SpeechServer, ViewProgram, VoiceDownload,
+    AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, SettingsStore,
+    SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
+use riggy_domain::rules;
 use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
+use riggy_domain::skills::Skill;
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
@@ -41,6 +44,7 @@ pub struct Ports {
     pub download: Box<dyn VoiceDownload>,
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
+    pub agent_files: Box<dyn AgentFiles>,
     pub servers: Servers,
 }
 
@@ -52,6 +56,9 @@ pub struct Riggy {
     download: Box<dyn VoiceDownload>,
     browser: Box<dyn AgentBrowser>,
     agents: Box<dyn AgentPrograms>,
+    agent_files: Box<dyn AgentFiles>,
+    /// The files in which Riggy keeps a section with rules now.
+    rules: Mutex<HashMap<AgentProgram, String>>,
     settings: Arc<Mutex<Settings>>,
     /// The settings as they were read or kept last, to notice when the user edits the file.
     stored: Mutex<Settings>,
@@ -104,6 +111,8 @@ impl Riggy {
             servers: ports.servers,
             browser: None,
             agents: ports.agents.installed(),
+            skills: Vec::new(),
+            rules_trouble: Vec::new(),
         });
         let stored = Mutex::new(settings.clone());
         let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
@@ -124,6 +133,8 @@ impl Riggy {
             download: ports.download,
             browser: ports.browser,
             agents: ports.agents,
+            agent_files: ports.agent_files,
+            rules: Mutex::default(),
             settings,
             stored,
             sleep: Mutex::new(sleep),
@@ -171,7 +182,7 @@ impl Riggy {
             Event::Settings(Box::new(settings.clone())),
             Event::Asleep(self.sleep.lock().unwrap().is_deep()),
             Event::Words(self.store.words(settings.speech.model)),
-            Event::Offer(self.offer.lock().unwrap().clone()),
+            Event::Offer(Box::new(self.offer.lock().unwrap().clone())),
             Event::Shown(sessions.present()),
             Event::Monitors(sessions.contents()),
         ];
@@ -304,7 +315,7 @@ impl Riggy {
             self.complain(reason);
             // Whoever wanted it shows it already.
             let offer = self.offer.lock().unwrap().clone();
-            self.audience.tell(&Event::Offer(offer));
+            self.audience.tell(&Event::Offer(Box::new(offer)));
         }
         self.look_for_browsers();
     }
@@ -415,12 +426,48 @@ impl Riggy {
         });
     }
 
+    /// The user's skills as they are now.
+    pub fn skills(&self) -> Vec<Skill> {
+        self.agent_files.skills(self.settings().skills.folder())
+    }
+
+    /// Brings the sections with rules up to date, which depend on the settings and the skills. One that the user does not want any more is taken out.
+    pub fn look_after_rules(&self) {
+        let mut kept = self.rules.lock().unwrap();
+        let settings = self.settings();
+        let skills = if settings.hand_out_skills() {
+            self.agent_files.skills(settings.skills.folder())
+        } else {
+            Vec::new()
+        };
+        let mut trouble = Vec::new();
+        for agent in AgentProgram::ALL {
+            let file = settings.rules.file(agent);
+            if let Some(before) = kept.remove(&agent).filter(|it| Some(&**it) != file)
+                && let Err(reason) = self.agent_files.keep_section(&before, None)
+            {
+                self.complain(reason);
+            }
+            if let Some(file) = file {
+                let section = rules::section(agent, &settings, &skills);
+                match self.agent_files.keep_section(file, Some(&section)) {
+                    Ok(()) => drop(kept.insert(agent, file.into())),
+                    Err(reason) => trouble.push((agent, reason)),
+                }
+            }
+        }
+        self.change_offer(|offer| {
+            offer.skills = skills.iter().map(Skill::outline).collect();
+            offer.rules_trouble = trouble;
+        });
+    }
+
     fn change_offer(&self, change: impl FnOnce(&mut Offer)) {
         let mut offer = self.offer.lock().unwrap();
         let told = offer.clone();
         change(&mut offer);
         if *offer != told {
-            self.audience.tell(&Event::Offer(offer.clone()));
+            self.audience.tell(&Event::Offer(Box::new(offer.clone())));
         }
     }
 
@@ -708,12 +755,13 @@ mod tests {
     use riggy_domain::agent::PageReason;
     use riggy_domain::agent_browser::InstalledBrowser;
     use riggy_domain::settings::{Bubbles, Words};
+    use riggy_domain::skills::SkillUse;
     use riggy_domain::speech::VoiceFiles;
 
     use super::*;
     use crate::fakes::{
-        FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakeServer, FakeSound, FakeStore,
-        FakeSwitch,
+        FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakeServer, FakeSound,
+        FakeStore, FakeSwitch,
     };
 
     struct Scene {
@@ -724,6 +772,7 @@ mod tests {
         autostart: FakeSwitch,
         browser: FakeBrowser,
         others: FakeOthers,
+        files: FakeAgentFiles,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -750,6 +799,7 @@ mod tests {
         let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
         let browser = FakeBrowser::default();
         let others = FakeOthers::default();
+        let files = FakeAgentFiles::default();
         let riggy = Riggy::started(
             Ports {
                 store: store.clone(),
@@ -761,6 +811,7 @@ mod tests {
                 download: Box::new(FakeDownload::default()),
                 browser: Box::new(browser.clone()),
                 agents: Box::new(FakeAgents),
+                agent_files: Box::new(files.clone()),
                 servers: Servers::default(),
             },
             asleep,
@@ -773,7 +824,49 @@ mod tests {
             autostart,
             browser,
             others,
+            files,
         }
+    }
+
+    #[test]
+    fn a_section_with_rules_follows_the_settings_and_goes_with_them() {
+        let scene = scene(false);
+        let files = || scene.files.0.lock().unwrap().clone();
+        scene.riggy.look_after_rules();
+        assert!(files().is_empty());
+        let events = scene.riggy.settings_joined();
+
+        scene.riggy.change_settings(|s| s.rules.codex.on = true);
+        scene.riggy.look_after_rules();
+        let usual = AgentProgram::Codex.rules();
+        assert!(files()[usual].contains("`riggy`"));
+        let offers = || {
+            let offers = events.try_iter().filter_map(|event| match event {
+                Event::Offer(offer) => Some(offer),
+                _ => None,
+            });
+            offers.last().unwrap()
+        };
+        assert_eq!(offers().skills[0].name, "talk");
+
+        scene.riggy.change_settings(|s| {
+            s.rules.codex.path = "elsewhere".into();
+            s.skills.uses = [("talk".into(), SkillUse::Always)].into();
+        });
+        scene.riggy.look_after_rules();
+        assert!(!files().contains_key(usual));
+        assert!(files()["elsewhere"].contains("Be brief."));
+
+        scene
+            .riggy
+            .change_settings(|s| s.rules.codex.path = "broken".into());
+        scene.riggy.look_after_rules();
+        assert!(files().is_empty());
+        assert_eq!(offers().rules_trouble.len(), 1);
+        scene.riggy.change_settings(|s| s.rules.codex.on = false);
+        scene.riggy.look_after_rules();
+        let offer = offers();
+        assert!(offer.rules_trouble.is_empty() && offer.skills.is_empty());
     }
 
     #[test]

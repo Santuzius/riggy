@@ -9,18 +9,19 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, McpServer, Servers};
-use riggy_domain::ports::{AgentBrowser, SettingsStore};
+use riggy_domain::ports::{AgentBrowser, AgentFiles, SettingsStore};
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::browsing::{self, Programs};
 use riggy_inbound::mcp::relay::relay;
-use riggy_inbound::mcp::speaking;
+use riggy_inbound::mcp::{library, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
+use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::processes::agents::InstalledAgents;
@@ -60,6 +61,11 @@ fn main() -> ExitCode {
             let help = match server {
                 McpServer::Speaking => speaking::help(&present_settings()),
                 McpServer::Browsing => browsing::help(),
+                McpServer::Library => {
+                    let settings = present_settings();
+                    let skills = UsersAgentFiles.skills(settings.skills.folder());
+                    library::help(&settings, &skills)
+                }
             };
             print!("{help}");
             Ok(())
@@ -121,6 +127,7 @@ fn core(asleep: bool) -> Outcome {
             download: Box::new(QwenDownload::new(models)),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
+            agent_files: Box::new(UsersAgentFiles),
             servers: servers(app_image.as_deref()),
         },
         asleep,
@@ -141,6 +148,7 @@ fn core(asleep: bool) -> Outcome {
             for _ in 0..4 {
                 std::thread::sleep(SETTINGS_WATCH / 4);
                 watching.look_around();
+                watching.look_after_rules();
                 watching.calm_down();
                 watching.take_leave();
             }
@@ -158,10 +166,12 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
         Some(file) => Servers {
             speaking: command(&[&file, "mcp"]),
             browsing: command(&[&file, "mcp", "browser"]),
+            library: command(&[&file, "mcp", "library"]),
         },
         None => Servers {
             speaking: command(&["riggy", "mcp"]),
             browsing: command(&["riggy", "mcp", "browser"]),
+            library: command(&["riggy", "mcp", "library"]),
         },
     }
 }

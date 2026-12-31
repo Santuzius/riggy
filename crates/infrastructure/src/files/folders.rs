@@ -21,6 +21,14 @@ fn xdg(variable: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(fallback))
 }
 
+/// The path as a shell reads it, since the user writes it by hand: `~/` is their home.
+pub fn in_home(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => path.into(),
+    }
+}
+
 /// The desktop's folder for settings, by default `~/.config`; Riggy's own are in `riggy` inside it.
 pub fn config() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config")

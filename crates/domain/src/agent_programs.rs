@@ -30,6 +30,14 @@ impl AgentProgram {
         }
     }
 
+    /// The file with the user's rules for all projects, which it reads at the start of every conversation.
+    pub fn rules(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "~/.claude/CLAUDE.md",
+            Self::Codex => "~/.codex/AGENTS.md",
+        }
+    }
+
     /// The command that tells it about a server, which it then starts with `start`. It counts for all projects of the user.
     pub fn entering(self, server: McpServer, start: &[String]) -> Vec<String> {
         let add = match self {

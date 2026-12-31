@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use riggy_domain::settings::{SpeechSettings, VoiceModel};
 
+use crate::files::folders::in_home;
+
 /// Where the files come from. The revision never changes, so neither do they.
 pub(super) const SOURCE: &str = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c";
 
@@ -47,10 +49,6 @@ pub(super) fn model_files(model: VoiceModel) -> [ModelFile; 2] {
 pub(super) fn model_folder(settings: &SpeechSettings, own: &Path) -> PathBuf {
     match settings.model_folder.as_str() {
         "" => own.into(),
-        // As in a shell, since the user writes it by hand.
-        folder => match (folder.strip_prefix("~/"), std::env::home_dir()) {
-            (Some(rest), Some(home)) => home.join(rest),
-            _ => folder.into(),
-        },
+        folder => in_home(folder),
     }
 }

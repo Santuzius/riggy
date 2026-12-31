@@ -9,6 +9,8 @@ pub mod look;
 pub mod messages;
 pub mod monitors;
 pub mod ports;
+pub mod rules;
 pub mod screens;
 pub mod settings;
+pub mod skills;
 pub mod speech;

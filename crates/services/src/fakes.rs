@@ -1,5 +1,6 @@
 //! Stand-ins for the adapters, for the tests of the services.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -8,12 +9,13 @@ use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::{
-    AgentBrowser, AgentPrograms, Autostart, OtherSounds, Playback, SettingsStore, SoundOutput,
-    SpeechServer, ViewProgram, VoiceDownload,
+    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, Playback, SettingsStore,
+    SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
+use riggy_domain::skills::Skill;
 use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// Keeps the settings in memory.
@@ -250,7 +252,29 @@ impl AgentPrograms for FakeAgents {
         match (agent, server) {
             (AgentProgram::Codex, _) => Err("no".into()),
             (_, McpServer::Speaking) => Ok(Entered::Added),
-            (_, McpServer::Browsing) => Ok(Entered::WasThere),
+            (_, McpServer::Browsing | McpServer::Library) => Ok(Entered::WasThere),
         }
+    }
+}
+
+/// Keeps the sections by their files, and refuses files with "broken" in their names. There is one skill.
+#[derive(Clone, Default)]
+pub struct FakeAgentFiles(pub Arc<Mutex<BTreeMap<String, String>>>);
+
+impl AgentFiles for FakeAgentFiles {
+    fn skills(&self, _: &str) -> Vec<Skill> {
+        vec![Skill::read("Be brief.", "talk", "SKILL.md".into(), None)]
+    }
+
+    fn keep_section(&self, file: &str, section: Option<&str>) -> Result<(), String> {
+        if file.contains("broken") {
+            return Err("the file is broken".into());
+        }
+        let mut files = self.0.lock().unwrap();
+        match section {
+            Some(section) => files.insert(file.into(), section.into()),
+            None => files.remove(file),
+        };
+        Ok(())
     }
 }

@@ -8,6 +8,7 @@ use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::settings::{Change, Settings, View, WordChange, Words};
+use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
 /// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. The core refuses clients of another version.
@@ -35,6 +36,8 @@ pub enum McpServer {
     Speaking,
     /// Everything around web pages.
     Browsing,
+    /// The user's skills.
+    Library,
 }
 
 impl McpServer {
@@ -43,6 +46,7 @@ impl McpServer {
         match self {
             Self::Speaking => "riggy",
             Self::Browsing => "riggy-browser",
+            Self::Library => "riggy-library",
         }
     }
 }
@@ -115,7 +119,7 @@ pub enum Event {
     Asleep(bool),
     Words(Words),
     /// What the user can choose from.
-    Offer(Offer),
+    Offer(Box<Offer>),
     /// The user wants to see the settings.
     OpenSettings,
     /// Something the user wanted did not work, and why, as a sentence.
@@ -148,6 +152,10 @@ pub struct Offer {
     pub browser: Option<BrowserChoices>,
     /// Those whose command is there, so that Riggy can enter its servers itself.
     pub agents: Vec<AgentProgram>,
+    /// Those of the user; none while no agent gets any.
+    pub skills: Vec<SkillOutline>,
+    /// Where Riggy could not keep its section, and why.
+    pub rules_trouble: Vec<(AgentProgram, String)>,
 }
 
 /// The programs that agents have to start as their MCP servers, each with its arguments.
@@ -157,6 +165,8 @@ pub struct Servers {
     pub speaking: Vec<String>,
     /// For web pages.
     pub browsing: Vec<String>,
+    /// For skills.
+    pub library: Vec<String>,
 }
 
 impl Servers {
@@ -164,6 +174,7 @@ impl Servers {
         match server {
             McpServer::Speaking => &self.speaking,
             McpServer::Browsing => &self.browsing,
+            McpServer::Library => &self.library,
         }
     }
 }

@@ -51,6 +51,8 @@ impl Default for Desk {
                 servers: Servers::default(),
                 browser: None,
                 agents: Vec::new(),
+                skills: Vec::new(),
+                rules_trouble: Vec::new(),
             },
             entered: HashMap::new(),
             trouble: None,
@@ -125,7 +127,7 @@ impl Desk {
                 self.stale = true;
             }
             Event::Offer(offer) => {
-                self.offer = offer.clone();
+                self.offer = offer.as_ref().clone();
                 self.stale = true;
             }
             Event::Asleep(asleep) => {

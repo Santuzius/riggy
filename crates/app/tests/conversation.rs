@@ -15,6 +15,7 @@ use riggy_inbound::mcp::{browsing::Programs, relay::relay};
 use riggy_inbound::{command_line, socket};
 use riggy_infrastructure::agent_browser::RenderersBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
+use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
@@ -101,6 +102,7 @@ fn an_agent_works_asks_and_finishes() {
             download: Box::new(QwenDownload::new(folder.join("models"))),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
+            agent_files: Box::new(UsersAgentFiles),
             servers: Servers::default(),
         },
         false,

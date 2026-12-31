@@ -211,7 +211,7 @@ impl<W: Write> AgentsEnd<W> {
             let mut result = match self.server {
                 // Failing to speak must never look like a failed turn.
                 McpServer::Speaking => text(format!("Not delivered. {reason}.")),
-                McpServer::Browsing => failed(format!(
+                McpServer::Browsing | McpServer::Library => failed(format!(
                     "{reason}. Its tools work again as soon as the user has started it."
                 )),
             };

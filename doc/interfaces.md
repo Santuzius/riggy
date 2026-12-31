@@ -2,7 +2,7 @@
 
 How agents, users and other programs reach Riggy.
 
-Each of the two servers below has a switch in the settings, kept as `speaking` and `browsing` under `[servers]` in `settings.toml`. A new Riggy has both off until the user chooses them in the setup; where the file does not name them, as after an update from 0.13, they are on. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
+Each of the three servers below has a switch in the settings, kept as `speaking`, `browsing` and `library` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name the first two, as after an update from 0.13, they are on. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
 
 ## For agents: the voice
 `riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
@@ -16,9 +16,9 @@ Each of the two servers below has a switch in the settings, kept as `speaking` a
 
 It returns at once with "Delivered." if the user can hear the text or read it, in a bubble or on a monitor of the room, and otherwise with "Not delivered."; how they get it is their choice, so the agent only learns a reason if it can do something about it. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question`, `plan` or `done` Riggy shows another agent that still works, and without one it is idle, with a small question mark, sheet or tick in the corner of its hologram, while the monitor and the tray keep the state and the last message; `working` and `waiting` stay until the agent says something else. While an agent waits, Riggy shows a clock for 20 to 30 seconds, is idle with a small clock for 15 to 30 seconds, and then plays games with itself, each for one to three minutes and to the end of a round. The core remembers which messages came while a view was open: when Riggy appears at another place, it only hints at those with the small sign, without a bubble. The 30 seconds count from the moment the user could see the message.
 
-The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest. The first paragraph has to stand alone within 246 characters: Codex 0.179 shows its model no more than that until the model has loaded a tool of the server, and gives it the whole text only then. The same goes for the server `riggy-browser`.
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest. The first paragraph has to stand alone within 246 characters: Codex 0.179 shows its model no more than that until the model has loaded a tool of the server, and gives it the whole text only then. The same goes for the other servers.
 
-Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): reading tools nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
+Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): tools that read pages or skills nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
 `riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. The core passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own. All agents share one agent-web-renderer:
@@ -59,6 +59,31 @@ renderer = ["/path/to/agent-web-renderer"]
 browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@2.4.0"]
 ```
 
+## For agents: skills and rules
+A skill is a folder with a `SKILL.md`: a header with `name` and `description`, then instructions for one kind of task ([specification](https://agentskills.io/specification)). The user names one folder that holds them all, by default `~/.claude/skills`, and chooses for each skill when agents get it: `off`, `when-needed`, `always`, `always-claude-code` or `always-codex`; the last two are "when needed" for the other agents. They get them in two ways:
+
+- **The library**, `riggy mcp library`, is the third MCP server; agents know it as `riggy-library`. Its instructions name the skills that are there when needed, with as much of their descriptions as fits. Its one tool, `load_skills(names)`, returns the texts and says where the other files of a skill lie. A skill of more than 60,000 bytes is only named with its file, since agents cut off long results. The skills are read anew with every call.
+- **A section in the agent's rules**, the file it reads at the start of every conversation: `~/.claude/CLAUDE.md` for Claude Code, `~/.codex/AGENTS.md` for Codex, or another one that the user names. The section "Auto-generated by Riggy" tells the agent which of Riggy's servers to use, and holds the whole text of the skills that always apply. An agent without this section gets their names from the library, to load them before its first answer.
+
+The core compares the section with the settings and the skills every half second and writes it only if it differs, so changes made in it by hand are lost. It finds it by the comments `<!-- Riggy's section begins -->` and `<!-- Riggy's section ends -->`; everything around them stays, and if only one of them is left, it writes nothing and the settings say so. Where the file is a link, its target changes. If the user switches the section off or names another file, it is taken out; while Riggy does not run, it stays as it is. Codex reads [32 KiB of rules](https://learn.chatgpt.com/docs/agent-configuration/agents-md.md) by default, those of the project included.
+
+```toml
+[servers]
+library = true
+
+[rules.codex]
+on = true
+path = ""      # empty for ~/.codex/AGENTS.md
+
+[skills]
+folder = "~/my-skills"
+
+[skills.uses]
+common-sense-communication = "always-claude-code"
+```
+
+A test core writes into the real files too if its settings name none and its `HOME` is that of the user.
+
 ## Command line
 | Command | Effect |
 |---|---|
@@ -73,6 +98,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
 | `riggy mcp` | the MCP server with the voice; it starts the core, asleep, if none runs |
 | `riggy mcp browser` | the MCP server for web pages; the same applies |
+| `riggy mcp library` | the MCP server for skills; the same applies |
 | `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |
 
 ## Mouse on the mascot

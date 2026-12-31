@@ -18,6 +18,7 @@ use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
+use crate::mcp::library::Library;
 use crate::mcp::speaking::Speaking;
 use crate::mcp::{self, Agent, Changes};
 
@@ -183,6 +184,11 @@ fn serve_agent(
         McpServer::Browsing => {
             let browsing = Browsing::new(agent, &settings, &agents.programs);
             mcp::serve(&browsing, changes, requests, stream)
+        }
+        McpServer::Library => {
+            let skills = || riggy.skills();
+            let library = Library::new(agent, &settings, &skills);
+            mcp::serve(&library, changes, requests, stream)
         }
     }
 }

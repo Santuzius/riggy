@@ -21,7 +21,9 @@ pub const USAGE: &str = r#"Usage:
   riggy mcp                            MCP server (stdio) for an AI agent, with the voice
   riggy mcp --help                     what this server tells the agent
   riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages
-  riggy mcp browser --help             what that one tells the agent"#;
+  riggy mcp browser --help             what that one tells the agent
+  riggy mcp library                    MCP server (stdio) that hands the user's skills to an agent
+  riggy mcp library --help             what that one tells the agent"#;
 
 /// How long to wait for the core at a time.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -50,10 +52,11 @@ pub enum Invocation {
     Help,
 }
 
-/// Every MCP server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14. The main server needs no word.
-const MCP_SERVERS: [(McpServer, Option<&str>, &str); 2] = [
-    (McpServer::Speaking, None, "riggy-mcp"),
-    (McpServer::Browsing, Some("browser"), "riggy-browser"),
+/// Every MCP server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14; the later ones have none. The main server needs no word.
+const MCP_SERVERS: [(McpServer, Option<&str>, Option<&str>); 3] = [
+    (McpServer::Speaking, None, Some("riggy-mcp")),
+    (McpServer::Browsing, Some("browser"), Some("riggy-browser")),
+    (McpServer::Library, Some("library"), None),
 ];
 
 fn server_with_word(word: Option<&str>) -> Option<McpServer> {
@@ -63,7 +66,7 @@ fn server_with_word(word: Option<&str>) -> Option<McpServer> {
 
 fn server_with_name(program: &str) -> Option<McpServer> {
     let mut servers = MCP_SERVERS.into_iter();
-    servers.find_map(|(server, _, name)| (name == program).then_some(server))
+    servers.find_map(|(server, _, name)| (name == Some(program)).then_some(server))
 }
 
 /// The invocation that `args` ask for, the first being the name the program was started with: it can be that of an MCP server.
@@ -224,11 +227,17 @@ mod tests {
             Ok(Invocation::Core { asleep: true })
         );
         for (server, name, command) in [
-            (McpServer::Speaking, "riggy-mcp", "riggy mcp"),
-            (McpServer::Browsing, "riggy-browser", "riggy mcp browser"),
+            (McpServer::Speaking, Some("riggy-mcp"), "riggy mcp"),
+            (
+                McpServer::Browsing,
+                Some("riggy-browser"),
+                "riggy mcp browser",
+            ),
+            (McpServer::Library, None, "riggy mcp library"),
         ] {
             assert!(USAGE.contains(&format!("\n  {command} --help ")));
-            for line in [format!("/usr/bin/{name}"), command.into()] {
+            let old = name.map(|name| format!("/usr/bin/{name}"));
+            for line in old.into_iter().chain([command.into()]) {
                 assert_eq!(parsed(&line), Ok(Invocation::Mcp(server)));
                 let help = format!("{line} --help");
                 assert_eq!(parsed(&help), Ok(Invocation::McpHelp(server)));

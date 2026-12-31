@@ -16,6 +16,7 @@ use crate::screens::{Area, Surroundings};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
+use crate::skills::Skill;
 use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
 
 /// What Riggy learns from an agent, whatever way it takes.
@@ -146,6 +147,14 @@ pub trait AgentPrograms: Send + Sync {
         server: McpServer,
         start: &[String],
     ) -> Result<Entered, String>;
+}
+
+/// The files that the user keeps for agents.
+pub trait AgentFiles: Send + Sync {
+    /// The skills in this folder, by their names.
+    fn skills(&self, folder: &str) -> Vec<Skill>;
+    /// Puts the section into this file with rules in place of the one that is there, or takes that one out. Everything else in the file stays.
+    fn keep_section(&self, file: &str, section: Option<&str>) -> Result<(), String>;
 }
 
 /// A program of somebody else that agents reach through Riggy. It answers over its stdin and stdout, line by line.
