@@ -14,7 +14,7 @@ use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::browsing::{self, Programs};
 use riggy_inbound::mcp::relay::relay;
-use riggy_inbound::mcp::{library, speaking};
+use riggy_inbound::mcp::{delegating, library, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::RenderersBrowser;
@@ -61,6 +61,7 @@ fn main() -> ExitCode {
             let help = match server {
                 McpServer::Speaking => speaking::help(&present_settings()),
                 McpServer::Browsing => browsing::help(),
+                McpServer::Delegating => delegating::help(),
                 McpServer::Library => {
                     let settings = present_settings();
                     let skills = UsersAgentFiles.skills(settings.skills.folder());
@@ -167,11 +168,13 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
             speaking: command(&[&file, "mcp"]),
             browsing: command(&[&file, "mcp", "browser"]),
             library: command(&[&file, "mcp", "library"]),
+            delegating: command(&[&file, "mcp", "agents"]),
         },
         None => Servers {
             speaking: command(&["riggy", "mcp"]),
             browsing: command(&["riggy", "mcp", "browser"]),
             library: command(&["riggy", "mcp", "library"]),
+            delegating: command(&["riggy", "mcp", "agents"]),
         },
     }
 }

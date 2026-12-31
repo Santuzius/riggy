@@ -43,6 +43,7 @@ impl Settings {
                 speaking: false,
                 browsing: false,
                 library: false,
+                delegating: false,
             },
             ..Self::default()
         };
@@ -467,6 +468,8 @@ pub struct ServerSettings {
     pub browsing: bool,
     /// The user's skills.
     pub library: bool,
+    /// Work that agents hand to each other.
+    pub delegating: bool,
 }
 
 /// Those that were there before they could be switched off are on.
@@ -476,6 +479,7 @@ impl Default for ServerSettings {
             speaking: true,
             browsing: true,
             library: false,
+            delegating: false,
         }
     }
 }

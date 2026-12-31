@@ -70,6 +70,9 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
         let names: Vec<_> = needed.iter().map(|s| format!("`{}`", s.name)).collect();
         points.push(format!("- Before a task that one of these skills fits, load it with `load_skills` of the MCP server `{}`: {}.", McpServer::Library.name(), names.join(", ")));
     }
+    if servers.delegating {
+        points.push(format!("- If the user tells you to work for Riggy or to hand work to another agent, use the MCP server `{}` and follow its instructions.", McpServer::Delegating.name()));
+    }
     let mut parts = vec![
         format!("{BEGINNING}\n{HEADING}"),
         "Riggy writes this section anew when its settings or a skill change. Changes made here are lost then.".into(),

@@ -3,6 +3,7 @@
 mod audience;
 #[cfg(test)]
 mod fakes;
+pub mod helpers;
 mod pronunciation;
 mod riggy;
 mod sessions;

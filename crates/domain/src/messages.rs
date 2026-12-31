@@ -38,6 +38,8 @@ pub enum McpServer {
     Browsing,
     /// The user's skills.
     Library,
+    /// Work that agents hand to each other.
+    Delegating,
 }
 
 impl McpServer {
@@ -47,6 +49,7 @@ impl McpServer {
             Self::Speaking => "riggy",
             Self::Browsing => "riggy-browser",
             Self::Library => "riggy-library",
+            Self::Delegating => "riggy-agents",
         }
     }
 }
@@ -181,6 +184,9 @@ pub struct Servers {
     pub browsing: Vec<String>,
     /// For skills.
     pub library: Vec<String>,
+    /// For work that agents hand to each other.
+    #[serde(default)]
+    pub delegating: Vec<String>,
 }
 
 impl Servers {
@@ -189,6 +195,7 @@ impl Servers {
             McpServer::Speaking => &self.speaking,
             McpServer::Browsing => &self.browsing,
             McpServer::Library => &self.library,
+            McpServer::Delegating => &self.delegating,
         }
     }
 }

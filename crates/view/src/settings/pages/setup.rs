@@ -30,6 +30,7 @@ pub fn page(desk: SharedDesk) -> Page {
     telling(&mut page);
     web(&mut page);
     skills(&mut page);
+    work(&mut page);
 
     page.group("Voice");
     page.group_while(|desk| desk.settings().servers.speaking);
@@ -99,14 +100,28 @@ pub(super) fn skills(page: &mut Page) {
     );
 }
 
+/// Whether agents can hand work to each other.
+pub(super) fn work(page: &mut Page) {
+    page.switch(
+        "Hand work to each other",
+        "Start another agent yourself and write \"Work for Riggy\" to it. Your main agent can then send it tasks and gets its reports",
+        |s| &mut s.servers.delegating,
+    );
+}
+
 /// The servers whose tools agents can use.
 fn switched_on(desk: &Desk) -> Vec<Server> {
     let servers = desk.settings().servers;
     let speaking = || (McpServer::Speaking, desk.offer().servers.speaking.clone());
+    let delegating = || {
+        let start = desk.offer().servers.delegating.clone();
+        (McpServer::Delegating, start)
+    };
     let parts = [
         servers.speaking.then(speaking),
         servers.browsing.then(|| browsing(desk)),
         servers.library.then(|| library(desk)),
+        servers.delegating.then(delegating),
     ];
     parts.into_iter().flatten().collect()
 }

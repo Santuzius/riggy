@@ -1,4 +1,4 @@
-//! The MCP servers: [`speaking`] with the voice, [`browsing`] with everything around web pages, [`library`] with the user's skills. They run in the core, once for each agent that is connected; the program that the agent starts only passes on what both say ([`relay`]).
+//! The MCP servers: [`speaking`] with the voice, [`browsing`] with everything around web pages, [`library`] with the user's skills, [`delegating`] for work that agents hand to each other. They run in the core, once for each agent that is connected; the program that the agent starts only passes on what both say ([`relay`]).
 //!
 //! They serve both kinds of clients the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) knows: those that open with `initialize` (up to revision 2025-11-25) and those that send version and name with every request.
 
@@ -16,6 +16,7 @@ use calls::Calls;
 
 pub mod browsing;
 mod calls;
+pub mod delegating;
 pub mod library;
 mod passing;
 pub mod relay;
@@ -404,6 +405,9 @@ fn codes(languages: &[Language]) -> Vec<&'static str> {
 
 /// The name of an agent as people write it: "claude-code" becomes "Claude Code", "codex-mcp-client" becomes "Codex".
 fn agent_name(name: &str) -> String {
+    if name.eq_ignore_ascii_case("opencode") {
+        return "OpenCode".into();
+    }
     let words = name.split(['-', '_', ' ']).filter(|word| {
         !word.is_empty() && !["mcp", "client"].contains(&word.to_lowercase().as_str())
     });
@@ -505,6 +509,7 @@ mod tests {
     fn agents_get_readable_names() {
         assert_eq!(agent_name("claude-code"), "Claude Code");
         assert_eq!(agent_name("codex-mcp-client"), "Codex");
+        assert_eq!(agent_name("opencode"), "OpenCode");
         assert_eq!(agent_name("Zed"), "Zed");
         assert_eq!(agent_name("mcp"), "mcp");
         assert_eq!(agent_name("übersetzer"), "Übersetzer");

@@ -2,7 +2,7 @@
 
 use riggy_domain::settings::Suggestions;
 
-use super::setup::{skills, telling, web};
+use super::setup::{skills, telling, web, work};
 use crate::settings::rows::{Page, SharedDesk, label};
 
 const SUGGESTIONS: [(&str, Suggestions); 3] = [
@@ -17,6 +17,7 @@ pub fn page(desk: SharedDesk) -> Page {
     telling(&mut page);
     web(&mut page);
     skills(&mut page);
+    work(&mut page);
     page.add(&label(
         "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Claude Code notices a change at once, other agents may need a new start.",
         "Hint",

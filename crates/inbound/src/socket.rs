@@ -14,10 +14,12 @@ use std::time::Duration;
 use riggy_domain::agent::AgentId;
 use riggy_domain::messages::{Client, Event, McpServer, PROTOCOL, Request};
 use riggy_domain::ports::AgentEvents;
+use riggy_services::helpers::Helpers;
 use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
+use crate::mcp::delegating::Delegating;
 use crate::mcp::library::Library;
 use crate::mcp::speaking::Speaking;
 use crate::mcp::{self, Agent, Changes};
@@ -56,6 +58,7 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 /// The agents that are connected, and the programs behind their tools.
 pub struct Agents {
     programs: Programs,
+    helpers: Helpers,
     connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
 }
@@ -69,6 +72,7 @@ impl Agents {
     pub fn new(programs: Programs) -> Self {
         Self {
             programs,
+            helpers: Helpers::default(),
             connected: Mutex::default(),
             one_left: Condvar::new(),
         }
@@ -189,6 +193,10 @@ fn serve_agent(
             let skills = || riggy.skills();
             let library = Library::new(agent, &settings, &skills);
             mcp::serve(&library, changes, requests, stream)
+        }
+        McpServer::Delegating => {
+            let delegating = Delegating::new(agent, &settings, &agents.helpers);
+            mcp::serve(&delegating, changes, requests, stream)
         }
     }
 }
