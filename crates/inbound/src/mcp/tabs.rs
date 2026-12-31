@@ -66,6 +66,11 @@ impl Tabs {
     pub fn leave(&self, close: impl Fn()) {
         *self.has_left.lock().unwrap() = true;
         self.leaving.notify_all();
+        self.close(close);
+    }
+
+    /// Runs `close` if there may be tabs, also while they are used, and returns when they are closed, whoever does it.
+    pub fn close(&self, close: impl Fn()) {
         let _closing = self.closing.lock().unwrap();
         let had_tabs = self.last_use.lock().unwrap().take().is_some();
         if had_tabs {

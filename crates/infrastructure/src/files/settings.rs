@@ -50,7 +50,7 @@ impl SettingsStore for SettingsFiles {
         let file = self.settings_file();
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Settings::fresh()),
             Err(err) => return Err(format!("cannot read {}: {err}", file.display())),
         };
         stored_settings(&text, self.folder.join("speech-off").exists())
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn settings_come_back_as_they_were_kept() {
         let store = store("kept");
-        assert_eq!(store.settings(), Ok(Settings::default()));
+        assert_eq!(store.settings(), Ok(Settings::fresh()));
         let mut settings = Settings::default();
         settings.speech.languages.push(Language::French);
         settings.view.shown = View::Window;
@@ -200,8 +200,13 @@ mod tests {
         let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\nnoise = { radio = 7, intercom = nan }\nstrength = { tinny = 0, radio_strong = 9, hologram = nan }\ndimming = 3\n";
         std::fs::write(store.settings_file(), text).unwrap();
         let speech = store.settings().unwrap().speech;
-        // Whoever has written them needs no setup.
+        // Whoever has written them needs no setup, and keeps the features that were in use.
         assert!(store.settings().unwrap().set_up);
+        assert_eq!(
+            store.settings().unwrap().servers,
+            Settings::default().servers
+        );
+        assert!(speech.on);
         assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
         assert_eq!(speech.languages, Settings::default().speech.languages);
         assert_eq!((speech.noise.radio, speech.noise.intercom), (1.0, 0.6));

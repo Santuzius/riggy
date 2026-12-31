@@ -13,7 +13,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 5;
 }
 
 /// The entries for `servers`.
@@ -45,10 +45,7 @@ pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
         Entry {
             agent: "Zed",
             place: "Add this to its settings.json",
-            text: member(
-                "context_servers",
-                members(|command| json!({ "command": command.first(), "args": command.get(1..) })),
-            ),
+            text: member("context_servers", members(started)),
         },
         Entry {
             agent: "OpenCode 2",
@@ -58,7 +55,17 @@ pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
                 json!({ "servers": members(|command| json!({ "type": "local", "command": command })) }),
             ),
         },
+        Entry {
+            agent: "Other agents",
+            place: "Most take this form in their settings for MCP servers",
+            text: member("mcpServers", members(started)),
+        },
     ]
+}
+
+/// The program apart from its arguments.
+fn started(command: &[String]) -> Value {
+    json!({ "command": command.first(), "args": command.get(1..) })
 }
 
 /// One line that can be pasted between others of a JSON file.
@@ -84,7 +91,7 @@ mod tests {
     fn every_agent_gets_the_command_in_its_own_form() {
         let command = ["/my apps/Riggy.AppImage", "mcp"].map(String::from);
         let speaking = ("riggy", command.to_vec());
-        let [claude, codex, zed, opencode] =
+        let [claude, codex, zed, opencode, other] =
             entries(std::slice::from_ref(&speaking)).map(|entry| entry.text);
         assert_eq!(
             claude,
@@ -102,11 +109,15 @@ mod tests {
             opencode,
             r#""mcp": {"servers":{"riggy":{"command":["/my apps/Riggy.AppImage","mcp"],"type":"local"}}}"#
         );
+        assert_eq!(
+            other,
+            r#""mcpServers": {"riggy":{"args":["mcp"],"command":"/my apps/Riggy.AppImage"}}"#
+        );
         let browsing = (
             "riggy-browser",
             ["riggy", "mcp", "browser"].map(String::from).to_vec(),
         );
-        let [_, codex, zed, _] = entries(&[speaking, browsing]).map(|entry| entry.text);
+        let [_, codex, zed, ..] = entries(&[speaking, browsing]).map(|entry| entry.text);
         assert_eq!(
             codex,
             "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp\ncodex mcp add riggy-browser -- riggy mcp browser"

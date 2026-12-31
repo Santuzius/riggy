@@ -140,9 +140,11 @@ fn others(page: &mut Page) {
 /// Whether Riggy speaks, and whether it can.
 pub(super) fn speaking(page: &mut Page) {
     let mut state = label("", "Hint");
-    page.switch("Speech", "Riggy reads aloud what the agents say", |s| {
-        &mut s.speech.on
-    });
+    page.switch(
+        "Speech",
+        "Riggy reads aloud what the agents say. The voice is made on this computer",
+        |s| &mut s.speech.on,
+    );
     page.add(&state);
     page.keep_fresh(move |desk| {
         state.set_text(&match &desk.offer().server {

@@ -1,5 +1,7 @@
 //! The tool `speak`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use riggy_domain::agent::{AgentState, Message, Visit};
 use riggy_domain::language::Language;
 use riggy_domain::messages::Answer;
@@ -21,16 +23,27 @@ const GREETING: &str = include_str!("greeting.md");
 pub struct Speaking<'a> {
     agent: Agent<'a>,
     settings: &'a Present<'a>,
+    /// Whether the user has switched it on, as the agent knows it.
+    is_on: AtomicBool,
 }
 
 impl<'a> Speaking<'a> {
     pub fn new(agent: Agent<'a>, settings: &'a Present<'a>) -> Self {
-        Self { agent, settings }
+        let is_on = AtomicBool::new(settings().servers.speaking);
+        Self {
+            agent,
+            settings,
+            is_on,
+        }
     }
 
     /// Returns the status for the agent: failing to speak must never look like a failed turn.
     fn speak(&self, arguments: &Value) -> String {
-        let message = match message(arguments, &(self.settings)().speech.languages) {
+        let settings = (self.settings)();
+        if !settings.servers.speaking {
+            return "Not delivered. The user has switched this off in Riggy's settings, so do not try again.".into();
+        }
+        let message = match message(arguments, &settings.speech.languages) {
             Ok(message) => message,
             Err(reason) => return format!("Not delivered. {reason}"),
         };
@@ -53,15 +66,32 @@ impl Tools for Speaking<'_> {
     }
 
     fn instructions(&self) -> Option<String> {
-        instructions(&(self.settings)())
+        let settings = (self.settings)();
+        settings
+            .servers
+            .speaking
+            .then(|| instructions(&settings))
+            .flatten()
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
-        (vec![speak_tool(&(self.settings)())], false)
+        let settings = (self.settings)();
+        let tool = settings.servers.speaking.then(|| speak_tool(&settings));
+        (tool.into_iter().collect(), false)
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
         (tool == "speak").then(|| text(self.speak(arguments)))
+    }
+
+    fn adapt(&self) -> bool {
+        let is_on = (self.settings)().servers.speaking;
+        let was_on = self.is_on.swap(is_on, Ordering::Relaxed);
+        if was_on && !is_on {
+            // Riggy shows it no longer.
+            self.agent.leave();
+        }
+        was_on != is_on
     }
 
     fn leave(&self) {
@@ -172,7 +202,7 @@ mod tests {
     use riggy_domain::agent::AgentId;
 
     use super::super::fakes::FakeEvents;
-    use super::super::{MODERN_VERSION, UNSUPPORTED_VERSION, serve};
+    use super::super::{Changes, MODERN_VERSION, UNSUPPORTED_VERSION, serve};
     use super::*;
 
     /// [Claude Code](https://code.claude.com/docs/en/mcp) cuts off what is longer.
@@ -185,7 +215,13 @@ mod tests {
         let mut output = Vec::new();
         let agent = Agent::new(&events, AgentId(7), Vec::new());
         let speaking = Speaking::new(agent, &Settings::default);
-        serve(&speaking, input.as_bytes(), &mut output).unwrap();
+        serve(
+            &speaking,
+            &Changes::default(),
+            input.as_bytes(),
+            &mut output,
+        )
+        .unwrap();
         let replies = String::from_utf8(output)
             .unwrap()
             .lines()
@@ -252,6 +288,57 @@ mod tests {
         assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
         assert_eq!(tool["annotations"]["destructiveHint"], false);
         assert!(said.is_empty());
+    }
+
+    #[test]
+    fn switched_off_it_offers_nothing_until_it_is_on_again() {
+        let is_on = AtomicBool::new(true);
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.speaking = is_on.load(Ordering::Relaxed);
+            settings
+        };
+        let events = FakeEvents::default();
+        let speaking = Speaking::new(Agent::new(&events, AgentId(7), Vec::new()), &settings);
+        assert!(!speaking.adapt());
+        is_on.store(false, Ordering::Relaxed);
+        assert!(speaking.adapt());
+        assert_eq!(*events.left.lock().unwrap(), [AgentId(7)]);
+        assert_eq!(speaking.tools(), (Vec::new(), false));
+        assert_eq!(speaking.instructions(), None);
+        let arguments = json!({ "text": "Done.", "language": "en", "state": "done" });
+        assert!(speaking.speak(&arguments).contains("switched this off"));
+        assert!(events.spoken.lock().unwrap().is_empty());
+        is_on.store(true, Ordering::Relaxed);
+        assert!(speaking.adapt());
+        assert_eq!(speaking.tools().0.len(), 1);
+        assert_eq!(speaking.speak(&arguments), "Delivered.");
+    }
+
+    #[test]
+    fn a_switch_reaches_the_agent_at_once() {
+        use std::io::{BufRead, BufReader, pipe};
+        let is_on = AtomicBool::new(true);
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.speaking = is_on.load(Ordering::Relaxed);
+            settings
+        };
+        let events = FakeEvents::default();
+        let speaking = Speaking::new(Agent::new(&events, AgentId(7), Vec::new()), &settings);
+        let changes = Changes::default();
+        let (input, requests) = pipe().unwrap();
+        let (answers, output) = pipe().unwrap();
+        std::thread::scope(|scope| {
+            let served = scope.spawn(|| serve(&speaking, &changes, BufReader::new(input), output));
+            is_on.store(false, Ordering::Relaxed);
+            changes.tell();
+            let mut line = String::new();
+            BufReader::new(answers).read_line(&mut line).unwrap();
+            assert!(line.contains("notifications/tools/list_changed"));
+            drop(requests);
+            served.join().unwrap().unwrap();
+        });
     }
 
     #[test]

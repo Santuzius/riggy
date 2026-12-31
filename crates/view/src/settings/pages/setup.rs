@@ -1,9 +1,10 @@
-//! What a new Riggy needs: a voice, agents that know it, and where and when it shows itself. Nearly everything here is on other pages too.
+//! What a new Riggy needs: the features the user wants, what belongs to them, and agents that know Riggy. Nearly everything here is on other pages too.
 
 use godot::classes::DisplayServer;
 use godot::classes::control::SizeFlags;
 use godot::classes::text_server::AutowrapMode;
 use godot::obj::Singleton;
+use riggy_domain::settings::View;
 
 use super::browser::choice;
 use super::speech::{source, speaking, voice};
@@ -18,29 +19,34 @@ const THANKS: f64 = 2.0;
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
+    page.group("What Riggy does for your AI agents");
+    page.add(&label(
+        "Nothing is on until you switch it on, and you can change it at any time.",
+        "Hint",
+    ));
+    telling(&mut page);
+    web(&mut page);
+
     page.group("Voice");
+    page.group_while(|desk| desk.settings().servers.speaking);
     speaking(&mut page);
     source(&mut page);
     voice(&mut page);
 
+    place(&mut page);
+
+    page.group("Browser for agents");
+    page.group_while(|desk| desk.settings().servers.browsing);
+    choice(&mut page);
+
     page.group("Your AI agents");
+    page.group_while(|desk| !switched_on(desk).is_empty());
     page.add(&label(
         "Each agent has to know Riggy once. Start it anew afterwards.",
         "Hint",
     ));
-    agents(&mut page, |desk| {
-        let speaking = ("riggy", desk.offer().servers.speaking.clone());
-        // Without agent-web-renderer the other one has no tools.
-        let has_pages = desk.offer().browser.is_some();
-        std::iter::once(speaking)
-            .chain(has_pages.then(|| browsing(desk)))
-            .collect()
-    });
+    agents(&mut page, switched_on);
 
-    page.group("Browser for agents");
-    choice(&mut page);
-
-    place(&mut page);
     starting(&mut page);
 
     page.end_group();
@@ -52,6 +58,43 @@ pub fn page(desk: SharedDesk) -> Page {
     page.add(&finish);
     page.keep_fresh(move |desk| finish.set_visible(!desk.settings().set_up));
     page
+}
+
+/// Whether agents tell the user what they do.
+pub(super) fn telling(page: &mut Page) {
+    page.switch(
+        "Say what they do",
+        "Your agents tell you in a sentence what they do, ask and have done. Riggy says it, shows it or both. The texts stay on this computer. The voice is an extra download",
+        |s| &mut s.servers.speaking,
+    );
+    page.add(&label(
+        "You neither hear nor see it yet: switch on \"Speech\", or choose a place where Riggy is shown.",
+        "Hint",
+    ));
+    page.only_while(|desk| {
+        let settings = desk.settings();
+        settings.servers.speaking && !settings.speech.on && settings.view.shown == View::Off
+    });
+}
+
+/// Whether agents can use web pages with Riggy's tools.
+pub(super) fn web(page: &mut Page) {
+    page.switch(
+        "Read and use web pages",
+        "Your agents read pages, and click and type in a browser of their own. Websites learn the same as when you visit them, such as your internet address",
+        |s| &mut s.servers.browsing,
+    );
+}
+
+/// The servers whose tools agents can use.
+fn switched_on(desk: &Desk) -> Vec<Server> {
+    let servers = desk.settings().servers;
+    let speaking = || ("riggy", desk.offer().servers.speaking.clone());
+    let parts = [
+        servers.speaking.then(speaking),
+        servers.browsing.then(|| browsing(desk)),
+    ];
+    parts.into_iter().flatten().collect()
 }
 
 /// Riggy's server for web pages.

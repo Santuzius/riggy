@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
 use crate::mcp::speaking::Speaking;
-use crate::mcp::{self, Agent};
+use crate::mcp::{self, Agent, Changes};
 
 /// Makes this the only core on the socket at `path` for as long as the file is held; none if another one runs. The system lets go of it even after a crash.
 pub fn only_core(path: &Path) -> io::Result<Option<File>> {
@@ -55,8 +55,13 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 /// The agents that are connected, and the programs behind their tools.
 pub struct Agents {
     programs: Programs,
-    connected: Mutex<HashMap<AgentId, UnixStream>>,
+    connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
+}
+
+struct Connected {
+    stream: UnixStream,
+    changes: Arc<Changes>,
 }
 
 impl Agents {
@@ -68,8 +73,26 @@ impl Agents {
         }
     }
 
-    fn join(&self, agent: AgentId, stream: UnixStream) {
-        self.connected.lock().unwrap().insert(agent, stream);
+    /// Takes the agent in. What it returns tells its server of changed settings.
+    fn join(&self, agent: AgentId, stream: UnixStream) -> Arc<Changes> {
+        let changes = Arc::<Changes>::default();
+        let connected = Connected {
+            stream,
+            changes: changes.clone(),
+        };
+        self.connected.lock().unwrap().insert(agent, connected);
+        changes
+    }
+
+    /// Lets the servers of all agents follow the settings, for as long as the core runs.
+    fn follow_settings(&self, riggy: &Riggy) {
+        for event in riggy.settings_joined() {
+            if matches!(event, Event::Settings(_)) {
+                for connected in self.connected.lock().unwrap().values() {
+                    connected.changes.tell();
+                }
+            }
+        }
     }
 
     fn leave(&self, agent: AgentId) {
@@ -80,8 +103,8 @@ impl Agents {
     /// Ends all connections before Riggy quits, and waits at most this long until everything the agents have opened is closed.
     pub fn dismiss(&self, patience: Duration) {
         let connected = self.connected.lock().unwrap();
-        for stream in connected.values() {
-            let _ = stream.shutdown(Shutdown::Read);
+        for agent in connected.values() {
+            let _ = agent.stream.shutdown(Shutdown::Read);
         }
         let _ = self
             .one_left
@@ -92,6 +115,8 @@ impl Agents {
 /// Serves the clients of `listener` for as long as the core runs.
 pub fn serve(listener: &UnixListener, riggy: &Arc<Riggy>, agents: &Arc<Agents>) {
     static NEXT_AGENT: AtomicU64 = AtomicU64::new(1);
+    let (following, all) = (riggy.clone(), agents.clone());
+    std::thread::spawn(move || all.follow_settings(&following));
     for stream in listener.incoming().flatten() {
         let (riggy, agents) = (riggy.clone(), agents.clone());
         std::thread::spawn(move || {
@@ -118,8 +143,8 @@ fn serve_client(
     match client {
         Client::Agent(server) => {
             let agent = Agent::new(riggy, id, ancestors);
-            agents.join(id, stream.try_clone()?);
-            let result = serve_agent(stream, reader, riggy, agents, server, agent);
+            let changes = agents.join(id, stream.try_clone()?);
+            let result = serve_agent(stream, reader, riggy, agents, server, agent, &changes);
             // Once more, since a call may have ended after the agent had gone.
             riggy.left(id);
             agents.leave(id);
@@ -143,13 +168,17 @@ fn serve_agent(
     agents: &Agents,
     server: McpServer,
     agent: Agent,
+    changes: &Changes,
 ) -> io::Result<()> {
     let settings = || riggy.settings();
     match server {
-        McpServer::Speaking => mcp::serve(&Speaking::new(agent, &settings), requests, stream),
+        McpServer::Speaking => {
+            let speaking = Speaking::new(agent, &settings);
+            mcp::serve(&speaking, changes, requests, stream)
+        }
         McpServer::Browsing => {
             let browsing = Browsing::new(agent, &settings, &agents.programs);
-            mcp::serve(&browsing, requests, stream)
+            mcp::serve(&browsing, changes, requests, stream)
         }
     }
 }

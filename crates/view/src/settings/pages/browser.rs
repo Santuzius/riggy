@@ -7,7 +7,7 @@ use godot::prelude::*;
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices, NONE};
 use riggy_domain::messages::Request;
 
-use super::setup::{agents, browsing};
+use super::setup::{agents, browsing, web};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, SharedDesk, button, label, option_button, row};
 
@@ -20,7 +20,11 @@ const LOOK: f64 = 5.0;
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
+    page.group("Web pages");
+    web(&mut page);
+
     page.group("Browser for agents");
+    page.group_while(is_on);
     choice(&mut page);
     let desk = page.desk();
     let mut open = page.button(
@@ -36,6 +40,7 @@ pub fn page(desk: SharedDesk) -> Page {
     });
 
     page.group("Extensions of this browser");
+    page.group_while(is_on);
     page.add(&label(
         "A change counts from the next start of the browser, which ends by itself when no agent needs it.",
         "Hint",
@@ -43,12 +48,17 @@ pub fn page(desk: SharedDesk) -> Page {
     extensions(&mut page);
 
     page.group("Tell your AI agents");
+    page.group_while(is_on);
     page.add(&label(
         "Only for agents that know Riggy already: the page \"Setup\" has this entry together with the one for speech.",
         "Hint",
     ));
     agents(&mut page, |desk| vec![browsing(desk)]);
     page
+}
+
+fn is_on(desk: &Desk) -> bool {
+    desk.settings().servers.browsing
 }
 
 /// Which browser the agents get, and what is missing for it.

@@ -2,6 +2,8 @@
 
 How agents, users and other programs reach Riggy.
 
+Each of the two servers below has a switch in the settings, kept as `speaking` and `browsing` under `[servers]` in `settings.toml`. A new Riggy has both off until the user chooses them in the setup; where the file does not name them, as after an update from 0.13, they are on. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
+
 ## For agents: the voice
 `riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
 
@@ -88,12 +90,12 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 
 | Page | Content |
 |---|---|
-| Setup | what a new Riggy needs: its voice with the download of the model, the entries for AI agents to copy, where Riggy is seen and when it starts |
+| Setup | the features to choose from, all off in a new Riggy, and what belongs to those that are on: the voice with the download of the model, where Riggy is seen, the browser for agents, the entries for AI agents to copy (Claude Code, Codex, Zed, OpenCode and a general one), when Riggy wakes and starts |
 | Speech | voice, tempo, voice effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise, pause, whether and how much other programs get quieter while Riggy speaks (on, 40 %; needs PipeWire with `pw-dump` and `pw-cli`) and whether calls do, too (off), languages, voice model, address of another speech server |
 | Word list | how words are spoken, per voice model and language, with a button to hear each; switch for the default word list that comes with Riggy ([large model](../crates/infrastructure/src/files/default_words.toml), [small model](../crates/infrastructure/src/files/default_words_small.toml)). The user's own words win over it, and one with the same text on both sides leaves a default word as it is. |
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them and can be turned with the right mouse button; that turns only this one and is not kept |
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
-| Agents | what Riggy tells the agents |
+| Agents | which servers agents can use, and what Riggy tells them |
 | Start | whether Riggy wakes with a greeting and with the first agent, start at login |
 | About | version, authors and licenses |
 

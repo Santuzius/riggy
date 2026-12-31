@@ -10,6 +10,7 @@ pub fn page(desk: SharedDesk) -> Page {
 
 pub(super) fn starting(page: &mut Page) {
     page.group("Riggy wakes up");
+    page.group_while(|desk| desk.settings().servers.speaking);
     page.switch(
         "With a greeting",
         "Riggy comes when you greet an AI agent and goes when you say goodbye",

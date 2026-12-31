@@ -3,7 +3,7 @@
 //! They serve both kinds of clients the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) knows: those that open with `initialize` (up to revision 2025-11-25) and those that send version and name with every request.
 
 use std::io::{self, BufRead, Write};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 
 use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::language::Language;
@@ -29,6 +29,43 @@ const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 
 /// The settings at this moment: the user may change them while the agent runs.
 pub type Present<'a> = dyn Fn() -> Settings + Sync + 'a;
+
+/// Tells the server of one agent that the settings have changed.
+#[derive(Default)]
+pub struct Changes {
+    state: Mutex<News>,
+    told: Condvar,
+}
+
+#[derive(Default)]
+struct News {
+    is_new: bool,
+    /// The agent is gone, so nobody waits any more.
+    is_over: bool,
+}
+
+impl Changes {
+    pub fn tell(&self) {
+        self.state.lock().unwrap().is_new = true;
+        self.told.notify_all();
+    }
+
+    fn end(&self) {
+        self.state.lock().unwrap().is_over = true;
+        self.told.notify_all();
+    }
+
+    /// Waits for the next change; false once the agent is gone.
+    fn next(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        let mut state = self
+            .told
+            .wait_while(state, |news| !news.is_new && !news.is_over)
+            .unwrap();
+        state.is_new = false;
+        !state.is_over
+    }
+}
 
 /// The agent that a server works for.
 pub struct Agent<'a> {
@@ -80,6 +117,8 @@ pub trait Tools: Sync {
     }
     /// The result of a call; none if there is no such tool.
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value>;
+    /// Follows the settings after a change. Returns whether the tools are other ones now.
+    fn adapt(&self) -> bool;
     /// What there is to do beside the calls. Returns after [`Tools::leave`].
     fn look_after(&self) {}
     /// The agent is gone, though some of its calls may still run.
@@ -95,6 +134,7 @@ struct Failure {
 /// Answers the requests in `input` until it ends, and the agent has gone with it.
 pub fn serve<T: Tools>(
     tools: &T,
+    changes: &Changes,
     input: impl BufRead,
     output: impl Write + Send,
 ) -> io::Result<()> {
@@ -106,6 +146,8 @@ pub fn serve<T: Tools>(
         output.write_all(line.as_bytes())?;
         output.flush()
     };
+    let tell_of_tools =
+        || send(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
     let answer = |id: Value, method: String, params: Value| {
         let (reply, more_come) = match result(tools, &method, &params) {
             Ok((result, more_come)) => (
@@ -123,13 +165,21 @@ pub fn serve<T: Tools>(
         };
         send(reply)?;
         if more_come && tools.all_there() {
-            send(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }))?;
+            tell_of_tools()?;
         }
         Ok(())
     };
     std::thread::scope(|scope| {
         scope.spawn(|| tools.look_after());
-        let _leaving = Leaving(tools);
+        scope.spawn(|| {
+            while changes.next() {
+                // If the agent is gone, the input ends too.
+                if tools.adapt() {
+                    let _ = tell_of_tools();
+                }
+            }
+        });
+        let _leaving = Leaving(tools, changes);
         for line in input.lines() {
             let Ok(mut message) = serde_json::from_str::<Value>(&line?) else {
                 continue;
@@ -155,10 +205,11 @@ pub fn serve<T: Tools>(
 }
 
 /// Says that the agent is gone, whatever has ended the conversation.
-struct Leaving<'a, T: Tools>(&'a T);
+struct Leaving<'a, T: Tools>(&'a T, &'a Changes);
 
 impl<T: Tools> Drop for Leaving<'_, T> {
     fn drop(&mut self) {
+        self.1.end();
         self.0.leave();
     }
 }
@@ -230,9 +281,9 @@ fn server_info<T: Tools>() -> Value {
     json!({ "name": T::NAME, "title": T::TITLE, "version": env!("CARGO_PKG_VERSION") })
 }
 
-/// Only a server that answers side by side can have tools that come later.
-fn capabilities<T: Tools>() -> Value {
-    json!({ "tools": if T::SIDE_BY_SIDE { json!({ "listChanged": true }) } else { json!({}) } })
+/// The user may switch the server on or off at any time.
+fn capabilities() -> Value {
+    json!({ "tools": { "listChanged": true } })
 }
 
 /// The reply to `initialize`, in the version the client asks for or the newest one with a handshake.
@@ -241,11 +292,11 @@ fn handshake<T: Tools>(asked: &str) -> Value {
         .into_iter()
         .find(|v| *v == asked)
         .unwrap_or(HANDSHAKE_VERSIONS[0]);
-    json!({ "protocolVersion": version, "capabilities": capabilities::<T>(), "serverInfo": server_info::<T>() })
+    json!({ "protocolVersion": version, "capabilities": capabilities(), "serverInfo": server_info::<T>() })
 }
 
 fn discovery<T: Tools>() -> Value {
-    json!({ "supportedVersions": [MODERN_VERSION], "capabilities": capabilities::<T>(), "_meta": { "io.modelcontextprotocol/serverInfo": server_info::<T>() } })
+    json!({ "supportedVersions": [MODERN_VERSION], "capabilities": capabilities(), "_meta": { "io.modelcontextprotocol/serverInfo": server_info::<T>() } })
 }
 
 /// The result of a call that is just a text.

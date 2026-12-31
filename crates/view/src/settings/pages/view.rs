@@ -152,7 +152,12 @@ pub fn page(desk: SharedDesk) -> Page {
 
 pub(super) fn place(page: &mut Page) {
     page.group("Riggy is shown");
-    let mut place = page.choice("Place", "", &VIEWS, |s| &mut s.view.shown);
+    let mut place = page.choice(
+        "Place",
+        "As a mascot on the desktop or in a window with its room. Nothing is downloaded for it",
+        &VIEWS,
+        |s| &mut s.view.shown,
+    );
     page.keep_fresh(move |desk| {
         for (number, (_, view)) in VIEWS.iter().enumerate() {
             place.set_item_disabled(number as i32, view.is_room() && !desk.offer().has_room);

@@ -2,6 +2,7 @@
 
 use riggy_domain::settings::Suggestions;
 
+use super::setup::{telling, web};
 use crate::settings::rows::{Page, SharedDesk, label};
 
 const SUGGESTIONS: [(&str, Suggestions); 3] = [
@@ -12,7 +13,15 @@ const SUGGESTIONS: [(&str, Suggestions); 3] = [
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
+    page.group("What they can use");
+    telling(&mut page);
+    web(&mut page);
+    page.add(&label(
+        "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Claude Code notices a change at once, other agents may need a new start.",
+        "Hint",
+    ));
     page.group("Instructions");
+    page.group_while(|desk| desk.settings().servers.speaking);
     page.switch(
         "How to speak",
         "When and how briefly to speak. Switch it off if you have written your own instructions",

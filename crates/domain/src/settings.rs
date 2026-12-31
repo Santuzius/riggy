@@ -16,6 +16,7 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub set_up: bool,
     pub speech: SpeechSettings,
+    pub servers: ServerSettings,
     pub agents: AgentSettings,
     pub browser: BrowserSettings,
     pub view: ViewSettings,
@@ -27,6 +28,20 @@ fn yes() -> bool {
 }
 
 impl Settings {
+    /// Those of a new Riggy: every feature is off until the user has chosen it. What is missing in a file has the defaults instead, so that an update keeps what was in use.
+    pub fn fresh() -> Self {
+        let mut settings = Self {
+            servers: ServerSettings {
+                speaking: false,
+                browsing: false,
+            },
+            ..Self::default()
+        };
+        settings.speech.on = false;
+        settings.view.shown = View::Off;
+        settings
+    }
+
     /// These settings with everything that cannot work replaced: the user may write anything into the file.
     pub fn usable(mut self) -> Self {
         let default = SpeechSettings::default();
@@ -91,6 +106,7 @@ fn within(value: f32, (least, most): (f32, f32), usual: f32) -> f32 {
 #[serde(rename_all = "snake_case")]
 pub enum Change {
     SetUp(bool),
+    Servers(ServerSettings),
     Speech(SpeechSettings),
     Agents(AgentSettings),
     Shown(View),
@@ -107,6 +123,7 @@ impl Change {
         let view = &mut settings.view;
         match self {
             Self::SetUp(done) => settings.set_up = done,
+            Self::Servers(servers) => settings.servers = servers,
             Self::Speech(speech) => settings.speech = speech,
             Self::Agents(agents) => settings.agents = agents,
             Self::Shown(shown) => view.shown = shown,
@@ -145,6 +162,7 @@ impl Settings {
         let (view, view_before) = (&self.view, &before.view);
         let changes = [
             part(&self.set_up, &before.set_up, Change::SetUp),
+            part(&self.servers, &before.servers, Change::Servers),
             part(&self.speech, &before.speech, Change::Speech),
             part(&self.agents, &before.agents, Change::Agents),
             part(&view.shown, &view_before.shown, Change::Shown),
@@ -335,6 +353,26 @@ pub enum VoiceModel {
     Large,
     /// With 4 bits: less to download and less graphics memory, a little less clear.
     Small,
+}
+
+/// Which MCP servers offer their tools to agents. One that is switched off stays in the agents' own files, but it has no tools and starts no program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSettings {
+    /// The voice, and what the agent is doing.
+    pub speaking: bool,
+    /// Everything around web pages.
+    pub browsing: bool,
+}
+
+/// These two were there before they could be switched off.
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            speaking: true,
+            browsing: true,
+        }
+    }
 }
 
 /// What Riggy tells the agents.

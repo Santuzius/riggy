@@ -32,6 +32,8 @@ pub struct Page {
     column: Gd<VBoxContainer>,
     /// The frame around rows that belong together.
     card: Option<Gd<VBoxContainer>>,
+    /// The heading and the frame of the present group.
+    group: Vec<Gd<Control>>,
     refreshers: Vec<Refresher>,
 }
 
@@ -51,6 +53,7 @@ impl Page {
             desk,
             column,
             card: None,
+            group: Vec::new(),
             refreshers: Vec::new(),
         }
     }
@@ -76,7 +79,8 @@ impl Page {
 
     /// Begins a new group of rows.
     pub fn group(&mut self, title: &str) {
-        self.column.add_child(&label(title, "Heading"));
+        let heading = label(title, "Heading");
+        self.column.add_child(&heading);
         let mut frame = PanelContainer::new_alloc();
         frame.set_theme_type_variation("Card");
         let mut rows = VBoxContainer::new_alloc();
@@ -84,6 +88,18 @@ impl Page {
         frame.add_child(&rows);
         self.column.add_child(&frame);
         self.card = Some(rows);
+        self.group = vec![heading.upcast(), frame.upcast()];
+    }
+
+    /// Shows the present group only while this holds.
+    pub fn group_while(&mut self, holds: impl Fn(&Desk) -> bool + 'static) {
+        let mut group = self.group.clone();
+        self.keep_fresh(move |desk| {
+            let is_shown = holds(desk);
+            for part in &mut group {
+                part.set_visible(is_shown);
+            }
+        });
     }
 
     /// What is added from now on belongs to no group.

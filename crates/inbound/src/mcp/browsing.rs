@@ -72,6 +72,14 @@ impl Programs {
         Some(renderer)
     }
 
+    fn behind(&self, settings: &BrowserSettings) -> Arc<Behind> {
+        Arc::new(Behind {
+            renderer: self.renderer(settings),
+            browser_mcp: self.browser_mcp(settings),
+            browser_id: Mutex::default(),
+        })
+    }
+
     /// One more for a single agent, since it knows by its connection whose tabs are whose; none if it is not installed.
     fn browser_mcp(&self, settings: &BrowserSettings) -> Option<Arc<PassedOn>> {
         installed((self.browser_mcp)(settings))
@@ -82,29 +90,30 @@ fn installed(program: Arc<dyn ToolProgram>) -> Option<Arc<PassedOn>> {
     program.is_installed().then(|| PassedOn::new(program))
 }
 
-pub struct Browsing<'a> {
-    agent: Agent<'a>,
-    settings: &'a Present<'a>,
-    /// None if they are not installed.
+/// What one agent uses; none if it is not installed.
+struct Behind {
     renderer: Option<Arc<PassedOn>>,
     browser_mcp: Option<Arc<PassedOn>>,
-    tabs: Tabs,
-    browser: &'a dyn AgentBrowser,
     /// How Browser MCP calls the agent browser, once it is known. The user's own browser may have its extension too.
     browser_id: Mutex<Option<String>>,
 }
 
-impl<'a> Browsing<'a> {
-    pub fn new(agent: Agent<'a>, settings: &'a Present<'a>, programs: &'a Programs) -> Self {
-        let present = settings().browser;
-        Self {
-            agent,
-            settings,
-            renderer: programs.renderer(&present),
-            browser_mcp: programs.browser_mcp(&present),
-            tabs: Tabs::default(),
-            browser: programs.browser.as_ref(),
-            browser_id: Mutex::default(),
+impl Behind {
+    fn programs(&self) -> impl Iterator<Item = &Arc<PassedOn>> {
+        self.renderer.iter().chain(&self.browser_mcp)
+    }
+
+    fn is_browser_mcp(&self, program: &Arc<PassedOn>) -> bool {
+        let browser_mcp = self.browser_mcp.as_ref();
+        browser_mcp.is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program))
+    }
+
+    fn start(&self, agent: &str) {
+        if let Some(renderer) = &self.renderer {
+            renderer.start("Riggy");
+        }
+        if let Some(browser_mcp) = &self.browser_mcp {
+            browser_mcp.start(agent);
         }
     }
 
@@ -126,31 +135,49 @@ impl<'a> Browsing<'a> {
         }
     }
 
-    /// The programs that are installed.
-    fn programs(&self) -> impl Iterator<Item = &Arc<PassedOn>> {
-        self.renderer.iter().chain(&self.browser_mcp)
-    }
-
-    fn is_browser_mcp(&self, program: &Arc<PassedOn>) -> bool {
-        let browser_mcp = self.browser_mcp.as_ref();
-        browser_mcp.is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program))
-    }
-
-    fn start_programs(&self) {
-        if let Some(renderer) = &self.renderer {
-            renderer.start("Riggy");
-        }
+    /// Ends what only this agent has used.
+    fn end(&self) {
         if let Some(browser_mcp) = &self.browser_mcp {
-            browser_mcp.start(&self.agent.caller().name);
+            browser_mcp.end();
         }
+    }
+}
+
+pub struct Browsing<'a> {
+    agent: Agent<'a>,
+    settings: &'a Present<'a>,
+    programs: &'a Programs,
+    /// None while the user has switched this server off.
+    behind: Mutex<Option<Arc<Behind>>>,
+    tabs: Tabs,
+}
+
+impl<'a> Browsing<'a> {
+    pub fn new(agent: Agent<'a>, settings: &'a Present<'a>, programs: &'a Programs) -> Self {
+        let present = settings();
+        let behind = present
+            .servers
+            .browsing
+            .then(|| programs.behind(&present.browser));
+        Self {
+            agent,
+            settings,
+            programs,
+            behind: Mutex::new(behind),
+            tabs: Tabs::default(),
+        }
+    }
+
+    fn behind(&self) -> Option<Arc<Behind>> {
+        self.behind.lock().unwrap().clone()
     }
 
     /// The result of a tool of another program; none if no program has it.
-    fn passed_on(&self, tool: &str, arguments: &Value) -> Option<Value> {
-        self.start_programs();
+    fn passed_on(&self, behind: &Behind, tool: &str, arguments: &Value) -> Option<Value> {
+        behind.start(&self.agent.caller().name);
         let until = Instant::now() + START;
         let mut missing = Vec::new();
-        for program in self.programs() {
+        for program in behind.programs() {
             match program.running(until) {
                 Ok(running) if running.has(tool) => {
                     let call = || {
@@ -158,11 +185,12 @@ impl<'a> Browsing<'a> {
                             failed(format!("{}: {reason}", program.name()))
                         })
                     };
-                    return Some(if self.is_browser_mcp(program) {
-                        self.tabs.used(|| match self.reach_browser(&running) {
-                            Ok(()) => call(),
-                            Err(reason) => failed(reason),
-                        })
+                    return Some(if behind.is_browser_mcp(program) {
+                        self.tabs
+                            .used(|| match self.reach_browser(behind, &running) {
+                                Ok(()) => call(),
+                                Err(reason) => failed(reason),
+                            })
                     } else {
                         call()
                     });
@@ -185,11 +213,11 @@ impl<'a> Browsing<'a> {
     }
 
     /// Sees to it that the agent's new tabs open in the agent browser, which is started if needed. Without this Browser MCP would take the browser the user has looked at last.
-    fn reach_browser(&self, browser_mcp: &Running) -> Result<(), String> {
-        if self.renderer.is_none() {
+    fn reach_browser(&self, behind: &Behind, browser_mcp: &Running) -> Result<(), String> {
+        if behind.renderer.is_none() {
             return Ok(());
         }
-        let mut known = self.browser_id.lock().unwrap();
+        let mut known = behind.browser_id.lock().unwrap();
         let ask = |commands: &str| answer(browser_mcp, commands);
         if let Some(id) = known.as_deref()
             && let Ok(list) = ask("browser list")
@@ -201,7 +229,8 @@ impl<'a> Browsing<'a> {
         // The page that only this browser has tells which one it is.
         let mut found = Err(String::new());
         let settings = (self.settings)().browser;
-        self.browser
+        self.programs
+            .browser
             .while_marked(&settings, &mut |mark| found = found_browser(&ask, mark))
             .map_err(|reason| format!("The agent browser does not start: {reason}"))?;
         if let Some(id) = found? {
@@ -249,18 +278,22 @@ impl Tools for Browsing<'_> {
     }
 
     fn instructions(&self) -> Option<String> {
-        instructions(self.renderer.is_some(), self.browser_mcp.is_some())
+        let behind = self.behind()?;
+        instructions(behind.renderer.is_some(), behind.browser_mcp.is_some())
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
-        self.start_programs();
+        let Some(behind) = self.behind() else {
+            return (Vec::new(), false);
+        };
+        behind.start(&self.agent.caller().name);
         let until = Instant::now() + LIST;
         let mut tools = Vec::new();
         let mut more_come = false;
-        for program in self.programs() {
+        for program in behind.programs() {
             match program.running(until) {
                 Ok(running) => {
-                    let effect = if self.is_browser_mcp(program) {
+                    let effect = if behind.is_browser_mcp(program) {
                         Effect::Anything
                     } else {
                         Effect::Nothing
@@ -278,7 +311,7 @@ impl Tools for Browsing<'_> {
                 Err(Absence::Failed(_)) => {}
             }
         }
-        if self.renderer.is_some() {
+        if behind.renderer.is_some() {
             tools.push(show_page_tool(&(self.settings)().speech.languages));
         }
         (tools, more_come)
@@ -287,32 +320,68 @@ impl Tools for Browsing<'_> {
     fn all_there(&self) -> bool {
         // Starting ends by itself, one way or the other.
         let until = Instant::now() + Duration::from_secs(3600);
-        self.programs()
-            .filter(|program| program.running(until).is_ok())
-            .count()
-            > 0
+        let running = |behind: Arc<Behind>| {
+            let programs = behind.programs();
+            programs
+                .filter(|program| program.running(until).is_ok())
+                .count()
+        };
+        self.behind().map_or(0, running) > 0
     }
 
     fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
-        if tool == "show_page" && self.renderer.is_some() {
+        let Some(behind) = self.behind() else {
+            return Some(failed(
+                "The user has switched off the tools for web pages in Riggy's settings, so do not try again.",
+            ));
+        };
+        if tool == "show_page" && behind.renderer.is_some() {
             Some(self.show_page(arguments))
         } else {
-            self.passed_on(tool, arguments)
+            self.passed_on(&behind, tool, arguments)
         }
     }
 
     /// Closes the agent's tabs whenever it no longer needs them.
     fn look_after(&self) {
         let last_said = || self.agent.events.last_said(&self.agent.caller());
-        self.tabs.tidy_up(last_said, || self.close_tabs());
+        self.tabs.tidy_up(last_said, || {
+            if let Some(behind) = self.behind() {
+                behind.close_tabs();
+            }
+        });
+    }
+
+    /// Switched off, it closes the agent's tabs and lets go of the programs.
+    fn adapt(&self) -> bool {
+        let settings = (self.settings)();
+        let mut present = self.behind.lock().unwrap();
+        if settings.servers.browsing == present.is_some() {
+            return false;
+        }
+        let before = present.take();
+        if settings.servers.browsing {
+            *present = Some(self.programs.behind(&settings.browser));
+        }
+        drop(present);
+        if let Some(behind) = before {
+            self.tabs.close(|| behind.close_tabs());
+            behind.end();
+        }
+        true
     }
 
     /// Returns when the agent's tabs are closed.
     fn leave(&self) {
         self.agent.leave();
-        self.tabs.leave(|| self.close_tabs());
-        if let Some(browser_mcp) = &self.browser_mcp {
-            browser_mcp.end();
+        let behind = self.behind();
+        self.tabs.leave(|| {
+            if let Some(behind) = &behind {
+                behind.close_tabs();
+            }
+        });
+        if let Some(behind) = behind {
+            behind.end();
         }
     }
 }
@@ -488,7 +557,7 @@ mod tests {
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::FakeEvents;
-    use super::super::serve;
+    use super::super::{Changes, serve};
     use super::*;
 
     /// A program with these tools. What a call returns depends on the tool:
@@ -658,7 +727,7 @@ mod tests {
             .chain(lines.iter().cloned())
             .collect();
         let replies = super::super::fakes::conversation(&lines, false, |input, output| {
-            serve(&browsing, input, output).unwrap();
+            serve(&browsing, &Changes::default(), input, output).unwrap();
         });
         assert_eq!(browsing.agent.caller().name, "Codex");
         replies
@@ -765,6 +834,43 @@ mod tests {
         // With the last agent the reader has ended.
         assert_eq!(read(&connected(3)), Some(text("1")));
         assert_eq!(starts(), [2, 3]);
+    }
+
+    #[test]
+    fn switched_off_nothing_runs_behind_it() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let events = FakeEvents::default();
+        let programs = programs(&renderer, &browser_mcp);
+        let is_on = AtomicBool::new(false);
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.browsing = is_on.load(Ordering::Relaxed);
+            settings
+        };
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let browsing = Browsing::new(agent, &settings, &programs);
+        let starts = || [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
+        assert_eq!(browsing.tools(), (Vec::new(), false));
+        assert_eq!(browsing.instructions(), None);
+        let read = || browsing.call("render_page", &json!(1)).unwrap();
+        assert_eq!(read()["isError"], true);
+        assert_eq!(starts(), [0, 0]);
+        assert!(!browsing.adapt());
+
+        is_on.store(true, Ordering::Relaxed);
+        assert!(browsing.adapt());
+        assert_eq!(browsing.tools().0.len(), 3);
+        assert_eq!(read(), text("1"));
+        browsing.call("browser", &json!({ "commands": "goto" }));
+        is_on.store(false, Ordering::Relaxed);
+        assert!(browsing.adapt());
+        // The agent's tab is closed, and nobody holds the reader any more.
+        let commands = browser_mcp.commands.lock().unwrap();
+        assert_eq!(commands.last().unwrap(), "tab close 5");
+        assert!(programs.shared.lock().unwrap().1.upgrade().is_none());
+        assert_eq!(read()["isError"], true);
+        assert_eq!(starts(), [1, 1]);
     }
 
     #[test]
