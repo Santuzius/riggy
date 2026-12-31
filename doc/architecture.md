@@ -6,7 +6,7 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  one riggy-mcp per agent, and one riggy-browser with agent-web-renderer and Browser MCP as child processes
+   │  MCP servers of each agent: riggy, and riggy-browser with agent-web-renderer and Browser MCP as child processes
    ▼
 riggy (core) ──┬── tray icon
    │           ├── speech server (child process)

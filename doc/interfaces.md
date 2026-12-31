@@ -3,7 +3,7 @@
 How agents, users and other programs reach Riggy.
 
 ## For agents: the voice
-`riggy-mcp` (or `riggy mcp`) is an MCP server over stdin and stdout, one per agent. It has one tool:
+`riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. It has one tool:
 
 | `speak` | |
 |---|---|
@@ -14,10 +14,12 @@ How agents, users and other programs reach Riggy.
 
 It returns at once with "Delivered." if the user can hear the text or read it, in a bubble or on a monitor of the room, and otherwise with "Not delivered."; how they get it is their choice, so the agent only learns a reason if it can do something about it. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question`, `plan` or `done` Riggy shows another agent that still works, and without one it is idle, with a small question mark, sheet or tick in the corner of its hologram, while the monitor and the tray keep the state and the last message; `working` and `waiting` stay until the agent says something else. While an agent waits, Riggy shows a clock for 20 to 30 seconds, is idle with a small clock for 15 to 30 seconds, and then plays games with itself, each for one to three minutes and to the end of a round. The core remembers which messages came while a view was open: when Riggy appears at another place, it only hints at those with the small sign, without a bubble. The 30 seconds count from the moment the user could see the message.
 
-The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy-mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest.
+
+Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): reading tools nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
-`riggy-browser` (or `riggy mcp browser`) is a second MCP server, for agents that need web pages. It passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own:
+`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. It passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own:
 
 | Tools | From | Needs |
 |---|---|---|
@@ -33,7 +35,7 @@ Tools whose program is missing are not offered. Calls run side by side, so a slo
 | `reason` | `sign_in` or `check` if the agent cannot go on without the user, `result` if the user asked for the page |
 | `text`, `language` | what Riggy says about it |
 
-The page opens in a new tab of the agent browser, whose window comes to the front. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose `riggy-mcp` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
+The page opens in a new tab of the agent browser, whose window comes to the front. With `sign_in` and `check` the agent's state becomes `question`. The page belongs to the agent whose server `riggy` was started by the same program and has the same name; without one it gets a session of its own until it speaks.
 
 Nothing has to be cleaned up by the agent:
 
@@ -65,8 +67,9 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
-| `riggy mcp`, `riggy-mcp` | the MCP server with the voice; it starts the core if `with_agent` is set |
-| `riggy mcp browser`, `riggy-browser` | the MCP server for web pages; the same applies |
+| `riggy mcp` | the MCP server with the voice; it starts the core, asleep, if none runs |
+| `riggy mcp browser` | the MCP server for web pages; the same applies |
+| `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |
 
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.

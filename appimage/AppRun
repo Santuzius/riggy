@@ -9,7 +9,7 @@ for folder in "$here"/usr/lib/fallback/*; do
     *) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$folder" ;;
   esac
 done
-# Links named riggy-mcp and riggy-browser to the AppImage are the MCP servers.
+# Links named riggy-mcp and riggy-browser to the AppImage are the MCP servers, for entries of agents made before 0.14.
 case "${ARGV0##*/}" in
   riggy-mcp) set -- mcp "$@" ;;
   riggy-browser) set -- mcp browser "$@" ;;

@@ -18,9 +18,9 @@ pub const USAGE: &str = r#"Usage:
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
   riggy show speaking ["TEXT"] [in LANGUAGE]
                                        the same as say, with a text of its own if there is none
-  riggy mcp                            MCP server (stdio) for an AI agent, also available as riggy-mcp
-  riggy mcp --help                     what the MCP server tells the agent
-  riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages, also available as riggy-browser
+  riggy mcp                            MCP server (stdio) for an AI agent, with the voice
+  riggy mcp --help                     what this server tells the agent
+  riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages
   riggy mcp browser --help             what that one tells the agent"#;
 
 /// How long to wait for the core at a time.
@@ -57,21 +57,33 @@ pub enum Server {
     Browsing,
 }
 
-/// The invocation that `args` ask for, the first being the name the program was started with: as `riggy-mcp` or `riggy-browser` it is one of the MCP servers.
+impl Server {
+    /// Every server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14. The main server needs no word.
+    const ALL: [(Self, Option<&str>, &str); 2] = [
+        (Self::Speaking, None, "riggy-mcp"),
+        (Self::Browsing, Some("browser"), "riggy-browser"),
+    ];
+
+    fn with_word(word: Option<&str>) -> Option<Self> {
+        let mut servers = Self::ALL.into_iter();
+        servers.find_map(|(server, own, _)| (own == word).then_some(server))
+    }
+
+    fn with_name(program: &str) -> Option<Self> {
+        let mut servers = Self::ALL.into_iter();
+        servers.find_map(|(server, _, name)| (name == program).then_some(server))
+    }
+}
+
+/// The invocation that `args` ask for, the first being the name the program was started with: it can be that of an MCP server.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, String> {
     let mut args = args.into_iter().peekable();
     let program = args.next().unwrap_or_default();
-    let server = match program.rsplit('/').next() {
-        Some("riggy-mcp") => Some(Server::Speaking),
-        Some("riggy-browser") => Some(Server::Browsing),
-        _ if args.next_if(|arg| arg == "mcp").is_some() => {
-            Some(match args.next_if(|arg| arg == "browser") {
-                Some(_) => Server::Browsing,
-                None => Server::Speaking,
-            })
-        }
-        _ => None,
-    };
+    let mut server = program.rsplit('/').next().and_then(Server::with_name);
+    if server.is_none() && args.next_if(|arg| arg == "mcp").is_some() {
+        let word = args.next_if(|arg| Server::with_word(Some(arg)).is_some());
+        server = Server::with_word(word.as_deref());
+    }
     if let Some(server) = server {
         return match args.next().as_deref() {
             None => Ok(Invocation::Mcp(server)),
@@ -224,6 +236,7 @@ mod tests {
             (Server::Speaking, "riggy-mcp", "riggy mcp"),
             (Server::Browsing, "riggy-browser", "riggy mcp browser"),
         ] {
+            assert!(USAGE.contains(&format!("\n  {command} --help ")));
             for line in [format!("/usr/bin/{name}"), command.into()] {
                 assert_eq!(parsed(&line), Ok(Invocation::Mcp(server)));
                 let help = format!("{line} --help");

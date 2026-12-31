@@ -147,8 +147,8 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
             browsing: command(&[&file, "mcp", "browser"]),
         },
         None => Servers {
-            speaking: command(&["riggy-mcp"]),
-            browsing: command(&["riggy-browser"]),
+            speaking: command(&["riggy", "mcp"]),
+            browsing: command(&["riggy", "mcp", "browser"]),
         },
     }
 }

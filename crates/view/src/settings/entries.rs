@@ -102,12 +102,17 @@ mod tests {
             opencode,
             r#""mcp": {"servers":{"riggy":{"command":["/my apps/Riggy.AppImage","mcp"],"type":"local"}}}"#
         );
-        let browsing = ("riggy-browser", vec!["riggy-browser".into()]);
+        let browsing = (
+            "riggy-browser",
+            ["riggy", "mcp", "browser"].map(String::from).to_vec(),
+        );
         let [_, codex, zed, _] = entries(&[speaking, browsing]).map(|entry| entry.text);
         assert_eq!(
             codex,
-            "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp\ncodex mcp add riggy-browser -- riggy-browser"
+            "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp\ncodex mcp add riggy-browser -- riggy mcp browser"
         );
-        assert!(zed.ends_with(r#"},"riggy-browser":{"args":[],"command":"riggy-browser"}}"#));
+        assert!(
+            zed.ends_with(r#"},"riggy-browser":{"args":["mcp","browser"],"command":"riggy"}}"#)
+        );
     }
 }
