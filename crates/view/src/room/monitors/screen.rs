@@ -189,14 +189,6 @@ impl Screen {
         self.cover(glass, style.shine.panel);
     }
 
-    /// Riggy's hologram has another colour now.
-    pub fn take_over(&mut self, glow: Color, style: &Style, painter: &mut Gd<Node>) {
-        if let Some(Shown::Agent { content, .. }) = self.shows.clone() {
-            let colour = Some(glow);
-            self.show(Some(Shown::Agent { content, colour }), style, painter);
-        }
-    }
-
     /// Takes over a new picture once it is drawn, and comes on or goes off.
     pub fn go_on(&mut self, style: &Style, delta: f32) {
         self.finish(style);

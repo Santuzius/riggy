@@ -13,26 +13,27 @@ use std::time::{Duration, Instant};
 use godot::classes::display_server::CursorShape;
 use godot::classes::window::{Flags, Mode};
 use godot::classes::{
-    Camera3D, Decal, DisplayServer, INode, InputEvent, InputEventKey, InputEventMouse,
-    InputEventMouseButton, InputEventMouseMotion, Node3D, OmniLight3D, RenderingServer,
-    ShaderMaterial, Window,
+    Camera3D, DisplayServer, INode, InputEvent, InputEventKey, InputEventMouse,
+    InputEventMouseButton, InputEventMouseMotion, Node3D, RenderingServer, ShaderMaterial, Window,
 };
 use godot::global::{Key, MouseButton};
 use godot::prelude::*;
+use riggy_domain::agent::Present;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Scheme, Surroundings};
-use riggy_domain::settings::{Change, Colours, RoomSettings, View, ViewSettings};
+use riggy_domain::settings::{Change, Colours, RoomSettings, Settings, View, ViewSettings};
 
 use self::camera::{Eye, Sight};
-use self::figure::Figure;
+use self::figure::{Figure, HOME_LAYER, SECOND_LAYER};
 use self::monitors::{Monitors, Shine, Style};
 use self::ride::Pose;
 use self::scene::{Scene, Spot};
 use self::settings::SettingsPicture;
 use self::surface::Surface;
-use crate::avatar::{Glow, Travel};
+use crate::avatar::{Glow, Performance, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, window_number};
 use crate::start;
 use crate::themes::theme;
@@ -51,9 +52,21 @@ const LOOKED_AROUND: Duration = Duration::from_millis(1500);
 const NOTCH: f32 = 0.2;
 /// How far Riggy reaches from its spot to all sides, with some air around it, in metres.
 const REACH: f32 = 0.75;
-/// The most agents that have places of their own in the room, and where the Riggies of the first ones float. The third one appears on its monitor.
-const PLACES: usize = 3;
-const FLOATING: [&str; 2] = ["home", "second"];
+/// Where the figures float. The room also has a console monitor for the remaining agent.
+const HOME: &str = "home";
+const SECOND: &str = "second";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Home,
+    Second,
+}
+
+struct Second {
+    agent: AgentProgram,
+    figure: Figure,
+    performance: Performance,
+}
 
 #[derive(GodotClass)]
 #[class(base = Node, init)]
@@ -63,18 +76,8 @@ pub struct RoomWindow {
     camera: OnEditor<Gd<Camera3D>>,
     #[export]
     figure: OnEditor<Gd<Node3D>>,
-    /// The lights for Riggy alone.
     #[export]
-    lights: OnEditor<Gd<Node3D>>,
-    /// Those with the light of the room.
-    #[export]
-    side_lights: OnEditor<Gd<Node3D>>,
-    /// The light that Riggy's hologram casts on the room, as bright as it is in the scene for the usual hologram.
-    #[export]
-    hologram_light: OnEditor<Gd<OmniLight3D>>,
-    /// Falls straight down from Riggy.
-    #[export]
-    shadow: OnEditor<Gd<Decal>>,
+    figure_scene: OnEditor<Gd<PackedScene>>,
     /// What a monitor shows of an agent's session.
     #[export]
     session_picture: OnEditor<Gd<PackedScene>>,
@@ -97,6 +100,7 @@ pub struct RoomWindow {
     eye: OnReady<Eye>,
     #[init(val = OnReady::manual())]
     riggy: OnReady<Figure>,
+    second: Option<Second>,
     #[init(val = OnReady::manual())]
     manager: OnReady<Box<dyn WindowManager>>,
     /// None if the room cannot be opened.
@@ -115,11 +119,11 @@ pub struct RoomWindow {
     /// The size the window has, and since when the user has left it alone.
     size: Vector2i,
     resized: Option<Instant>,
-    /// How many agents have a place in the room.
-    agents: usize,
+    /// How many agent monitors show a picture, including the first one's waiting ring.
+    active_monitors: usize,
     looked_around: Option<Instant>,
-    /// The user turns Riggy just now.
-    is_turned: bool,
+    /// Which Riggy the user turns just now.
+    turning: Option<Place>,
     locked: bool,
     /// The user has closed the window, and the core knows it.
     closing: bool,
@@ -142,14 +146,8 @@ impl INode for RoomWindow {
             Scene::furnished(own.clone())
         };
         let light = furnished.as_ref().map_or(1.0, Scene::riggy_light);
-        self.riggy.init(Figure::new(
-            self.figure.clone(),
-            self.lights.clone(),
-            light,
-            self.side_lights.clone(),
-            self.hologram_light.clone(),
-            self.shadow.clone(),
-        ));
+        self.riggy
+            .init(Figure::new(self.figure.clone(), light, HOME_LAYER));
         match furnished {
             Ok(scene) => {
                 let style = self.style();
@@ -184,9 +182,13 @@ impl INode for RoomWindow {
             monitors.go_on(delta);
         }
         self.eye.go_on(delta);
-        if let Some(home) = self.spot("home") {
-            let eye = self.eye.position();
+        let eye = self.eye.position();
+        if let Some(home) = self.spot(HOME) {
             self.riggy.go_on(home, eye, delta);
+        }
+        let spot = self.spot(SECOND);
+        if let (Some(second), Some(spot)) = (&mut self.second, spot) {
+            second.figure.go_on(spot, eye, delta);
         }
     }
 
@@ -197,10 +199,16 @@ impl INode for RoomWindow {
         let event = match event.try_cast::<InputEventMouseMotion>() {
             Ok(motion) => {
                 self.looked_around = Some(Instant::now());
-                if self.is_turned {
-                    return self.riggy.turn_by(motion.get_relative());
-                }
-                return self.point_at(motion.get_position());
+                let movement = motion.get_relative();
+                return match self.turning {
+                    Some(Place::Home) => self.riggy.turn_by(movement),
+                    Some(Place::Second) => {
+                        if let Some(second) = &mut self.second {
+                            second.figure.turn_by(movement);
+                        }
+                    }
+                    None => self.point_at(motion.get_position()),
+                };
             }
             Err(event) => event,
         };
@@ -278,7 +286,7 @@ impl Habitat for RoomWindow {
     }
 
     fn is_turned(&self) -> bool {
-        self.is_turned
+        self.turning == Some(Place::Home)
     }
 
     fn travel(&self) -> Travel {
@@ -307,6 +315,9 @@ impl Habitat for RoomWindow {
     }
 
     fn hear(&mut self, event: &Event) {
+        if let Event::Settings(settings) = event {
+            self.paint(|monitors, painter| monitors.dress(&settings.view, painter));
+        }
         if let Some(settings) = &mut self.settings {
             settings.panel().bind_mut().hear(event);
         }
@@ -328,22 +339,98 @@ impl Habitat for RoomWindow {
         {
             self.look_at(Sight::Room);
         }
-        let is_session = |content: &&Content| matches!(content, Content::Session(_));
-        let agents = contents.iter().filter(is_session).count().min(PLACES);
-        if agents != self.agents {
-            self.agents = agents;
+        let monitors = contents.len().max(1);
+        if monitors != self.active_monitors {
+            self.active_monitors = monitors;
             self.head_for_sight();
         }
     }
 
     fn light_up(&mut self, glow: Glow) {
-        if self.riggy.light_up(glow) {
-            self.paint(|monitors, painter| monitors.take_over(glow.colour, painter));
-        }
+        self.riggy.light_up(glow);
     }
 }
 
 impl RoomWindow {
+    /// The program that has a second figure, if the room has a spot for it.
+    pub fn show_second(
+        &mut self,
+        present: Option<&Present>,
+        settings: Option<&Settings>,
+        still: bool,
+    ) -> Option<AgentProgram> {
+        let next = present.and_then(|present| AgentProgram::further(&present.session.name));
+        let previous = self.second.as_ref().map(|second| second.agent);
+        if previous != next {
+            if let Some(second) = self.second.take() {
+                second.figure.remove();
+                if self.turning == Some(Place::Second) {
+                    self.turning = None;
+                }
+            }
+            if let (Some(agent), Some(spot)) = (next, self.spot(SECOND)) {
+                let strength = self.scene.as_ref().map_or(1.0, Scene::riggy_light);
+                let root = self.figure_scene.instantiate_as::<Node3D>();
+                {
+                    let mut parent = self.to_gd().upcast::<Node>();
+                    let _free = self.base_mut();
+                    parent.add_child(&root);
+                }
+                let mut figure = Figure::new(root, strength, SECOND_LAYER);
+                figure.go_on(spot, self.eye.position(), 0.0);
+                let performance = figure.performance();
+                self.second = Some(Second {
+                    agent,
+                    figure,
+                    performance,
+                });
+                if let Some(settings) = settings {
+                    self.dress_second(settings, still);
+                }
+            }
+            self.head_for_sight();
+        }
+        let second = self.second.as_mut()?;
+        second.performance.present(present);
+        Some(second.agent)
+    }
+
+    pub fn dress_second(&mut self, settings: &Settings, still: bool) {
+        if let Some(second) = &mut self.second {
+            second
+                .performance
+                .dress(settings.view.look_of(second.agent), still);
+        }
+    }
+
+    pub fn hear_second(&mut self, agent: AgentProgram, event: &Event) {
+        if let Some(second) = &mut self.second
+            && second.agent == agent
+        {
+            second.performance.hear(event);
+        }
+    }
+
+    pub fn advance_second(&mut self, now: u64, still: bool) -> i32 {
+        let Some(second) = &mut self.second else {
+            return 0;
+        };
+        let travel = self
+            .eye
+            .rotation()
+            .map_or_else(Travel::default, |camera| second.figure.travel(camera));
+        let glow = second.performance.advance(
+            now,
+            still || self.turning == Some(Place::Second),
+            travel,
+            None,
+            second.figure.brightness(),
+        );
+        second.figure.light_up(glow);
+        let lively = second.performance.is_lively();
+        self.frame_rate(lively)
+    }
+
     /// How large the user has made the window, once they are done with it.
     fn new_size(&mut self) -> Option<RoomSettings> {
         if self.resized?.elapsed() < SETTLED {
@@ -557,14 +644,19 @@ impl RoomWindow {
 
     /// The outlines of what the closest picture holds: the monitors of the agents and the Riggies next to them. Without an agent it is the same as with one.
     fn places(&self) -> Vec<Vector3> {
-        let agents = self.agents.max(1);
-        let surfaces = self.surfaces();
-        let monitors = surfaces.iter().take(agents).flat_map(Surface::corners);
-        let spots = FLOATING.iter().take(agents);
-        let riggies = spots.filter_map(|name| self.spot(name)).flat_map(|spot| {
-            [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
-                .map(|side| spot.place + side * REACH)
-        });
+        let monitors = self.monitors.iter().flat_map(Monitors::agent_surfaces);
+        let monitors = monitors
+            .take(self.active_monitors.max(1))
+            .flat_map(|surface| surface.corners());
+        let spots = [Some(HOME), self.second.as_ref().map(|_| SECOND)];
+        let riggies = spots
+            .into_iter()
+            .flatten()
+            .filter_map(|name| self.spot(name))
+            .flat_map(|spot| {
+                [Vector3::LEFT, Vector3::RIGHT, Vector3::UP, Vector3::DOWN]
+                    .map(|side| spot.place + side * REACH)
+            });
         monitors.chain(riggies).collect()
     }
 
@@ -597,7 +689,24 @@ impl RoomWindow {
             }
             MouseButton::RIGHT => {
                 let (from, along) = self.eye.ray(button.get_position());
-                self.is_turned = pressed && self.riggy.is_hit(from, along);
+                self.turning = if pressed {
+                    let home = self
+                        .riggy
+                        .hit(from, along)
+                        .map(|distance| (distance, Place::Home));
+                    let second = self.second.as_ref().and_then(|second| {
+                        second
+                            .figure
+                            .hit(from, along)
+                            .map(|distance| (distance, Place::Second))
+                    });
+                    home.into_iter()
+                        .chain(second)
+                        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+                        .map(|(_, place)| place)
+                } else {
+                    None
+                };
             }
             MouseButton::WHEEL_UP if pressed => self.zoom(NOTCH),
             MouseButton::WHEEL_DOWN if pressed => self.zoom(-NOTCH),

@@ -5,7 +5,9 @@ mod session;
 
 use godot::classes::{MeshInstance3D, Texture2D};
 use godot::prelude::*;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::monitors::Content;
+use riggy_domain::settings::ViewSettings;
 
 use self::screen::{Screen, Shown};
 pub use self::screen::{Shine, Style};
@@ -15,8 +17,8 @@ pub struct Monitors {
     agents: Vec<Screen>,
     settings: Option<Screen>,
     style: Style,
-    /// The colour of Riggy's hologram.
-    glow: Color,
+    contents: Vec<Content>,
+    colours: [Color; AgentProgram::ALL.len()],
 }
 
 impl Monitors {
@@ -37,7 +39,8 @@ impl Monitors {
             agents,
             settings,
             style,
-            glow: Color::BLACK,
+            contents: Vec::new(),
+            colours: [Color::BLACK; AgentProgram::ALL.len()],
         }
     }
 
@@ -50,6 +53,10 @@ impl Monitors {
         self.screens().map(Screen::surface).collect()
     }
 
+    pub fn agent_surfaces(&self) -> impl Iterator<Item = Surface> + '_ {
+        self.agents.iter().map(Screen::surface)
+    }
+
     /// Whether this monitor has something to show.
     pub fn is_on(&self, number: usize) -> bool {
         self.screens().nth(number).is_some_and(Screen::is_on)
@@ -60,17 +67,44 @@ impl Monitors {
         first_hit(&self.surfaces(), from, along).filter(|&number| self.is_on(number))
     }
 
-    /// Gives every monitor for agents its content and switches the others off. The first one is Riggy's and has its colour. The pictures appear a moment later; `painter` holds them until then.
+    /// Gives every monitor for agents its content and switches the others off. The pictures appear a moment later; `painter` holds them until then.
     pub fn fill(&mut self, contents: &[Content], painter: &mut Gd<Node>) {
-        let colours = std::iter::once(Some(self.glow)).chain(std::iter::repeat(None));
-        let shown = contents.iter().zip(colours).map(|(content, colour)| {
-            Some(Shown::Agent {
-                content: content.clone(),
-                colour,
-            })
+        self.contents = contents.to_vec();
+        self.redraw(painter);
+    }
+
+    /// The ring on each monitor takes the hologram colour of its agent.
+    pub fn dress(&mut self, view: &ViewSettings, painter: &mut Gd<Node>) {
+        self.colours = AgentProgram::ALL.map(|agent| {
+            let colour = if agent.is_first() {
+                view.look.holo_color
+            } else {
+                view.look_of(agent).holo_color
+            };
+            let [r, g, b] = colour.channels();
+            Color::from_rgb(r, g, b)
         });
-        let shown = shown.chain(std::iter::repeat_with(|| None));
-        for (screen, shown) in self.agents.iter_mut().zip(shown) {
+        self.redraw(painter);
+    }
+
+    fn redraw(&mut self, painter: &mut Gd<Node>) {
+        for (number, screen) in self.agents.iter_mut().enumerate() {
+            let shown = self.contents.get(number).map(|content| {
+                let program = match content {
+                    Content::Nobody => AgentProgram::ClaudeCode,
+                    Content::Session(session) => {
+                        AgentProgram::named(&session.name).unwrap_or(AgentProgram::ClaudeCode)
+                    }
+                };
+                let colour = AgentProgram::ALL
+                    .iter()
+                    .position(|&agent| agent == program)
+                    .map(|index| self.colours[index]);
+                Shown::Agent {
+                    content: content.clone(),
+                    colour,
+                }
+            });
             screen.show(shown, &self.style, painter);
         }
     }
@@ -95,14 +129,6 @@ impl Monitors {
         self.style = style;
         for screen in self.agents.iter_mut().chain(&mut self.settings) {
             screen.restyle(&self.style, painter);
-        }
-    }
-
-    /// Riggy's hologram has another colour now.
-    pub fn take_over(&mut self, glow: Color, painter: &mut Gd<Node>) {
-        self.glow = glow;
-        if let Some(screen) = self.agents.first_mut() {
-            screen.take_over(glow, &self.style, painter);
         }
     }
 

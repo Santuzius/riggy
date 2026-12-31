@@ -1,6 +1,6 @@
 //! The root of the scene: listens to the core and passes its events on.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use godot::classes::viewport::Msaa;
@@ -12,13 +12,14 @@ use riggy_domain::agent::Present;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::look::Look;
 use riggy_domain::messages::{Event, Offer, Request};
+use riggy_domain::monitors::room_places;
 use riggy_domain::ports::CoreLink;
 use riggy_domain::settings::{Settings, View};
-use riggy_domain::speech::Loudness;
 
-use crate::avatar::AvatarRig;
+use crate::avatar::{AvatarRig, Performance};
 use crate::habitat::{Habitat, draw_at};
 use crate::mascot::MascotWindow;
+use crate::room::RoomWindow;
 use crate::start;
 
 #[derive(GodotClass)]
@@ -30,11 +31,12 @@ struct Stage {
     avatar: OnEditor<DynGd<Node3D, dyn AvatarRig>>,
     #[export]
     habitat: OnEditor<DynGd<Node, dyn Habitat>>,
-    /// The room leaves this empty and still shows the most recent agent.
+    /// Only the desktop gives the further agents a window of their own.
     #[export]
     desktop_mascot: Option<Gd<PackedScene>>,
     #[init(val = OnReady::manual())]
     first: OnReady<Performer>,
+    room: Option<Gd<RoomWindow>>,
     /// The mascots of the agents beside the first. One stays until it has left the desktop.
     further: BTreeMap<AgentProgram, DesktopPerformer>,
     /// What they show; only connected agents have an entry.
@@ -52,6 +54,7 @@ impl INode3D for Stage {
     fn ready(&mut self) {
         self.first
             .init(Performer::new(self.avatar.clone(), self.habitat.clone()));
+        self.room = self.habitat.clone().into_gd().try_cast().ok();
         match start::core_link() {
             Ok(link) => self.link = Some(link),
             Err(err) => self.leave(&err.to_string()),
@@ -70,6 +73,9 @@ impl INode3D for Stage {
         let now = now.map_or(0, |time| time.as_millis() as u64);
         let (mut rate, mut requests) = self.first.advance(now, self.still);
         let first_gone = self.first.is_gone();
+        if let Some(room) = &mut self.room {
+            rate = rate.max(room.bind_mut().advance_second(now, self.still));
+        }
         for performer in self.further.values_mut() {
             let (its_rate, changes) = performer.actor.advance(now, self.still);
             rate = rate.max(its_rate);
@@ -100,6 +106,19 @@ impl Stage {
     fn show(&mut self, event: Event) {
         match event {
             Event::Shown(programs) => {
+                if let Some(room) = &mut self.room {
+                    let [first, second, _] = room_places(&programs);
+                    self.first.present(first);
+                    let shown =
+                        room.bind_mut()
+                            .show_second(second, self.settings.as_deref(), self.still);
+                    if let Some(Speaker::Further(agent)) = self.speaker
+                        && shown != Some(agent)
+                    {
+                        self.speaker = None;
+                    }
+                    return;
+                }
                 let desktop = self.desktop_mascot.is_some();
                 let mut first = None;
                 let mut presents = BTreeMap::new();
@@ -147,7 +166,9 @@ impl Stage {
                 if spoken.is_some() {
                     let agent = program.as_deref().and_then(AgentProgram::further);
                     let agent = agent.filter(|agent| {
-                        self.presents.contains_key(agent) && self.further.contains_key(agent)
+                        self.room.is_some()
+                            || (self.presents.contains_key(agent)
+                                && self.further.contains_key(agent))
                     });
                     self.speaker = Some(agent.map_or(Speaker::First, Speaker::Further));
                 }
@@ -172,7 +193,9 @@ impl Stage {
         match self.speaker {
             Some(Speaker::First) => self.first.hear(event),
             Some(Speaker::Further(agent)) => {
-                if let Some(performer) = self.further.get_mut(&agent) {
+                if let Some(room) = &mut self.room {
+                    room.bind_mut().hear_second(agent, event);
+                } else if let Some(performer) = self.further.get_mut(&agent) {
                     performer.actor.hear(event);
                 }
             }
@@ -184,6 +207,9 @@ impl Stage {
         if let Some(settings) = &self.settings {
             let look = settings.view.look.clone();
             self.first.settle(settings, look, !self.asleep, self.still);
+            if let Some(room) = &mut self.room {
+                room.bind_mut().dress_second(settings, self.still);
+            }
         }
         self.settle_further();
     }
@@ -278,20 +304,15 @@ impl DesktopPerformer {
 }
 
 struct Performer {
-    avatar: DynGd<Node3D, dyn AvatarRig>,
+    performance: Performance,
     habitat: DynGd<Node, dyn Habitat>,
-    /// How loud the voice will be; the core knows it a little before it is heard.
-    voice: VecDeque<Loudness>,
-    present: Option<Present>,
 }
 
 impl Performer {
     fn new(avatar: DynGd<Node3D, dyn AvatarRig>, habitat: DynGd<Node, dyn Habitat>) -> Self {
         Self {
-            avatar,
+            performance: Performance::new(avatar),
             habitat,
-            voice: VecDeque::new(),
-            present: None,
         }
     }
 
@@ -300,68 +321,46 @@ impl Performer {
     }
 
     fn present(&mut self, present: Option<&Present>) {
-        // Changes to another program must not restart this avatar's mood or bubble.
-        if self.present.as_ref() != present {
-            self.present = present.cloned();
+        if self.performance.present(present) {
             self.habitat.dyn_bind_mut().present(present);
-            self.avatar.dyn_bind_mut().work_for(present);
         }
     }
 
     fn hear(&mut self, event: &Event) {
-        self.habitat.dyn_bind_mut().hear(event);
-        match event {
-            Event::Monitors(contents) => self.habitat.dyn_bind_mut().fill_monitors(contents),
-            Event::Speaking { spoken, .. } => self.speak(spoken.is_some()),
-            Event::Loudness { moment, .. } => self.voice.push_back(*moment),
-            _ => {}
+        let mut habitat = self.habitat.dyn_bind_mut();
+        habitat.hear(event);
+        if let Event::Monitors(contents) = event {
+            habitat.fill_monitors(contents);
         }
+        self.performance.hear(event);
     }
 
-    fn speak(&mut self, speaking: bool) {
-        let mut avatar = self.avatar.dyn_bind_mut();
-        avatar.speak(speaking);
-        if !speaking {
-            self.voice.clear();
-            avatar.hear_voice(0.0);
-        }
-    }
-
-    fn settle(&mut self, settings: &Settings, mut look: Look, wanted: bool, still: bool) {
+    fn settle(&mut self, settings: &Settings, look: Look, wanted: bool, still: bool) {
         let view = &settings.view;
         let mut habitat = self.habitat.dyn_bind_mut();
         if wanted && habitat.suits(view.shown) {
-            if still {
-                look.movement = 0.0;
-            }
-            self.avatar.dyn_bind_mut().dress(&look);
+            self.performance.dress(look, still);
             habitat.show(view);
         } else {
             habitat.leave();
-            drop(habitat);
-            self.speak(false);
+            self.performance.speak(false);
         }
     }
 
     fn advance(&mut self, now: u64, still: bool) -> (i32, Vec<Request>) {
         let mut habitat = self.habitat.dyn_bind_mut();
-        let mut avatar = self.avatar.dyn_bind_mut();
-        let mut heard = None;
-        while self.voice.front().is_some_and(|voice| voice.at <= now) {
-            heard = self.voice.pop_front();
-        }
-        if let Some(voice) = heard {
-            avatar.hear_voice(voice.level);
-        }
-        let rate = habitat.frame_rate(avatar.is_lively());
-        avatar.hold_still(still || habitat.is_turned());
-        avatar.travel(habitat.travel());
-        avatar.notice(habitat.noticed());
-        avatar.see_light(habitat.brightness());
-        if avatar.is_on_course() {
+        let rate = habitat.frame_rate(self.performance.is_lively());
+        let glow = self.performance.advance(
+            now,
+            still || habitat.is_turned(),
+            habitat.travel(),
+            habitat.noticed(),
+            habitat.brightness(),
+        );
+        if self.performance.is_on_course() {
             habitat.set_off();
         }
-        habitat.light_up(avatar.glow());
+        habitat.light_up(glow);
         (rate, habitat.requests())
     }
 }

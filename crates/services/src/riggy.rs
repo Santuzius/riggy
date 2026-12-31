@@ -178,13 +178,15 @@ impl Riggy {
     fn joined(&self, more: Option<Event>) -> Receiver<Event> {
         let settings = self.settings.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
+        let programs = sessions.programs();
+        let contents = sessions.contents(&programs);
         let mut present = vec![
             Event::Settings(Box::new(settings.clone())),
             Event::Asleep(self.sleep.lock().unwrap().is_deep()),
             Event::Words(self.store.words(settings.speech.model)),
             Event::Offer(Box::new(self.offer.lock().unwrap().clone())),
-            Event::Shown(sessions.programs()),
-            Event::Monitors(sessions.contents()),
+            Event::Shown(programs),
+            Event::Monitors(contents),
         ];
         present.extend(more);
         self.audience.joined(present)
@@ -682,16 +684,18 @@ impl Riggy {
     fn change_sessions(&self, change: impl FnOnce(&mut Sessions)) {
         let is_in_sight = self.is_in_sight();
         let mut sessions = self.sessions.lock().unwrap();
-        let before = (sessions.programs(), sessions.contents());
+        let before = sessions.programs();
+        let old_contents = sessions.contents(&before);
         change(&mut sessions);
         if is_in_sight {
             sessions.see();
         }
-        let (present, contents) = (sessions.programs(), sessions.contents());
-        if present != before.0 {
+        let present = sessions.programs();
+        let contents = sessions.contents(&present);
+        if present != before {
             self.audience.tell(&Event::Shown(present));
         }
-        if contents != before.1 {
+        if contents != old_contents {
             self.audience.tell(&Event::Monitors(contents));
         }
     }

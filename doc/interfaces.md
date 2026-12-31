@@ -156,9 +156,9 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 | drag Riggy with the right button | turns it; beside Riggy the button does nothing |
 | close the window | puts Riggy to sleep, like a click on the tray icon |
 
-The large monitor shows the agent that spoke last: its name, state and last message. While no agent is connected, it shows Riggy's ring. The other monitors are off until every agent has a Riggy of its own; `MONITORS` in `services/src/sessions.rs` says how many are in use.
+The right back monitor shows Claude Code's name, state and last message. It shows the first Riggy's ring while it has no session to show. The left back monitor shows Codex while it has a session, or OpenCode while Codex is away. The second Riggy follows that monitor and leaves when neither program has a session. When both programs are present, OpenCode's session appears on the right console monitor.
 
-The ring in front of the agent's name and the line below it have the colour of Riggy's hologram: this is the agent that Riggy shows. The colour of the state is on the right.
+The ring in front of the agent's name and the line below it have that agent's hologram colour. The colour of the state is on the right.
 
 ## Awake and asleep
 While Riggy sleeps, its process waits without a voice and without a view. The settings stay as they are: they say what Riggy does while it is awake.

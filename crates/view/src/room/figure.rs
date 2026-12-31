@@ -6,7 +6,7 @@ use godot::prelude::*;
 use riggy_domain::light::{SideLight, brightness};
 
 use super::scene::Spot;
-use crate::avatar::{Glow, Lights, SideLights, Travel};
+use crate::avatar::{AvatarRig, Glow, Lights, Performance, SideLights, Travel};
 use crate::motion::{Glide, Turn};
 
 /// How fast it floats to another spot and turns to the user.
@@ -14,12 +14,14 @@ const FLOAT_RATE: f32 = 2.5;
 /// The radius of its round body without the antennas, in its own size.
 const BODY: f32 = 0.9;
 
-/// Riggy is on a layer of its own: its lights leave the room alone, and that of its hologram does not shine on itself.
-const LAYER: u32 = 2;
+/// Each Riggy is on a layer of its own: its lights leave the room and the other Riggy alone. Layer 4 is for the monitors.
+pub const HOME_LAYER: u32 = 2;
+pub const SECOND_LAYER: u32 = 8;
 /// How much brighter its lights are than on the desktop, because the picture of the room is darkened (`tonemap_exposure` in `rooms/space.tscn`).
 const BRIGHTER: f32 = 1.0 / 0.55;
 
 pub struct Figure {
+    root: Gd<Node3D>,
     node: Gd<Node3D>,
     /// The lights it has on the desktop too. As there, they stay where they are for the user, however Riggy is turned.
     lights: Gd<Node3D>,
@@ -42,22 +44,21 @@ pub struct Figure {
 }
 
 impl Figure {
-    /// `strength` is how strong its lights are in this room, compared with a dark desktop. `light` is as bright as in the scene for the usual hologram.
-    pub fn new(
-        node: Gd<Node3D>,
-        lights: Gd<Node3D>,
-        strength: f32,
-        side_lights: Gd<Node3D>,
-        light: Gd<OmniLight3D>,
-        shadow: Gd<Decal>,
-    ) -> Self {
-        put_on_layer(&node.clone().upcast(), LAYER);
+    /// `strength` is how strong its lights are in this room, compared with a dark desktop.
+    pub fn new(root: Gd<Node3D>, strength: f32, layer: u32) -> Self {
+        let node = root.get_node_as::<Node3D>("Riggy");
+        let lights = root.get_node_as::<Node3D>("Lights");
+        let side_lights = root.get_node_as::<Node3D>("SideLights");
+        let light = root.get_node_as::<OmniLight3D>("HologramLight");
+        let shadow = root.get_node_as::<Decal>("Shadow");
+        put_on_layer(&node.clone().upcast(), layer);
         let mut own = Lights::below(&lights, None);
-        own.aim_at_layer(LAYER);
+        own.aim_at_layer(layer);
         own.set_strength(strength * BRIGHTER);
         let mut side_shining = SideLights::below(&side_lights);
-        side_shining.aim_at_layer(LAYER);
+        side_shining.aim_at_layer(layer);
         Self {
+            root,
             node,
             lights,
             side_lights,
@@ -71,6 +72,20 @@ impl Figure {
             facing: None,
             turn: Turn::default(),
         }
+    }
+
+    pub fn performance(&self) -> Performance {
+        let avatar = self
+            .node
+            .clone()
+            .try_dynify::<dyn AvatarRig>()
+            .expect("Riggy implements AvatarRig");
+        Performance::new(avatar)
+    }
+
+    pub fn remove(mut self) {
+        self.root.hide();
+        self.root.queue_free();
     }
 
     /// Lets it float to its spot and look at the user, whose eye is there.
@@ -142,30 +157,34 @@ impl Figure {
         Travel::Hovering(speed)
     }
 
-    /// Whether a ray meets Riggy itself, not just the room around it. `along` has the length 1.
-    pub fn is_hit(&self, from: Vector3, along: Vector3) -> bool {
+    /// How far along a ray Riggy itself is hit. `along` has the length 1.
+    pub fn hit(&self, from: Vector3, along: Vector3) -> Option<f32> {
         let radius = BODY * self.node.get_scale().x;
-        hits_ball(from, along, self.node.get_global_position(), radius)
+        hit_ball(from, along, self.node.get_global_position(), radius)
     }
 
-    /// Its hologram gives off this light. Returns whether that is another one than before.
-    pub fn light_up(&mut self, glow: Glow) -> bool {
+    /// Its hologram gives off this light.
+    pub fn light_up(&mut self, glow: Glow) {
         if glow == self.glow {
-            return false;
+            return;
         }
         self.glow = glow;
         self.light.set_color(glow.colour);
         self.light
             .set_param(Param::ENERGY, self.energy * glow.strength);
-        true
     }
 }
 
-/// Whether a ray meets a ball in front of it. `along` has the length 1.
-fn hits_ball(from: Vector3, along: Vector3, middle: Vector3, radius: f32) -> bool {
+/// The first hit of a ray on a ball. `along` has the length 1.
+fn hit_ball(from: Vector3, along: Vector3, middle: Vector3, radius: f32) -> Option<f32> {
     let way = middle - from;
     let ahead = way.dot(along);
-    ahead > 0.0 && (way - along * ahead).length() <= radius
+    let offset = radius * radius - (way - along * ahead).length_squared();
+    if offset < 0.0 {
+        return None;
+    }
+    let half = offset.sqrt();
+    (ahead + half >= 0.0).then_some((ahead - half).max(0.0))
 }
 
 /// Everything that can be seen below `node`.
@@ -187,9 +206,9 @@ mod tests {
         let eye = Vector3::new(0.0, 1.0, 0.0);
         let middle = Vector3::new(4.0, 1.0, 0.0);
         let towards = |y: f32| Vector3::new(4.0, y, 0.0).normalized();
-        assert!(hits_ball(eye, towards(0.0), middle, 0.5));
-        assert!(hits_ball(eye, towards(0.49), middle, 0.5));
-        assert!(!hits_ball(eye, towards(0.52), middle, 0.5));
-        assert!(!hits_ball(eye, -towards(0.0), middle, 0.5));
+        assert_eq!(hit_ball(eye, towards(0.0), middle, 0.5), Some(3.5));
+        assert!(hit_ball(eye, towards(0.49), middle, 0.5).is_some());
+        assert!(hit_ball(eye, towards(0.52), middle, 0.5).is_none());
+        assert!(hit_ball(eye, -towards(0.0), middle, 0.5).is_none());
     }
 }

@@ -190,7 +190,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] The landing pad goes.
 		- [x] Two monitors of the present size side by side on the back wall instead of one in its middle: the right one for the first agent, the left one for the second.
 		- [x] The light of Riggy's hologram is mirrored only on Riggy's own body, nowhere else in the room. Its soft glow on the walls stays.
-		- [ ] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
+		- [x] The first Riggy hovers to the right of its monitor, the second one to the left of its own.
 			- [x] Space for the second Riggy: the console wall stands half a metre further to the left, which opens no gap, so the corner is as wide as the one on the right. Tested in pictures with two Riggies.
 		- [ ] The third agent has only the console monitor next to the back wall. Its Riggy does not hover in the room but appears in a square in the lower right corner of the monitor, about a fifth of its width, as in a video call.
 		- [x] Monitors
@@ -392,7 +392,9 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Two MCP clients took turns speaking through a test core with a silent audio sink in the invisible Plasma session. Tested closing just Codex's bubble, zooming and moving its mascot, disconnecting it during speech, and reconnecting it at its saved place. Checked a picture of both mascots.
 		- [x] Measured two 400-pixel mascots in the invisible Plasma session on Intel UHD Graphics (CML GT2). In the 8-second idle samples, the second mascot added 6 to 7 percentage points of render-engine time and about 3 MiB of proportional memory.
 		- [x] Tray: each Riggy has an icon in its hologram colour and names its agent and state. The first stays and Codex's icon leaves with its last session. With the view off, the speaking ring dims and brightens with the voice. The tray switches apply to both. Tested in isolated Plasma with each voice, with the mascots open and closed, with Codex disconnecting during speech, and with a change to its hologram colour.
-		- [ ] Room, after 6 and 7: the second Riggy stands at the left corner, where there is space for it already, and the monitor there shows its agent. The third gets a place and a monitor too.
+		- [x] Room, after 6 and 7: the second Riggy stands at the left corner and the monitor there shows its agent. Codex has priority for that place. When both further agents are present, OpenCode appears on the console monitor.
+			- Built by Codex (GPT-6.2 Sol, High) as an employee, in about 15 minutes, from one written task. Checked in the code, in pictures (wide and tall; one agent, two agents, after leaving) and with the full check. The movement with a real voice is not checked yet.
+			- The third Riggy, on its monitor, is still open: step 7, "The third agent has only the console monitor".
 	6. [ ] Delegation: an agent hands a task to another agent program (user, 2026-12-31), before the rest of this step. Simple tasks go to the free DeepSeek V4.1 Flash in OpenCode, medium ones to Codex, so that the main agent's limit lasts longer. OpenCode says that the provider of this free model [keeps no data and does not train on it](https://opencode.ai/docs/console/models/); it is free for a limited time.
 		- [x] The way (user): the user starts each employee in a thread of its own in Zed, sees what it does and can step in. The employees register with Riggy, wait for tasks and report through MCP.
 		- [x] MCP server `riggy-agents`, off by default like every new server: `wait_for_task` and `report_progress` for the employees, `list_employees`, `send_task` and `wait_for_reports` for the employer. An employee cannot send tasks itself. A task that got lost, as when the user interrupts the employee, comes again, and the employer learns when an employee leaves before it is done.
