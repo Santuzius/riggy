@@ -14,7 +14,8 @@ use super::{Connect, Core, Present, Tools, codes, language, text};
 
 /// When and how an agent speaks.
 const SPEAKING: &str = include_str!("instructions.md");
-const REPORTING: &str = include_str!("reporting.md");
+const WHILE_WORKING: &str = include_str!("while_working.md");
+const ONLY_FIRST_AND_LAST: &str = include_str!("only_first_and_last.md");
 const COMPACTING: &str = include_str!("compacting.md");
 const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
 const THINKING: &str = include_str!("thinking.md");
@@ -115,7 +116,14 @@ fn instructions(settings: &Settings) -> Option<String> {
     let agents = &settings.agents;
     let parts = [
         (agents.instructions, SPEAKING),
-        (agents.report_at_once, REPORTING),
+        (
+            agents.instructions && agents.speak_while_working,
+            WHILE_WORKING,
+        ),
+        (
+            agents.instructions && !agents.speak_while_working,
+            ONLY_FIRST_AND_LAST,
+        ),
         (agents.compacting != Compacting::Off, COMPACTING),
         (
             agents.compacting == Compacting::SuggestAloud,
@@ -316,15 +324,26 @@ mod tests {
         let mut settings = Settings::default();
         assert_eq!(
             instructions(&settings).unwrap(),
-            [SPEAKING, REPORTING, COMPACTING, THINKING, GREETING].join("\n")
+            [SPEAKING, WHILE_WORKING, COMPACTING, THINKING, GREETING].join("\n")
+        );
+        settings.agents.speak_while_working = false;
+        assert_eq!(
+            instructions(&settings).unwrap(),
+            [
+                SPEAKING,
+                ONLY_FIRST_AND_LAST,
+                COMPACTING,
+                THINKING,
+                GREETING
+            ]
+            .join("\n")
         );
         settings.start.with_greeting = false;
         settings.agents.instructions = false;
         assert_eq!(
             instructions(&settings).unwrap(),
-            [REPORTING, COMPACTING, THINKING].join("\n")
+            [COMPACTING, THINKING].join("\n")
         );
-        settings.agents.report_at_once = false;
         settings.agents.compacting = Compacting::SuggestAloud;
         assert_eq!(
             instructions(&settings).unwrap(),
@@ -341,7 +360,9 @@ mod tests {
     fn no_agent_gets_only_a_part_of_the_instructions() {
         let mut all = Settings::default();
         all.agents.compacting = Compacting::SuggestAloud;
-        let all = instructions(&all).unwrap();
-        assert!(all.chars().count() < LONGEST);
+        for speak_while_working in [true, false] {
+            all.agents.speak_while_working = speak_while_working;
+            assert!(instructions(&all).unwrap().chars().count() < LONGEST);
+        }
     }
 }

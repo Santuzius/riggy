@@ -343,8 +343,8 @@ pub enum VoiceModel {
 pub struct AgentSettings {
     /// When and how to speak; off for users who write their own instructions.
     pub instructions: bool,
-    /// To say what comes next right after every message of the user, so that Riggy never shows an old state.
-    pub report_at_once: bool,
+    /// To speak the messages between the first and the final one as well.
+    pub speak_while_working: bool,
     /// To name another thinking level when the kind of work changes.
     pub suggest_thinking: bool,
     pub compacting: Compacting,
@@ -354,7 +354,7 @@ impl Default for AgentSettings {
     fn default() -> Self {
         Self {
             instructions: true,
-            report_at_once: true,
+            speak_while_working: true,
             suggest_thinking: true,
             compacting: Compacting::Suggest,
         }

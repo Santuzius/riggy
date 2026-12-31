@@ -259,7 +259,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	5. [x] `RIGGY_STILL` lets Riggy stand still in its default pose, for test pictures that can be compared.
 	6. [x] Option "Light from the desktop" on the page "View", off by default: Riggy also gets soft light from the sides in the colours of what is next to it on the screen, as behind some TVs. On Plasma through KWin's `CaptureArea` (no dialog, no symbol for screen sharing), hidden on desktops without it. Only average colours are used, no picture is kept.
 	7. [x] The lamps of the room light Riggy too: Blender measures the light at each of its spots, and Riggy gets it from the sides in the same way (`room_light` in the layout). Its own lights are weaker there in return.
-	8. [x] Agents say what they are going to do right after every message of the user, so that Riggy does not go on showing "done" or "question" while they work. Switch "Report right away" on the page "Agents", on by default, since small models may have trouble with it.
+	8. [x] Agents say what they are going to do right after every message of the user, so that Riggy does not go on showing "done" or "question" while they work. This is part of "How to speak" since point 11.51.
 	9. [x] 30 seconds after `done`, `question` or `plan` Riggy itself is idle, or shows another agent that still works. The monitor keeps the state and the last message.
 	10. [x] Text bubble above the mascot with what an agent says, for 30 seconds. It follows Riggy, moves below it where there is no space above, and lets clicks through. Switch "Text bubbles", on by default, and slider "Text size" on the page "View".
 	11. [x] "Good moments to compact" on the page "Agents" has a third choice, "Write and say it": the agent mentions the good moment in the spoken text of its message too, which is also what the bubble shows.
@@ -337,6 +337,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	48. [x] Strength of the voice effect, from 25 to 150 %, kept for each effect: a slider below "Voice effect" on the page "Speech". At 100 % the effects sound as before.
 	49. [x] The Riggy on the page "Avatar" gets the light of a light or dark ground like the one on the desktop, from the same code (`avatar/studio.rs`). It has a rotation of its own, seen a little from the side at first. It floats on, since "Movement in place" is set on this page, but does not follow the pointer.
 	50. [x] Each voice model has word lists of its own, both the default one and the user's, since the two read words differently. The page "Word list" shows those of the chosen model.
+	51. [x] Switch "Speak while working" on the page "Agents", on by default: whether agents also speak the messages between the first and the last one, such as a change of plan. The first and the last message, questions and plans are always spoken. It replaces "Report right away".
 		- [x] `default_words_small.toml` begins empty. The author fills and commits it, like the list for the large model.
 12. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
