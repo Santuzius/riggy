@@ -67,8 +67,8 @@ And those of the adapters:
 | `agent_browser.rs` | starts the agent browser through agent-web-renderer, brings it to the front, opens pages in it, and reads and changes its settings, which agent-web-renderer keeps |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
-| `files/` | folders, settings and word list, the pack with the room |
-| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
+| `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
+| `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
@@ -80,8 +80,8 @@ Each gap is a trait or a manifest without unused code behind it:
 | Gap | Now | Later |
 |---|---|---|
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
-| Agent sessions with an ID and a name | the core sends one state per program, the shared avatar shows the first | one Riggy per agent program, later per session, with role, avatar and monitor |
-| `AgentEvents` | `speak` and `show_page` of the MCP servers | ACP proxy, hooks |
+| Agent sessions with an ID and a name | the core sends one state per program; on the desktop each agent program has its own Riggy, in the room the shared avatar shows the first | one Riggy per agent program in the room too, later per session, with role, avatar and monitor |
+| `AgentEvents` | `speak` and `show_page` of the MCP servers, and what `riggy-agents` tells | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | not built | any program on a monitor |
 | `CoreLink` | socket | same process on Android |

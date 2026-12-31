@@ -2,7 +2,7 @@
 
 How agents, users and other programs reach Riggy.
 
-Each of the three servers below has a switch in the settings, kept as `speaking`, `browsing` and `library` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name the first two, as after an update from 0.13, they are on. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
+Each of the four servers below has a switch in the settings, kept as `speaking`, `browsing`, `library` and `delegating` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name a switch, as after an update from 0.13, `speaking` and `browsing` are on, `library` and `delegating` off. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
 
 ## For agents: the voice
 `riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
@@ -16,7 +16,7 @@ Each of the three servers below has a switch in the settings, kept as `speaking`
 
 It returns at once with "Delivered." if the user can hear the text or read it, in a bubble or on a monitor of the room, and otherwise with "Not delivered."; how they get it is their choice, so the agent only learns a reason if it can do something about it. The state is taken over in both cases. The agent's session starts with its first call and ends with its connection. 30 seconds after `question`, `plan` or `done` Riggy shows another agent that still works, and without one it is idle, with a small question mark, sheet or tick in the corner of its hologram, while the monitor and the tray keep the state and the last message; `working` and `waiting` stay until the agent says something else. While an agent waits, Riggy shows a clock for 20 to 30 seconds, is idle with a small clock for 15 to 30 seconds, and then plays games with itself, each for one to three minutes and to the end of a round. The core remembers which messages came while a view was open: when Riggy appears at another place, it only hints at those with the small sign, without a bubble. The 30 seconds count from the moment the user could see the message.
 
-Riggy uses the name the client sends when it opens its MCP connection to choose a voice. In Settings → Speech, "Claude Code" and "Codex" each have a voice selector, tempo, effects and a Listen button. Each starts with the default settings. Changing any of these controls gives that agent its own settings, while Reset makes it follow the default again. The voice model, pause between texts and audio dimming are shared. Command-line speech and other agents use the default voice. The separate settings are saved under `[agent_voices.claude_code]` and `[agent_voices.codex]` in `settings.toml`.
+Riggy uses the name the client sends when it opens its MCP connection to choose a voice. In Settings → Speech, "Claude Code", "Codex" and "OpenCode" each have a voice selector, tempo, effects and a Listen button. Each starts with the default settings. Changing any of these controls gives that agent its own settings, while Reset makes it follow the default again. The voice model, pause between texts and audio dimming are shared. Command-line speech and other agents use the default voice. The separate settings are saved under `[agent_voices.claude_code]`, `[agent_voices.codex]` and `[agent_voices.opencode]` in `settings.toml`.
 
 The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. All parts together have to stay below 4,096 characters, since Claude Code cuts off the rest. The first paragraph has to stand alone within 246 characters: Codex 0.179 shows its model no more than that until the model has loaded a tool of the server, and gives it the whole text only then. The same goes for the other servers.
 
@@ -132,6 +132,8 @@ The mascots of Codex and OpenCode have the look of the first one except for two 
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them and can be turned with the right mouse button; that turns only this one and is not kept |
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
 | Agents | which servers agents can use, and what Riggy tells them |
+| Skills | the section in the agents' rules, the folder of the user's skills, when agents get each skill, and the entries for the library |
+| Browser | web pages for agents, which browser they use, signing in, hiding it from the taskbar, its extensions, and the entries for the browser server |
 | Start | whether Riggy wakes with a greeting and with the first agent, start at login |
 | About | version, authors and licenses |
 
@@ -175,14 +177,14 @@ The first agent starts Riggy if it does not run, and so does the login if that i
 
 ## Tray icons
 
-The first icon stays in the tray. Codex has its own icon from its first message until its last session disconnects. The tooltip shows what the agent is doing and which voice it uses.
+The first icon stays in the tray. Codex and OpenCode each have an icon of their own from their first message until their last session disconnects. The tooltip shows what the agent is doing and which voice it uses.
 
 | Part | Filled | Only an outline |
 |---|---|---|
 | ring, in the agent's hologram colour | speech is on | speech is off |
 | dot, white on a dark panel and dark on a light one | the mascot or the window is open | no view is open |
 
-When the agent has no view open, its ring dims and brightens with the loudness of its own speech. A click on either icon puts Riggy to sleep or wakes it. The menu's speech and view switches apply to both agents.
+When the agent has no view open, its ring dims and brightens with the loudness of its own speech. A click on any icon puts Riggy to sleep or wakes it. The menu's speech and view switches apply to all agents.
 
 ## Files
 | File | Content |
@@ -202,7 +204,7 @@ The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, 
 {"hello":{"protocol":5,"client":"view"}}
 ```
 
-A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}` or `{"agent":"browsing"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
+A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}`, `{"agent":"browsing"}`, `{"agent":"library"}` or `{"agent":"delegating"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which servers belong to the same agent.
 
 In version 5, `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set shows a state the user is trying or repeats a departed agent's message on the original mascot.
 
