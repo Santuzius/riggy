@@ -17,8 +17,8 @@ pub struct SkillSettings {
 }
 
 impl SkillSettings {
-    /// The one of Claude Code, where most users have theirs.
-    pub const USUAL_FOLDER: &str = "~/.claude/skills";
+    /// One of Riggy alone: an agent that has the same skills in a folder of its own lists them a second time.
+    pub const USUAL_FOLDER: &str = "~/.config/riggy/skills";
 
     pub fn folder(&self) -> &str {
         if self.folder.is_empty() {

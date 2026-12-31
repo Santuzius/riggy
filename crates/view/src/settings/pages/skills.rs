@@ -47,7 +47,7 @@ pub fn page(desk: SharedDesk) -> Page {
     skills(&mut page);
     page.text(
         "Folder",
-        "With a folder for each skill; empty for the one of Claude Code",
+        "With a folder for each skill; empty for the one of Riggy",
         SkillSettings::USUAL_FOLDER,
         |s| &mut s.skills.folder,
     );
