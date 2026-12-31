@@ -2,15 +2,22 @@
 
 use std::path::PathBuf;
 
-/// `$XDG_RUNTIME_DIR/riggy`, or a folder of this user in the temporary folder where no session sets it.
+/// Riggy's folder in the one the session keeps for its running programs, or a folder of this user in the temporary folder where there is none.
 pub fn runtime() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(dir) => PathBuf::from(dir).join("riggy"),
+    let of_session = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    match of_session.or_else(usual_runtime) {
+        Some(dir) => dir.join("riggy"),
         None => std::env::temp_dir().join(format!(
             "riggy-{}",
             std::env::var("USER").unwrap_or_default()
         )),
     }
+}
+
+/// Where systemd puts `XDG_RUNTIME_DIR`. Codex starts MCP servers without that variable, and they have to find the same core as everyone else.
+fn usual_runtime() -> Option<PathBuf> {
+    let folder = PathBuf::from(format!("/run/user/{}", rustix::process::getuid().as_raw()));
+    folder.is_dir().then_some(folder)
 }
 
 /// The folder an XDG variable names, or `fallback` in the user's home.

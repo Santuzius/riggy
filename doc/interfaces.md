@@ -185,7 +185,7 @@ A click puts Riggy to sleep, voice and view together, or wakes it. The menu of t
 The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 
 ## Socket
-The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
+The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, as in the servers that Codex starts, `/run/user/UID` takes its place. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
 {"hello":{"protocol":4,"client":"view"}}
