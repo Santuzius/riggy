@@ -173,12 +173,18 @@ fn settings_text() -> String {
     let engines = keys
         .iter()
         .map(|key| json!({ "name": key, "disabled": true, "inactive": false }));
+    // A blocked engine is asked again after minutes, instead of an hour or, with some captchas, 15 days.
+    let blocked_for = json!({
+        "SearxEngineCaptcha": 600,
+        "cf_SearxEngineCaptcha": 600,
+        "recaptcha_SearxEngineCaptcha": 600,
+        "cf_SearxEngineAccessDenied": 180,
+    });
     let settings = json!({
         "use_default_settings": { "engines": { "keep_only": keys } },
         // It wants one of its own, though nobody but Riggy reaches it.
         "server": { "secret_key": "riggy", "limiter": false, "image_proxy": false },
-        // A blocked engine is asked again after 10 minutes instead of an hour.
-        "search": { "formats": ["json"], "suspended_times": { "SearxEngineCaptcha": 600 } },
+        "search": { "formats": ["json"], "suspended_times": blocked_for },
         "engines": engines.collect::<Vec<_>>(),
     });
     settings.to_string()

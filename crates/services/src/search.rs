@@ -32,6 +32,7 @@ pub fn search(
         return Err("All search engines are switched off in Riggy's settings.".into());
     }
     let asked = Query {
+        language: query.language.as_deref().map(language).transpose()?,
         words: match &website {
             Some(website) => format!("{words} site:{website}"),
             None => words,
@@ -66,13 +67,16 @@ fn without_operator(query: &Query) -> (String, Option<String>) {
     let (sites, words): (Vec<_>, Vec<_>) = query
         .words
         .split_whitespace()
-        .partition(|word| word.starts_with("site:") && word.len() > "site:".len());
-    let written = sites.first().map(|site| site["site:".len()..].to_owned());
+        .partition(|word| without_start(word, "site:").is_some_and(|site| !site.is_empty()));
+    let written = sites.first().and_then(|site| without_start(site, "site:"));
+    let written = written.map(Into::into);
     let website = query.website.clone().or(written);
     let website = website.map(|website| {
         let bare = website.trim().trim_end_matches('/');
         let bare = bare.split_once("://").map_or(bare, |(_, rest)| rest);
-        bare.strip_prefix("www.").unwrap_or(bare).to_owned()
+        // Also "*.github.com" and ".de".
+        let bare = bare.trim_start_matches(['*', '.']);
+        without_start(bare, "www.").unwrap_or(bare).to_owned()
     });
     (
         words.join(" "),
@@ -80,11 +84,38 @@ fn without_operator(query: &Query) -> (String, Option<String>) {
     )
 }
 
-/// The name of the computer in an address, with or without `https://`.
+/// `text` without `start`, which may be written in capitals.
+fn without_start<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let (begin, rest) = text.split_at_checked(start.len())?;
+    begin.eq_ignore_ascii_case(start).then_some(rest)
+}
+
+/// The code of a language as SearXNG takes it: "de" or "de-AT".
+fn language(code: &str) -> Result<String, String> {
+    let (language, country) = match code.split_once(['-', '_']) {
+        Some((language, country)) => (language, Some(country)),
+        None => (code, None),
+    };
+    let is_code = |part: &str, lengths: &[usize]| {
+        lengths.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphabetic())
+    };
+    if !is_code(language, &[2, 3]) || !country.is_none_or(|country| is_code(country, &[2])) {
+        return Err(format!(
+            "{code:?} is no code of a language. Write it like `de` or `de-AT`."
+        ));
+    }
+    let language = language.to_ascii_lowercase();
+    Ok(match country {
+        Some(country) => format!("{language}-{}", country.to_ascii_uppercase()),
+        None => language,
+    })
+}
+
+/// The name of the computer in an address, with or without `https://`, as computers write it: "xn--mller-kva.de" for "Müller.de".
 fn host(address: &str) -> String {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#', ':']).next().unwrap_or_default();
-    host.to_ascii_lowercase()
+    idna::domain_to_ascii(host).unwrap_or_else(|_| host.to_ascii_lowercase())
 }
 
 /// Adds what is new, and only from this website if there is one: not every engine keeps to it.
@@ -240,6 +271,31 @@ mod tests {
             fake.asked.lock().unwrap()[0].0.words,
             "riggy site:github.com/Santuzius"
         );
+    }
+
+    #[test]
+    fn a_website_may_be_written_in_many_ways() {
+        let urls = ["https://www.xn--mller-kva.de/a", "https://example.org"];
+        for website in ["müller.de", "https://WWW.Müller.de/", "*.MÜLLER.de", ".de"] {
+            let given = Query {
+                website: Some(website.into()),
+                ..words("riggy")
+            };
+            for query in [given, words(&format!("riggy Site:{website}"))] {
+                let fake = Fake::with([Ok(pages(&urls)), Ok(Found::default())]);
+                let found = fake.searched(query).unwrap();
+                assert_eq!(found, pages(&urls[..1]), "{website}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_language_is_a_code() {
+        assert_eq!(language("DE").unwrap(), "de");
+        assert_eq!(language("de_at").unwrap(), "de-AT");
+        for wrong in ["German", "d", "de-", "zh-Hans"] {
+            assert!(language(wrong).unwrap_err().contains("no code"));
+        }
     }
 
     #[test]

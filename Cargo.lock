@@ -1953,6 +1953,7 @@ dependencies = [
 name = "riggy-services"
 version = "0.16.0"
 dependencies = [
+ "idna",
  "pulldown-cmark",
  "regex",
  "riggy-domain",
