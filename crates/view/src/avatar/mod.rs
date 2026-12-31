@@ -29,6 +29,15 @@ pub enum Travel {
     },
 }
 
+/// What catches the eye of an avatar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Noticed {
+    /// To the right and up, as the user sees it, in the avatar's own sizes.
+    pub place: Vector2,
+    /// How fast the avatar turns to it; 1 is as designed.
+    pub speed: f32,
+}
+
 impl Default for Travel {
     fn default() -> Self {
         Self::Hovering(Vector2::ZERO)
@@ -64,8 +73,8 @@ pub trait AvatarRig {
     fn hold_still(&mut self, still: bool);
     /// Is carried over the screen like this.
     fn travel(&mut self, travel: Travel);
-    /// Something is there that catches its eye while it is idle: to the right and up, as the user sees it, in the avatar's own sizes.
-    fn notice(&mut self, place: Option<Vector2>);
+    /// Something is there that catches its eye while it is idle.
+    fn notice(&mut self, noticed: Option<Noticed>);
     /// Whether it has turned far enough to where it flies to set off.
     fn is_on_course(&self) -> bool;
     fn dress(&mut self, look: &Look);

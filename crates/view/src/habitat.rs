@@ -1,6 +1,5 @@
 //! Where an avatar lives: on the desktop or in a room.
 
-use godot::builtin::Vector2;
 use godot::classes::display_server::HandleType;
 use godot::classes::{DisplayServer, Engine};
 use godot::obj::Singleton;
@@ -8,7 +7,7 @@ use riggy_domain::messages::{Event, Request};
 use riggy_domain::monitors::Content;
 use riggy_domain::settings::{View, ViewSettings};
 
-use crate::avatar::{Glow, Travel};
+use crate::avatar::{Glow, Noticed, Travel};
 
 /// How often the program looks around, in times per second, while the screen is locked and nothing is drawn.
 pub const LOCKED_RATE: i32 = 2;
@@ -28,8 +27,8 @@ pub trait Habitat {
     fn is_turned(&self) -> bool;
     /// How Riggy moves at this moment.
     fn travel(&self) -> Travel;
-    /// Where something is that catches its eye if it has nothing else to do: to the right and up, as the user sees it, in its own sizes.
-    fn noticed(&self) -> Option<Vector2> {
+    /// Where something is that catches its eye if it has nothing else to do.
+    fn noticed(&self) -> Option<Noticed> {
         None
     }
     /// How much light is around Riggy; 1 is that of a white screen.

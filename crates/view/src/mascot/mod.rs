@@ -36,7 +36,7 @@ use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::{Glow, Lights, SideLights, Travel};
+use crate::avatar::{Glow, Lights, Noticed, SideLights, Travel};
 use crate::habitat::{Habitat, LOCKED_RATE, draw_at};
 use crate::motion::{Turn, eased};
 use crate::start;
@@ -316,8 +316,9 @@ impl Habitat for MascotWindow {
         }
     }
 
-    fn noticed(&self) -> Option<Vector2> {
-        self.noticed
+    fn noticed(&self) -> Option<Noticed> {
+        let speed = self.settings.as_ref()?.pointer_speed;
+        self.noticed.map(|place| Noticed { place, speed })
     }
 
     fn brightness(&self) -> f32 {

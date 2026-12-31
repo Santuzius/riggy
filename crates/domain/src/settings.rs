@@ -31,81 +31,55 @@ impl Settings {
     pub fn usable(mut self) -> Self {
         let default = SpeechSettings::default();
         let speech = &mut self.speech;
-        speech.tempo = if speech.tempo.is_finite() {
-            speech.tempo.clamp(0.5, 3.0)
-        } else {
-            default.tempo
-        };
-        speech.pause = if speech.pause.is_finite() {
-            speech.pause.clamp(0.0, 60.0)
-        } else {
-            default.pause
-        };
-        speech.dimming = if speech.dimming.is_finite() {
-            speech.dimming.clamp(0.0, 1.0)
-        } else {
-            default.dimming
-        };
-        let EffectNoise { radio, intercom } = &mut speech.noise;
-        for (noise, usual) in [
-            (radio, default.noise.radio),
-            (intercom, default.noise.intercom),
-        ] {
-            *noise = if noise.is_finite() {
-                noise.clamp(0.0, 1.0)
-            } else {
-                usual
-            };
-        }
+        speech.tempo = within(speech.tempo, (0.5, 3.0), default.tempo);
+        speech.pause = within(speech.pause, (0.0, 60.0), default.pause);
+        speech.dimming = within(speech.dimming, (0.0, 1.0), default.dimming);
+        let (noise, usual) = (&mut speech.noise, default.noise);
+        noise.radio = within(noise.radio, (0.0, 1.0), usual.radio);
+        noise.intercom = within(noise.intercom, (0.0, 1.0), usual.intercom);
         if speech.languages.is_empty() {
             speech.languages = default.languages;
         }
+
+        let usual = MascotSettings::default();
         let mascot = &mut self.view.mascot;
-        mascot.size = mascot
-            .size
-            .clamp(MascotSettings::SIZES.0, MascotSettings::SIZES.1);
+        let (smallest, largest) = MascotSettings::SIZES;
+        mascot.size = mascot.size.clamp(smallest, largest);
         let (smallest, largest) = MascotSettings::BUBBLE_TEXTS;
         mascot.bubble_text = mascot.bubble_text.clamp(smallest, largest);
         if !mascot.turn.is_finite() {
-            mascot.turn = MascotSettings::default().turn;
+            mascot.turn = usual.turn;
         }
-        mascot.tilt = if mascot.tilt.is_finite() {
-            mascot
-                .tilt
-                .clamp(-MascotSettings::TILT_LIMIT, MascotSettings::TILT_LIMIT)
-        } else {
-            MascotSettings::default().tilt
-        };
-        mascot.flight_time = if mascot.flight_time.is_finite() {
-            let (shortest, longest) = MascotSettings::FLIGHT_TIMES;
-            mascot.flight_time.clamp(shortest, longest)
-        } else {
-            MascotSettings::default().flight_time
-        };
-        mascot.pointer_distance = if mascot.pointer_distance.is_finite() {
-            let (shortest, longest) = MascotSettings::POINTER_DISTANCES;
-            mascot.pointer_distance.clamp(shortest, longest)
-        } else {
-            MascotSettings::default().pointer_distance
-        };
+        let tilts = (-MascotSettings::TILT_LIMIT, MascotSettings::TILT_LIMIT);
+        mascot.tilt = within(mascot.tilt, tilts, usual.tilt);
+        let times = MascotSettings::FLIGHT_TIMES;
+        mascot.flight_time = within(mascot.flight_time, times, usual.flight_time);
+        let distances = MascotSettings::POINTER_DISTANCES;
+        mascot.pointer_distance =
+            within(mascot.pointer_distance, distances, usual.pointer_distance);
+        let speeds = MascotSettings::POINTER_SPEEDS;
+        mascot.pointer_speed = within(mascot.pointer_speed, speeds, usual.pointer_speed);
+
         let (smallest, largest) = RoomSettings::SIDES;
         let room = &mut self.view.room;
         room.width = room.width.clamp(smallest, largest);
         room.height = room.height.clamp(smallest, largest);
+
         let look = &mut self.view.look;
-        for strength in [&mut look.holo_strength, &mut look.body_light_strength] {
-            *strength = if strength.is_finite() {
-                strength.clamp(0.0, 5.0)
-            } else {
-                1.0
-            };
-        }
-        look.movement = if look.movement.is_finite() {
-            look.movement.clamp(0.0, Look::MOST_MOVEMENT)
-        } else {
-            Look::default().movement
-        };
+        look.holo_strength = within(look.holo_strength, (0.0, 5.0), 1.0);
+        look.body_light_strength = within(look.body_light_strength, (0.0, 5.0), 1.0);
+        let movements = (0.0, Look::MOST_MOVEMENT);
+        look.movement = within(look.movement, movements, Look::default().movement);
         self
+    }
+}
+
+/// The value within these limits, or the usual one if it is no number.
+fn within(value: f32, (least, most): (f32, f32), usual: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(least, most)
+    } else {
+        usual
     }
 }
 
@@ -467,6 +441,8 @@ pub struct MascotSettings {
     pub look_at_pointer: bool,
     /// How far the pointer may be from its middle for that, in its own widths.
     pub pointer_distance: f32,
+    /// How fast it turns to the pointer then; 1 is as designed.
+    pub pointer_speed: f32,
     /// When a text bubble shows for a while what an agent has said.
     #[serde(deserialize_with = "bubbles")]
     pub bubbles: Bubbles,
@@ -487,6 +463,8 @@ impl MascotSettings {
     pub const FLIGHT_TIMES: (f32, f32) = (0.1, 5.0);
     /// The shortest and the longest distance of the pointer.
     pub const POINTER_DISTANCES: (f32, f32) = (0.25, 3.0);
+    /// The slowest and the fastest turn to the pointer.
+    pub const POINTER_SPEEDS: (f32, f32) = (0.25, 2.0);
 }
 
 impl Default for MascotSettings {
@@ -500,6 +478,7 @@ impl Default for MascotSettings {
             desktop_light: false,
             look_at_pointer: true,
             pointer_distance: 0.75,
+            pointer_speed: 1.0,
             bubbles: Bubbles::Always,
             bubble_text: 17,
             places: Vec::new(),

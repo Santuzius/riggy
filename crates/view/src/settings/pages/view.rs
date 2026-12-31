@@ -115,6 +115,18 @@ pub fn page(desk: SharedDesk) -> Page {
             distance,
             |s| &mut s.view.mascot.pointer_distance,
         );
+        let speed = Scale {
+            from: MascotSettings::POINTER_SPEEDS.0,
+            to: MascotSettings::POINTER_SPEEDS.1,
+            step: 0.05,
+            written: |value| format!("{:.0} %", value * 100.0),
+        };
+        page.slider(
+            "Following the pointer",
+            "How fast Riggy turns to it",
+            speed,
+            |s| &mut s.view.mascot.pointer_speed,
+        );
     }
     let desk = page.desk();
     let mut home = page.button(

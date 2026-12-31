@@ -31,7 +31,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Movement");
     page.slider(
         "Movement in place",
-        "How strongly Riggy floats, sways, looks around and follows the mouse pointer",
+        "How strongly Riggy floats, sways and looks around",
         up_to(Look::MOST_MOVEMENT),
         |s| &mut s.view.look.movement,
     );

@@ -14,7 +14,7 @@ use crate::avatar::iris::Iris;
 use crate::avatar::lids::{self, Lid};
 use crate::avatar::mood::Mood;
 use crate::avatar::sway::Sway;
-use crate::avatar::{Act, AvatarRig, Glow, Travel};
+use crate::avatar::{Act, AvatarRig, Glow, Noticed, Travel};
 use crate::hologram::pictures::{Picture, signs};
 use crate::hologram::{Hologram, Shown, projection};
 use crate::motion::{Glide, eased};
@@ -47,9 +47,9 @@ const RING_BESIDE_HINT: f32 = 0.85;
 /// How fast it turns by itself, and when the user wants it to look straight ahead.
 const TURN_RATE: f32 = 3.5;
 const STILL_RATE: f32 = 7.0;
-/// The same while it follows what catches its eye and moves as much as designed, and at least.
-const NOTICING_RATE: f32 = 3.5;
-const SLOWEST_NOTICING: f32 = 1.5;
+/// The same while it follows what catches its eye, and which part of the way it turns there: its eye does the rest.
+const NOTICING_RATE: f32 = 3.3;
+const FOLLOWING: f32 = 0.7;
 
 /// How far it looks up or down, turns and leans to where it flies, in radians, when it is very fast.
 const FLIGHT: Vector3 = Vector3::new(0.35, 0.7, 0.4);
@@ -144,7 +144,7 @@ pub struct Drone {
     still: bool,
     travel: Travel,
     /// Where something is that it would look at if it were idle: to the right and up.
-    noticed: Option<Vector2>,
+    noticed: Option<Noticed>,
     /// How far it has turned to where it flies, from 0 to 1, and which side that is.
     course: Glide,
     to_the_right: bool,
@@ -267,14 +267,14 @@ impl AvatarRig for Drone {
         self.travel = travel;
     }
 
-    fn notice(&mut self, place: Option<Vector2>) {
-        if self.follows().is_some() && place.is_none() {
+    fn notice(&mut self, noticed: Option<Noticed>) {
+        if self.follows().is_some() && noticed.is_none() {
             // Looks at the user again before it glances anywhere else.
             self.glance = Vector2::ZERO;
             self.idle_sight = camera::USER;
             self.next_glance = GLANCES.0;
         }
-        self.noticed = place;
+        self.noticed = noticed;
     }
 
     fn is_on_course(&self) -> bool {
@@ -347,7 +347,7 @@ impl Drone {
     }
 
     /// What catches its eye, if it has time for it.
-    fn follows(&self) -> Option<Vector2> {
+    fn follows(&self) -> Option<Noticed> {
         let is_free = self.act() == Act::Idle && !self.is_held();
         self.noticed.filter(|_| is_free)
     }
@@ -429,11 +429,11 @@ impl Drone {
         let turned = self.base().get_global_basis().orthonormalized();
         let mut goal = looks_at * reach * self.look.movement;
         let mut rate = if self.still { STILL_RATE } else { TURN_RATE };
-        if let Some(place) = self.follows() {
+        if let Some(Noticed { place, speed }) = self.follows() {
             let (closest, further) = NOTICED_SIGHT;
             self.sight = closest + further * place.length();
-            goal = turned_to(place, turned) * self.look.movement.min(1.0);
-            rate = (NOTICING_RATE * self.look.movement).max(SLOWEST_NOTICING);
+            goal = turned_to(place, turned) * FOLLOWING;
+            rate = NOTICING_RATE * speed;
         }
         self.to_the_left = self.to_the_left.towards(goal.x, rate, delta);
         self.down = self.down.towards(goal.y, rate, delta);
