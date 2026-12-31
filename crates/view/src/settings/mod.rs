@@ -177,10 +177,6 @@ impl SettingsPanel {
         if shows_riggy {
             let riggy = self.preview.instantiate_as::<Preview>();
             self.stand.add_child(&riggy);
-            let desk = self.desk.borrow();
-            let mascot = &desk.settings().view.mascot;
-            riggy.clone().bind_mut().turn_like(mascot);
-            drop(desk);
             self.riggy = Some(riggy);
         }
     }

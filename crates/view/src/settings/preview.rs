@@ -10,10 +10,15 @@ use godot::prelude::*;
 use riggy_domain::light::SideLight;
 use riggy_domain::look::Look;
 use riggy_domain::screens::Scheme;
-use riggy_domain::settings::MascotSettings;
 
 use crate::avatar::{AvatarRig, Studio};
 use crate::motion::Turn;
+
+/// How it stands at first, whatever way Riggy looks on the desktop: a little from the side, so that more of its paint can be seen.
+const AT_FIRST: Turn = Turn {
+    side: -28.0,
+    tilt: 0.0,
+};
 
 #[derive(GodotClass)]
 #[class(base = SubViewportContainer, init)]
@@ -26,6 +31,7 @@ pub struct Preview {
     figure: OnEditor<Gd<Node3D>>,
     #[export]
     studio: OnEditor<Gd<Studio>>,
+    #[init(val = AT_FIRST)]
     turn: Turn,
     /// The user turns Riggy just now.
     is_turned: bool,
@@ -33,6 +39,10 @@ pub struct Preview {
 
 #[godot_api]
 impl ISubViewportContainer for Preview {
+    fn ready(&mut self) {
+        self.figure.set_basis(self.turn.basis());
+    }
+
     fn gui_input(&mut self, event: Gd<InputEvent>) {
         let event = match event.try_cast::<InputEventMouseMotion>() {
             Ok(motion) if self.is_turned => return self.turn_by(motion.get_relative()),
@@ -51,12 +61,6 @@ impl ISubViewportContainer for Preview {
 impl Preview {
     pub fn dress(&mut self, look: &Look) {
         self.avatar.dyn_bind_mut().dress(look);
-    }
-
-    /// Looks to where Riggy looks on the desktop.
-    pub fn turn_like(&mut self, mascot: &MascotSettings) {
-        self.turn = Turn::of(mascot);
-        self.figure.set_basis(self.turn.basis());
     }
 
     /// Goes on fading to the light that Riggy has on the desktop in such surroundings.

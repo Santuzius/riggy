@@ -335,7 +335,7 @@ Gaps left open on purpose, each a trait or manifest without unused code behind i
 	46. [x] Calls stay as loud as they are while Riggy speaks, unless the user switches on "Make calls quieter too". A program that uses the microphone counts as a call.
 	47. [x] Following the mouse pointer has a setting of its own, "Following the pointer" on the page "View", and does not depend on "Movement in place" any more. By default Riggy turns about a third faster to the pointer than before, and as far as before.
 	48. [x] Strength of the voice effect, from 25 to 150 %, kept for each effect: a slider below "Voice effect" on the page "Speech". At 100 % the effects sound as before.
-	49. [x] The Riggy on the page "Avatar" gets the light of a light or dark ground like the one on the desktop, from the same code (`avatar/studio.rs`), and first looks to where Riggy looks on the desktop. It floats on, since "Movement in place" is set on this page, but does not follow the pointer.
+	49. [x] The Riggy on the page "Avatar" gets the light of a light or dark ground like the one on the desktop, from the same code (`avatar/studio.rs`). It has a rotation of its own, seen a little from the side at first. It floats on, since "Movement in place" is set on this page, but does not follow the pointer.
 	50. [x] Each voice model has word lists of its own, both the default one and the user's, since the two read words differently. The page "Word list" shows those of the chosen model.
 		- [x] `default_words_small.toml` begins empty. The author fills and commits it, like the list for the large model.
 12. [ ] **Shipping**
