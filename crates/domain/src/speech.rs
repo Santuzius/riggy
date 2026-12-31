@@ -20,6 +20,8 @@ pub struct Delivery {
     /// How many times as fast as it was made.
     pub tempo: f32,
     pub effect: VoiceEffect,
+    /// How much the effect changes the voice; 1 is the usual.
+    pub strength: f32,
     /// The background noise of the effect, from 0 (none) to 1.
     pub noise: f32,
 }

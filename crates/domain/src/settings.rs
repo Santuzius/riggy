@@ -37,6 +37,9 @@ impl Settings {
         let (noise, usual) = (&mut speech.noise, default.noise);
         noise.radio = within(noise.radio, (0.0, 1.0), usual.radio);
         noise.intercom = within(noise.intercom, (0.0, 1.0), usual.intercom);
+        for strength in speech.strength.all() {
+            *strength = within(*strength, EffectStrength::LIMITS, 1.0);
+        }
         if speech.languages.is_empty() {
             speech.languages = default.languages;
         }
@@ -169,6 +172,7 @@ pub struct SpeechSettings {
     /// 1 is as fast as the server speaks.
     pub tempo: f32,
     pub effect: VoiceEffect,
+    pub strength: EffectStrength,
     pub noise: EffectNoise,
     /// Seconds of silence between two texts.
     pub pause: f32,
@@ -197,6 +201,7 @@ impl Default for SpeechSettings {
             voice: "serena".into(),
             tempo: 1.25,
             effect: VoiceEffect::None,
+            strength: EffectStrength::default(),
             noise: EffectNoise::default(),
             pause: 3.0,
             dim_others: true,
@@ -218,6 +223,55 @@ pub struct Dimming {
     pub strength: f32,
     /// Whether calls get quieter, too.
     pub calls: bool,
+}
+
+/// How much each voice effect changes the voice; 1 is the usual.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EffectStrength {
+    pub radio: f32,
+    pub radio_strong: f32,
+    pub tinny: f32,
+    pub intercom: f32,
+    pub hologram: f32,
+}
+
+impl Default for EffectStrength {
+    fn default() -> Self {
+        Self {
+            radio: 1.0,
+            radio_strong: 1.0,
+            tinny: 1.0,
+            intercom: 1.0,
+            hologram: 1.0,
+        }
+    }
+}
+
+impl EffectStrength {
+    pub const LIMITS: (f32, f32) = (0.25, 1.5);
+
+    /// The strength of this effect; none for the plain voice.
+    pub fn of(&mut self, effect: VoiceEffect) -> Option<&mut f32> {
+        match effect {
+            VoiceEffect::None => None,
+            VoiceEffect::Radio => Some(&mut self.radio),
+            VoiceEffect::RadioStrong => Some(&mut self.radio_strong),
+            VoiceEffect::Tinny => Some(&mut self.tinny),
+            VoiceEffect::Intercom => Some(&mut self.intercom),
+            VoiceEffect::Hologram => Some(&mut self.hologram),
+        }
+    }
+
+    fn all(&mut self) -> [&mut f32; 5] {
+        [
+            &mut self.radio,
+            &mut self.radio_strong,
+            &mut self.tinny,
+            &mut self.intercom,
+            &mut self.hologram,
+        ]
+    }
 }
 
 /// How strong the background noise of the voice effects is, from 0 (none) to 1. Those that share one are the same device.
@@ -250,10 +304,11 @@ impl EffectNoise {
 
 impl SpeechSettings {
     pub fn delivery(&self) -> Delivery {
-        let mut noise = self.noise;
+        let (mut strength, mut noise) = (self.strength, self.noise);
         Delivery {
             tempo: self.tempo,
             effect: self.effect,
+            strength: strength.of(self.effect).map_or(1.0, |strength| *strength),
             noise: noise.of(self.effect).map_or(0.0, |noise| *noise),
         }
     }
@@ -618,13 +673,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_effect_is_played_with_its_own_noise() {
+    fn each_effect_is_played_with_its_own_strength_and_noise() {
         let mut speech = SpeechSettings::default();
         assert_eq!(speech.delivery().noise, 0.0);
         speech.effect = VoiceEffect::RadioStrong;
         *speech.noise.of(VoiceEffect::Radio).unwrap() = 0.5;
         assert_eq!(speech.delivery().noise, 0.5);
+        *speech.strength.of(VoiceEffect::Hologram).unwrap() = 0.6;
+        assert_eq!(speech.delivery().strength, 1.0);
         speech.effect = VoiceEffect::Hologram;
+        assert_eq!(speech.delivery().strength, 0.6);
         assert_eq!(speech.delivery().noise, 0.0);
     }
 

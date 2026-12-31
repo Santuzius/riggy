@@ -5,7 +5,7 @@ use godot::classes::{CheckBox, GridContainer, HBoxContainer, ProgressBar, VBoxCo
 use godot::prelude::*;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Request;
-use riggy_domain::settings::VoiceModel;
+use riggy_domain::settings::{EffectStrength, VoiceModel};
 use riggy_domain::speech::{ServerState, VoiceEffect, VoiceFiles};
 
 use crate::settings::desk::Desk;
@@ -56,7 +56,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page
 }
 
-/// What the voice sounds like, and how much noise is behind it.
+/// What the voice sounds like, how strongly, and how much noise is behind it.
 fn effect(page: &mut Page) {
     page.choice(
         "Voice effect",
@@ -64,6 +64,26 @@ fn effect(page: &mut Page) {
         &EFFECTS,
         |s| &mut s.speech.effect,
     );
+    let (from, to) = EffectStrength::LIMITS;
+    let strength = Scale {
+        from,
+        to,
+        step: 0.05,
+        written: |value| format!("{:.0} %", value * 100.0),
+    };
+    page.slider_for(
+        "Effect strength",
+        "How much it changes the voice; every effect keeps its own",
+        strength,
+        |settings| settings.speech.delivery().strength,
+        |settings, value| {
+            let speech = &mut settings.speech;
+            if let Some(strength) = speech.strength.of(speech.effect) {
+                *strength = value;
+            }
+        },
+    );
+    page.only_while(|desk| desk.settings().speech.effect != VoiceEffect::None);
     let noise = Scale {
         from: 0.0,
         to: 1.0,

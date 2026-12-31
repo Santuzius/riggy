@@ -35,7 +35,7 @@ impl SoundOutput for Loudspeakers {
         Ok(Box::new(Played {
             track,
             tempo: Tempo::new(delivery.tempo),
-            effect: Effect::new(delivery.effect, delivery.noise),
+            effect: Effect::new(delivery.effect, delivery.strength, delivery.noise),
             meter: Meter::new(),
             _stream: stream,
         }))

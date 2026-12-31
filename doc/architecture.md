@@ -160,6 +160,7 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 The effects change the voice inside the core after the tempo, sample by sample, so they delay nothing: 6.5 seconds of speech take about 30 ms.
 
 - **Loudness:** with one fixed gain an effect would be up to 7 dB louder or quieter depending on the voice. `Level` therefore compares the plain and the changed voice while they are spoken. The effects are 2 to 5 dB louder than the plain voice for all nine voices, because at equal measured loudness they were heard as quieter.
+- **Strength:** from 25 to 150 %. It weakens or strengthens the parts of an effect (width of the band, distortion, echoes) instead of mixing the plain voice in, because the filters shift the pitches in time and some would cancel each other out. The noise does not depend on it.
 - **Noise:** radios hiss evenly. The intercom has the grain of an 8-bit recording, by default about 33 dB below the voice. Tinny and hologram have none.
 - **Movement:** Riggy moves with the plain voice, so an effect changes nothing about it.
 
