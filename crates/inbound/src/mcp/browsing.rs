@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::passing::{Absence, PassedOn, Running};
 use super::tabs::{Tabs, own_tabs};
-use super::{Connect, Core, Present, Tools, codes, failed, language, text};
+use super::{Connect, Core, Effect, Present, Tools, annotations, codes, failed, language, text};
 
 const READING: &str = include_str!("reading.md");
 const CLICKING: &str = include_str!("clicking.md");
@@ -123,6 +123,11 @@ impl<'a> Browsing<'a> {
         self.renderer.iter().chain(&self.browser_mcp)
     }
 
+    fn is_browser_mcp(&self, program: &Arc<PassedOn>) -> bool {
+        let browser_mcp = self.browser_mcp.as_ref();
+        browser_mcp.is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program))
+    }
+
     fn start_programs(&self) {
         let agent = self.agent.lock().unwrap().clone();
         for program in self.programs() {
@@ -143,11 +148,7 @@ impl<'a> Browsing<'a> {
                             failed(format!("{}: {reason}", program.name()))
                         })
                     };
-                    let is_browser_mcp = self
-                        .browser_mcp
-                        .as_ref()
-                        .is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program));
-                    return Some(if is_browser_mcp {
+                    return Some(if self.is_browser_mcp(program) {
                         self.tabs.used(|| match self.reach_browser(&running) {
                             Ok(()) => call(),
                             Err(reason) => failed(reason),
@@ -262,7 +263,21 @@ impl Tools for Browsing<'_> {
         let mut more_come = false;
         for program in self.programs() {
             match program.running(until) {
-                Ok(running) => tools.extend(running.tools.iter().cloned()),
+                Ok(running) => {
+                    let effect = if self.is_browser_mcp(program) {
+                        Effect::Anything
+                    } else {
+                        Effect::Nothing
+                    };
+                    tools.extend(running.tools.iter().map(|tool| {
+                        let mut tool = tool.clone();
+                        // What the program says itself counts.
+                        if tool["annotations"].is_null() {
+                            tool["annotations"] = annotations(effect);
+                        }
+                        tool
+                    }));
+                }
                 Err(Absence::StillStarting) => more_come = true,
                 Err(Absence::Failed(_)) => {}
             }
@@ -399,10 +414,10 @@ fn instructions(has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
     (!wanted.is_empty()).then(|| wanted.join("\n"))
 }
 
-/// The help of `riggy-browser`, with the instructions for all its tools.
+/// The help of `riggy mcp browser`, with the instructions for all its tools.
 pub fn help() -> String {
     format!(
-        "riggy-browser: MCP server (stdio) for web pages. It passes on the tools of agent-web-renderer, which reads pages, and of Browser MCP, which clicks and types in the agent browser, and adds `show_page(url, reason, text, language)`, which shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy-browser [--help]\n\n# Instructions for the agent\n\n{}",
+        "riggy mcp browser: MCP server (stdio) for web pages. It passes on the tools of agent-web-renderer, which reads pages, and of Browser MCP, which clicks and types in the agent browser, and adds `show_page(url, reason, text, language)`, which shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
         instructions(true, true).unwrap_or_default()
     )
 }
@@ -421,6 +436,7 @@ fn show_page_tool(languages: &[Language]) -> Value {
             },
             "required": ["url", "reason", "text", "language"],
         },
+        "annotations": annotations(Effect::Pages),
     })
 }
 
@@ -684,6 +700,12 @@ mod tests {
         };
         let replies = conversation(&renderer, &browser_mcp, std::slice::from_ref(&list));
         assert_eq!(names(&replies), ["render_page", "browser", "show_page"]);
+        let hints = |hint: &str| {
+            let tools = &reply(&replies, 1)["result"]["tools"];
+            [0, 1, 2].map(|tool| tools[tool]["annotations"][hint] == true)
+        };
+        assert_eq!(hints("readOnlyHint"), [true, false, false]);
+        assert_eq!(hints("destructiveHint"), [false, true, false]);
 
         let missing = Arc::new(FakeProgram {
             is_installed: false,

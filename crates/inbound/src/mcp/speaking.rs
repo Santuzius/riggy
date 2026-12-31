@@ -10,7 +10,7 @@ use riggy_domain::ports::LinkClosed;
 use riggy_domain::settings::{AgentSettings, Settings, Suggestions};
 use serde_json::{Value, json};
 
-use super::{Connect, Core, Present, Tools, codes, language, text};
+use super::{Connect, Core, Effect, Present, Tools, annotations, codes, language, text};
 
 /// When and how an agent speaks.
 const SPEAKING: &str = include_str!("instructions.md");
@@ -101,6 +101,9 @@ fn speak_tool(settings: &Settings) -> Value {
             },
             "required": ["text", "language", "state"],
         },
+        "annotations": annotations(Effect::Riggy),
+        // Claude Code would look for the tool first, but every turn begins with it.
+        "_meta": { "anthropic/alwaysLoad": true },
     });
     if settings.start.with_greeting {
         tool["inputSchema"]["properties"]["user"] = json!({
@@ -141,7 +144,7 @@ fn instructions(settings: &Settings) -> Option<String> {
     (!wanted.is_empty()).then(|| wanted.join("\n"))
 }
 
-/// The help of `riggy-mcp`. It always explains how to speak, since users who switch those instructions off may point their agent here.
+/// The help of `riggy mcp`. It always explains how to speak, since users who switch those instructions off may point their agent here.
 pub fn help(settings: &Settings) -> String {
     let shown = Settings {
         agents: AgentSettings {
@@ -151,7 +154,7 @@ pub fn help(settings: &Settings) -> String {
         ..settings.clone()
     };
     format!(
-        "riggy-mcp: MCP server (stdio) with the tool `speak(text, language, state)`, which tells the user a short text through Riggy and shows what the agent is doing.\n\nUsage: riggy-mcp [--help]\n\n# Instructions for the agent\n\n{}",
+        "riggy mcp: MCP server (stdio) with the tool `speak(text, language, state)`, which tells the user a short text through Riggy and shows what the agent is doing.\n\nUsage: riggy mcp [--help]\n\n# Instructions for the agent\n\n{}",
         instructions(&shown).unwrap_or_default()
     )
 }
@@ -284,7 +287,10 @@ mod tests {
     fn an_agent_that_never_speaks_never_connects() {
         let (replies, clients, _) =
             conversation(&[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })]);
-        assert_eq!(replies[0]["result"]["tools"][0]["name"], "speak");
+        let tool = &replies[0]["result"]["tools"][0];
+        assert_eq!(tool["name"], "speak");
+        assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
+        assert_eq!(tool["annotations"]["destructiveHint"], false);
         assert!(clients.is_empty());
     }
 

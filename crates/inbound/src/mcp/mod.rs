@@ -212,6 +212,28 @@ fn failed(reason: impl Into<String>) -> Value {
     result
 }
 
+/// What a call of a tool can change.
+#[derive(Clone, Copy)]
+enum Effect {
+    /// Nothing: it only reads pages.
+    Nothing,
+    /// Only what Riggy says and shows.
+    Riggy,
+    /// It opens web pages, but does nothing on them.
+    Pages,
+    /// Whatever can be done on a web page.
+    Anything,
+}
+
+/// The [hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) for agents that ask the user before a call or make several at once.
+fn annotations(effect: Effect) -> Value {
+    json!({
+        "readOnlyHint": matches!(effect, Effect::Nothing),
+        "destructiveHint": matches!(effect, Effect::Anything),
+        "openWorldHint": !matches!(effect, Effect::Riggy),
+    })
+}
+
 /// The language in the arguments of a tool, or what is wrong with it.
 fn language(arguments: &Value, switched_on: &[Language]) -> Result<Language, String> {
     let language: Language = arguments["language"]
