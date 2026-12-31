@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent_programs::AgentProgram;
+
 /// A colour as on web pages, written `#RRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -95,6 +97,46 @@ impl Default for Look {
             nozzles_plain: false,
             movement: 0.7,
         }
+    }
+}
+
+/// In which colours the Riggy of one agent differs from the first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentColours {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holo_color: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paint_secondary: Option<Rgb>,
+}
+
+impl AgentColours {
+    /// Those of the agent's logo; none for the first Riggy.
+    pub fn usual(agent: AgentProgram) -> Self {
+        let colours = |hologram, paint| Self {
+            holo_color: Some(Rgb(hologram)),
+            paint_secondary: Some(Rgb(paint)),
+        };
+        match agent {
+            AgentProgram::ClaudeCode => Self::default(),
+            // The hologram has the average colour of the cloud.
+            AgentProgram::Codex => colours(0x717EFD, 0xFFFFFF),
+            AgentProgram::OpenCode => colours(0xFFFFFF, 0x4B4646),
+        }
+    }
+
+    /// These colours, and `others` where there are none.
+    pub fn or(&self, others: &Self) -> Self {
+        Self {
+            holo_color: self.holo_color.or(others.holo_color),
+            paint_secondary: self.paint_secondary.or(others.paint_secondary),
+        }
+    }
+
+    pub fn put_on(&self, mut look: Look) -> Look {
+        look.holo_color = self.holo_color.unwrap_or(look.holo_color);
+        look.paint_secondary = self.paint_secondary.unwrap_or(look.paint_secondary);
+        look
     }
 }
 

@@ -38,7 +38,7 @@ struct Connected {
     message: u64,
     session: AgentSession,
     ancestors: Vec<u32>,
-    /// Its server with the browser tools has started the session, since the agent has not spoken yet.
+    /// Another of its servers has started the session, since the agent has not spoken yet.
     only_browses: bool,
     /// When the agent told its state.
     said: Instant,
@@ -134,17 +134,11 @@ impl Sessions {
 
     /// An agent shows the user a page, through a server of its own. Returns the agent it belongs to: the one that was started by the same program, or else a new one.
     pub fn showed(&mut self, browser: &Caller, page: &Page) -> AgentId {
-        let agent = self.agent_of(browser).map(|known| {
-            let caller = Caller {
-                id: known.session.id,
-                name: known.session.name.clone(),
-                ancestors: known.ancestors.clone(),
-            };
-            (caller, known.session.state, known.said, known.only_browses)
-        });
+        let agent = self.agent_of(browser);
+        let agent = agent.map(|known| (known.session.state, known.said, known.only_browses));
         let now = Instant::now();
-        let (agent, state, said, only_browses) =
-            agent.unwrap_or_else(|| (browser.clone(), AgentState::Working, now, true));
+        let (state, said, only_browses) = agent.unwrap_or((AgentState::Working, now, true));
+        let agent = self.owner(browser);
         let (state, said) = if page.reason.needs_user() {
             (AgentState::Question, now)
         } else {
@@ -158,6 +152,28 @@ impl Sessions {
             only_browses,
         );
         agent.id
+    }
+
+    /// An agent does something for another one, as a server of its own tells. It has not said this itself, so [`Sessions::repeat`] leaves it out.
+    pub fn helped(&mut self, helper: &Caller, state: AgentState, text: &str) {
+        let last = self.last.clone();
+        let only_browses = self.agent_of(helper).is_none_or(|known| known.only_browses);
+        let agent = self.owner(helper);
+        let shown = (text, Language::English);
+        self.take_over(&agent, state, Instant::now(), shown, only_browses);
+        self.last = last;
+    }
+
+    /// The agent that this server belongs to, or the server itself if the agent has no session yet.
+    fn owner(&self, server: &Caller) -> Caller {
+        self.agent_of(server).map_or_else(
+            || server.clone(),
+            |known| Caller {
+                id: known.session.id,
+                name: known.session.name.clone(),
+                ancestors: known.ancestors.clone(),
+            },
+        )
     }
 
     /// What the agent has said last that it is doing, asked by its server with the browser tools.
@@ -458,6 +474,24 @@ mod tests {
         sessions.spoke(&agent(3, "Claude Code"), &message(AgentState::Working));
         assert_eq!(sessions.shown().unwrap().id, AgentId(3));
         assert_eq!(sessions.agents.len(), 2);
+    }
+
+    #[test]
+    fn a_helper_is_shown_at_its_task() {
+        let mut sessions = Sessions::default();
+        sessions.spoke(&agent(1, "Claude Code"), &message(AgentState::Working));
+        // It has not spoken yet, and then it does through another server.
+        let server = browser(2, "OpenCode", &[103]);
+        sessions.helped(&server, AgentState::Working, "Task 1");
+        assert_eq!(sessions.shown().unwrap().text, "Task 1");
+        assert_eq!(sessions.programs().len(), 2);
+        sessions.spoke(&agent(3, "OpenCode"), &message(AgentState::Waiting));
+        assert_eq!(sessions.agents.len(), 2);
+        let server = browser(2, "OpenCode", &[103]);
+        sessions.helped(&server, AgentState::Working, "Task 2");
+        let shown = sessions.shown().unwrap();
+        assert_eq!((shown.id, shown.text.as_str()), (AgentId(3), "Task 2"));
+        assert_ne!(sessions.repeat().unwrap().session.text, "Task 2");
     }
 
     #[test]

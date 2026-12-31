@@ -1,4 +1,4 @@
-//! Agents that have a command of their own to enter an MCP server.
+//! The agents with a Riggy of their own.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,16 +9,19 @@ use crate::messages::McpServer;
 pub enum AgentProgram {
     ClaudeCode,
     Codex,
+    #[serde(rename = "opencode")]
+    OpenCode,
 }
 
 impl AgentProgram {
-    pub const ALL: [Self; 2] = [Self::ClaudeCode, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::OpenCode];
 
     /// As the user knows it.
     pub fn name(self) -> &'static str {
         match self {
             Self::ClaudeCode => "Claude Code",
             Self::Codex => "Codex",
+            Self::OpenCode => "OpenCode",
         }
     }
 
@@ -29,34 +32,30 @@ impl AgentProgram {
             .find(|program| program.name().eq_ignore_ascii_case(name))
     }
 
-    /// What the user writes in a terminal to start it.
-    pub fn program(self) -> &'static str {
+    /// Whether it uses the first Riggy, which is always there and also stands for all agents without one of their own.
+    pub fn is_first(self) -> bool {
+        self == Self::ClaudeCode
+    }
+
+    /// The program with a further Riggy that has this name.
+    pub fn further(name: &str) -> Option<Self> {
+        Self::named(name).filter(|program| !program.is_first())
+    }
+
+    /// The command of its own that enters an MCP server for all projects of the user, without the server.
+    pub fn enters(self) -> Option<&'static [&'static str]> {
         match self {
-            Self::ClaudeCode => "claude",
-            Self::Codex => "codex",
+            Self::ClaudeCode => Some(&["claude", "mcp", "add", "--scope", "user"]),
+            Self::Codex => Some(&["codex", "mcp", "add"]),
+            Self::OpenCode => None,
         }
     }
 
-    /// The file with the user's rules for all projects, which it reads at the start of every conversation.
-    pub fn rules(self) -> &'static str {
-        match self {
-            Self::ClaudeCode => "~/.claude/CLAUDE.md",
-            Self::Codex => "~/.codex/AGENTS.md",
-        }
-    }
-
-    /// The command that tells it about a server, which it then starts with `start`. It counts for all projects of the user.
-    pub fn entering(self, server: McpServer, start: &[String]) -> Vec<String> {
-        let add = match self {
-            Self::ClaudeCode => &["mcp", "add", "--scope", "user"][..],
-            Self::Codex => &["mcp", "add"],
-        };
-        std::iter::once(self.program())
-            .chain(add.iter().copied())
-            .chain([server.name(), "--"])
-            .map(str::to_owned)
-            .chain(start.iter().cloned())
-            .collect()
+    /// The command that tells it about a server, which it then starts with `start`; none if it has no command for this.
+    pub fn entering(self, server: McpServer, start: &[String]) -> Option<Vec<String>> {
+        let words = self.enters()?.iter().copied();
+        let words = words.chain([server.name(), "--"]).map(str::to_owned);
+        Some(words.chain(start.iter().cloned()).collect())
     }
 }
 

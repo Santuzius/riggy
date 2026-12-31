@@ -1,6 +1,6 @@
 //! Riggy's colours and lights, the same as in Blender, and its movements.
 
-use riggy_domain::{look::Look, settings::ViewSettings};
+use riggy_domain::{agent_programs::AgentProgram, look::Look};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 
@@ -11,11 +11,6 @@ pub fn page(desk: SharedDesk) -> Page {
         "Hologram",
         "The colour of Claude Code’s mascot, including its body lights and bubble. Also used in the room and tray",
         |s| &mut s.view.look.holo_color,
-    );
-    page.colour(
-        "Codex hologram",
-        "The hologram, body lights and text bubble of Codex’s desktop mascot",
-        |s| &mut s.view.codex_color,
     );
     let up_to = |to| Scale {
         from: 0.0,
@@ -32,6 +27,10 @@ pub fn page(desk: SharedDesk) -> Page {
         up_to(3.0),
         |s| &mut s.view.look.body_light_strength,
     );
+
+    for agent in AgentProgram::ALL.into_iter().filter(|it| !it.is_first()) {
+        colours(&mut page, agent);
+    }
 
     page.group("Movement");
     page.slider(
@@ -68,15 +67,49 @@ pub fn page(desk: SharedDesk) -> Page {
         move || {
             desk.borrow_mut().change(|settings| {
                 settings.view.look = Look::default();
-                settings.view.codex_color = ViewSettings::CODEX_COLOUR;
+                settings.view.agent_colors.clear();
             });
         },
     );
     page.keep_fresh(move |desk| {
         let view = &desk.settings().view;
-        reset.set_disabled(
-            view.look == Look::default() && view.codex_color == ViewSettings::CODEX_COLOUR,
-        );
+        reset.set_disabled(view.look == Look::default() && view.agent_colors.is_empty());
     });
     page
+}
+
+/// The colours in which this agent's mascot differs from the first.
+fn colours(page: &mut Page, agent: AgentProgram) {
+    let name = agent.name();
+    page.group(name);
+    let hint =
+        format!("The hologram, body lights and bubble of {name}’s mascot, and its tray icon");
+    page.colour_for(
+        "Hologram",
+        &hint,
+        move |settings| settings.view.look_of(agent).holo_color,
+        move |settings, colour| {
+            let colours = settings.view.agent_colors.entry(agent).or_default();
+            colours.holo_color = Some(colour);
+        },
+    );
+    page.colour_for(
+        "Second colour of the body",
+        "",
+        move |settings| settings.view.look_of(agent).paint_secondary,
+        move |settings, colour| {
+            let colours = settings.view.agent_colors.entry(agent).or_default();
+            colours.paint_secondary = Some(colour);
+        },
+    );
+    let desk = page.desk();
+    let hint = format!("Back to the colours of {name}’s logo");
+    let mut reset = page.button("Usual colours", &hint, "Reset", move || {
+        desk.borrow_mut().change(|settings| {
+            settings.view.agent_colors.remove(&agent);
+        });
+    });
+    page.keep_fresh(move |desk| {
+        reset.set_disabled(!desk.settings().view.agent_colors.contains_key(&agent));
+    });
 }

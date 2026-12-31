@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use riggy_domain::agent::AgentState;
 use riggy_domain::messages::McpServer;
 use riggy_services::helpers::{About, Helpers, Next, Outline, Report, ReportKind, Task};
 use serde_json::{Value, json};
@@ -47,7 +48,28 @@ impl<'a> Delegating<'a> {
         };
         let report = written(arguments, "report");
         let caller = self.agent.caller();
-        text(match self.helpers.next(&caller, about, report, self.patience) {
+        let shows = |state, text| self.agent.events.helps(&caller, state, text);
+        if let Some(task) = self.helpers.task(caller.id).filter(|_| report.is_some()) {
+            let Task { number, sender, .. } = task;
+            let done = format!("Task {number} for {sender} is done.");
+            shows(AgentState::Waiting, done);
+        } else if self.agent.events.last_said(&caller).is_none() {
+            shows(AgentState::Waiting, "Ready for tasks.".into());
+        }
+        let next = self.helpers.next(&caller, about, report, self.patience);
+        match &next {
+            Next::Task(Task { number, sender, .. }) => {
+                shows(
+                    AgentState::Working,
+                    format!("Works on task {number} for {sender}."),
+                );
+            }
+            Next::Nothing(idle) if *idle >= IDLE => {
+                shows(AgentState::Done, "Stops waiting for tasks.".into());
+            }
+            Next::Again(_) | Next::Nothing(_) | Next::Over => {}
+        }
+        text(match next {
             Next::Task(task) => handed(&task),
             Next::Again(task) => format!(
                 "You have not reported on this task yet. If it is done, call `wait_for_task` again with your `report`.\n\n{}",
@@ -348,6 +370,12 @@ mod tests {
         call(&helper, "wait_for_task", json!({ "report": "Seven" }));
         let report = call(&main, "wait_for_reports", json!({}));
         assert_eq!(said(&report), "Task 1, OpenCode is done:\n\nSeven");
+        let shown = events.helped.lock().unwrap();
+        let shown: Vec<_> = shown.iter().map(|(_, text)| text.as_str()).collect();
+        assert!(shown.ends_with(&[
+            "Works on task 1 for Claude Code.",
+            "Task 1 for Claude Code is done."
+        ]));
     }
 
     #[test]

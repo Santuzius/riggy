@@ -2,7 +2,7 @@
 
 mod icon;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -32,7 +32,7 @@ const WATCH: Duration = Duration::from_secs(2);
 /// Limit pixmap updates while following the voice.
 const FRAME: Duration = Duration::from_millis(100);
 
-/// Keeps the first icon and shows a second for as long as Codex has a session.
+/// Keeps the first icon and shows one more for each further agent as long as it has a session.
 pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
     let events = riggy.settings_joined();
     let dark = desktop.dark();
@@ -43,7 +43,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
         riggy,
         quit,
         first,
-        second: None,
+        further: BTreeMap::new(),
         dark,
     };
     let mut frame = Instant::now();
@@ -59,7 +59,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
             trays.refresh();
             watch = Instant::now() + WATCH;
         }
-        if speaker == Some(AgentProgram::Codex) && trays.second.is_none() {
+        if speaker.is_some_and(|program| trays.of(program).is_none()) {
             speaker = None;
             levels.clear();
         }
@@ -73,7 +73,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
             while levels.front().is_some_and(|moment| moment.at <= heard_at) {
                 level = levels.pop_front().unwrap().level;
             }
-            // Both desktop mascots and the shared room already show the voice.
+            // The desktop mascots and the shared room already show the voice.
             let desired = if riggy.seen() {
                 FULL
             } else {
@@ -101,14 +101,10 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
                 level = 0.0;
                 brightness = FULL;
                 if spoken.is_some() {
-                    // A replay or a voice preview can come from Codex without a session.
-                    let codex = program.as_deref().and_then(AgentProgram::named)
-                        == Some(AgentProgram::Codex);
-                    speaker = Some(if codex && trays.second.is_some() {
-                        AgentProgram::Codex
-                    } else {
-                        AgentProgram::ClaudeCode
-                    });
+                    // A replay or a voice preview can come from an agent without a session.
+                    let program = program.as_deref().and_then(AgentProgram::named);
+                    let program = program.filter(|program| trays.of(*program).is_some());
+                    speaker = Some(program.unwrap_or(AgentProgram::ClaudeCode));
                     frame = Instant::now();
                 }
             }
@@ -126,7 +122,7 @@ struct Trays<'a> {
     riggy: &'a Arc<Riggy>,
     quit: fn(),
     first: Handle<RiggyTray>,
-    second: Option<Handle<RiggyTray>>,
+    further: BTreeMap<AgentProgram, Handle<RiggyTray>>,
     dark: bool,
 }
 
@@ -136,41 +132,40 @@ impl Trays<'_> {
         let program = |session: &AgentSession| AgentProgram::named(&session.name);
         let first = sessions
             .iter()
-            .find(|session| program(session) == Some(AgentProgram::ClaudeCode))
+            .find(|session| program(session).is_some_and(AgentProgram::is_first))
             .or_else(|| sessions.iter().find(|session| program(session).is_none()))
             .cloned();
-        let second = sessions
-            .into_iter()
-            .find(|session| program(session) == Some(AgentProgram::Codex));
         let settings = self.riggy.settings();
         refresh(&self.first, self.dark, first, settings.view.look.holo_color);
-        match (second, &self.second) {
-            (Some(session), Some(handle)) => {
-                refresh(handle, self.dark, Some(session), settings.view.codex_color);
-            }
-            (Some(session), None) => {
-                self.second = open(
-                    self.riggy,
-                    self.quit,
-                    AgentProgram::Codex,
-                    self.dark,
-                    Some(session),
-                );
-            }
-            (None, _) => {
-                if let Some(handle) = self.second.take() {
+        for agent in AgentProgram::ALL.into_iter().filter(|it| !it.is_first()) {
+            let session = sessions.iter().find(|it| program(it) == Some(agent));
+            let Some(session) = session.cloned() else {
+                if let Some(handle) = self.further.remove(&agent) {
                     handle.shutdown().wait();
                 }
+                continue;
+            };
+            if let Some(handle) = self.further.get(&agent) {
+                let ring = settings.view.look_of(agent).holo_color;
+                refresh(handle, self.dark, Some(session), ring);
+            } else if let Some(handle) =
+                open(self.riggy, self.quit, agent, self.dark, Some(session))
+            {
+                self.further.insert(agent, handle);
             }
         }
     }
 
+    fn of(&self, program: AgentProgram) -> Option<&Handle<RiggyTray>> {
+        if program.is_first() {
+            Some(&self.first)
+        } else {
+            self.further.get(&program)
+        }
+    }
+
     fn light(&self, program: AgentProgram, brightness: usize) {
-        let handle = match program {
-            AgentProgram::ClaudeCode => Some(&self.first),
-            AgentProgram::Codex => self.second.as_ref(),
-        };
-        if let Some(handle) = handle {
+        if let Some(handle) = self.of(program) {
             handle.update(|tray| tray.brightness = brightness);
         }
     }
@@ -193,11 +188,7 @@ fn open(
     dark: bool,
     agent: Option<AgentSession>,
 ) -> Option<Handle<RiggyTray>> {
-    let view = riggy.settings().view;
-    let ring = match program {
-        AgentProgram::ClaudeCode => view.look.holo_color,
-        AgentProgram::Codex => view.codex_color,
-    };
+    let ring = riggy.settings().view.look_of(program).holo_color;
     let tray = RiggyTray {
         riggy: riggy.clone(),
         quit,
@@ -330,13 +321,15 @@ impl ksni::Tray for RiggyTray {
         match self.program {
             AgentProgram::ClaudeCode => "riggy".into(),
             AgentProgram::Codex => "riggy-codex".into(),
+            AgentProgram::OpenCode => "riggy-opencode".into(),
         }
     }
 
     fn title(&self) -> String {
-        match self.program {
-            AgentProgram::ClaudeCode => "Riggy".into(),
-            AgentProgram::Codex => "Riggy — Codex".into(),
+        if self.program.is_first() {
+            "Riggy".into()
+        } else {
+            format!("Riggy — {}", self.program.name())
         }
     }
 

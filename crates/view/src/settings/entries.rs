@@ -25,7 +25,7 @@ pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
     // One command per server.
     let commands = |agent: AgentProgram| {
         let line = |(server, start): &Server| {
-            let command = agent.entering(*server, start);
+            let command = agent.entering(*server, start).unwrap_or_default();
             let words: Vec<_> = command.iter().map(|word| quoted(word)).collect();
             words.join(" ")
         };

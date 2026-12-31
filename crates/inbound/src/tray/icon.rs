@@ -59,6 +59,18 @@ impl TrayState {
     ];
 }
 
+/// The colour of the ring on a light panel, where white would not be seen.
+fn on_light(ring: Rgb) -> Rgb {
+    let channels = ring.channels();
+    let darkest = channels.into_iter().fold(1.0, f32::min);
+    // Only colours close to white are light in all channels.
+    if darkest > 0.7 {
+        Rgb::of(channels.map(|channel| 0.55 * channel))
+    } else {
+        ring
+    }
+}
+
 /// Every state in both colour variants, each at every size in [`SIZES`].
 pub struct Icons {
     pub ring: Rgb,
@@ -75,13 +87,13 @@ struct Variant {
 impl Icons {
     /// With the ring in this colour.
     pub fn drawn(ring: Rgb) -> Self {
-        let colour = ring.to_string();
+        let (colour, on_light) = (ring.to_string(), on_light(ring).to_string());
         let variants = TrayState::ALL
             .into_iter()
             .map(|state| {
                 let svg = state.svg();
-                let draw = |svg: &str| {
-                    let svg = svg.replace(RING, &colour);
+                let draw = |svg: &str, colour: &str| {
+                    let svg = svg.replace(RING, colour);
                     let opacities = if state.speech && !state.view {
                         &OPACITIES[..]
                     } else {
@@ -100,8 +112,8 @@ impl Icons {
                 };
                 Variant {
                     state,
-                    on_light: draw(svg),
-                    on_dark: draw(&svg.replace(DARK_TEXT, LIGHT_TEXT)),
+                    on_light: draw(svg, &on_light),
+                    on_dark: draw(&svg.replace(DARK_TEXT, LIGHT_TEXT), &colour),
                 }
             })
             .collect();
@@ -260,6 +272,13 @@ mod tests {
             icon.data.as_chunks::<4>().0[pixel]
         };
         assert_eq!(colour, [0x30, 0x80, 0xC0]);
+    }
+
+    #[test]
+    fn a_white_ring_is_seen_on_a_light_panel() {
+        assert_eq!(on_light(Rgb(0xFFFFFF)), Rgb(0x8C8C8C));
+        assert_eq!(on_light(Rgb(0xF67400)), Rgb(0xF67400));
+        assert_eq!(on_light(Rgb(0x717EFD)), Rgb(0x717EFD));
     }
 
     #[test]

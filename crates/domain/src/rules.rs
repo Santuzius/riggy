@@ -32,17 +32,24 @@ pub struct RulesFile {
 }
 
 impl RulesSettings {
-    pub fn of(&self, agent: AgentProgram) -> &RulesFile {
+    /// The file with the user's rules for all projects, which Claude Code reads at the start of every conversation.
+    pub const CLAUDE_CODE: &str = "~/.claude/CLAUDE.md";
+    /// The same for Codex.
+    pub const CODEX: &str = "~/.codex/AGENTS.md";
+
+    /// The user's choice for this agent, and the usual file; none if Riggy has no section for it.
+    pub fn of(&self, agent: AgentProgram) -> Option<(&RulesFile, &'static str)> {
         match agent {
-            AgentProgram::ClaudeCode => &self.claude_code,
-            AgentProgram::Codex => &self.codex,
+            AgentProgram::ClaudeCode => Some((&self.claude_code, Self::CLAUDE_CODE)),
+            AgentProgram::Codex => Some((&self.codex, Self::CODEX)),
+            AgentProgram::OpenCode => None,
         }
     }
 
     /// The file for this agent; none if Riggy leaves it alone.
     pub fn file(&self, agent: AgentProgram) -> Option<&str> {
-        let RulesFile { on, path } = self.of(agent);
-        on.then_some(if path.is_empty() { agent.rules() } else { path })
+        let (RulesFile { on, path }, usual) = self.of(agent)?;
+        on.then_some(if path.is_empty() { usual } else { path })
     }
 
     pub fn are_kept(&self) -> bool {

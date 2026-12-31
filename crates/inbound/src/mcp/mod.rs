@@ -431,7 +431,7 @@ fn agent_name(name: &str) -> String {
 mod fakes {
     use std::io::{BufReader, PipeReader, PipeWriter};
 
-    use riggy_domain::agent::{Message, Page, Said};
+    use riggy_domain::agent::{AgentState, Message, Page, Said};
     use riggy_domain::messages::Answer;
 
     use super::*;
@@ -474,6 +474,7 @@ mod fakes {
         /// With the names of the agents.
         pub spoken: Mutex<Vec<(String, Message)>>,
         pub left: Mutex<Vec<AgentId>>,
+        pub helped: Mutex<Vec<(AgentState, String)>>,
     }
 
     impl AgentEvents for FakeEvents {
@@ -493,6 +494,10 @@ mod fakes {
 
         fn last_said(&self, _: &Caller) -> Option<Said> {
             None
+        }
+
+        fn helps(&self, _: &Caller, state: AgentState, text: String) {
+            self.helped.lock().unwrap().push((state, text));
         }
 
         fn left(&self, agent: AgentId) {

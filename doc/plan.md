@@ -383,7 +383,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	5. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected. First on the desktop with colour and voice (user, 2026-12-31), then tray and room.
 		- [x] Core: one state, last message and bubble per agent program, by the name it gives when connecting. Socket version 5 sends them together and names the program for each spoken text and its loudness. The shared avatar still shows the first entry. Tested with two programs, one leaving during speech, and a view joining while the other text waits.
 		- [x] Settings: Claude Code keeps the existing desktop settings. Codex has its own hologram colour in Avatar and size and position reset in View. Dragging, turning and resizing either mascot saves its own settings.
-		- [x] Desktop colour: orange (`#F67400`) for Claude Code and violet (`#9C71F2`) for Codex by default. The hologram, body lights and bubble frame use the same colour. The monitor and tray ring follow with the room and tray below.
+		- [x] Desktop colour: orange (`#F67400`) for Claude Code and violet for Codex by default (its colour is a new one since 7). The hologram, body lights and bubble frame use the same colour. The monitor and tray ring follow with the room and tray below.
 		- [x] Voice: the Speech settings let the user choose a voice, tempo and effects for Claude Code and Codex, listen to each and reset either to the default. Riggy chooses by the agent's name from its MCP connection. Tested two voices in consecutive requests to the same speech server running one model.
 		- [x] Desktop: Codex has a place of its own, beside the first mascot by default. Both bubbles name their agent. One `riggy-view` draws both from the same model and textures.
 		- [x] Only the one that speaks moves its ring and ray. The other keeps showing its own state. Moving, zooming and dismissing a bubble affect the mascot under the pointer.
@@ -402,7 +402,12 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] What waiting costs Codex, whose model reads its context again at every call; perhaps longer calls or a hook
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent
 		- Other ways, not taken: Riggy starts the helpers itself over ACP; it works, but nobody sees them. With Riggy between Zed and the main agent, helpers could be [cards in its thread](https://github.com/zed-industries/zed/pull/66078), which is still behind Zed's switch `acp-beta`.
-	7. [ ] A third Riggy for OpenCode (user, 2026-12-31): colour, voice, place on the desktop and tray icon as in 5. A Riggy also comes while its agent works on a delegated task, and shows it.
+	7. [x] A third Riggy for OpenCode (user, 2026-12-31): colour, voice, place on the desktop and tray icon as in 5.
+		- [x] Exactly three for now, one per agent program. More come with several threads per agent (user, 2026-12-31).
+		- [x] Colours from the logos (user, 2026-12-31): Codex has a white second colour of the body and a blue violet hologram (`#717EFD`, the average of the cloud), OpenCode the grey of its logo (`#4B4646`) and a white hologram. Claude Code keeps its own. Each can be changed and reset in Avatar.
+		- [x] They stand in a row, Codex left of Claude Code and OpenCode left of Codex, until the user moves them.
+		- [x] A Riggy also comes while its agent waits for tasks or works on one, and says so in its bubble, without a voice.
+		- [x] Tested in the invisible Plasma session: all three at once, OpenCode with a delegated task, and leaving without disturbing the others
 	8. [ ] Only once for all: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
 	9. [ ] Tried out by the user in January 2027
 14. [ ] **Search**: `riggy-search`

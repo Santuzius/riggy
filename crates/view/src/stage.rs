@@ -1,6 +1,6 @@
 //! The root of the scene: listens to the core and passes its events on.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use godot::classes::viewport::Msaa;
@@ -10,6 +10,7 @@ use godot::obj::DynGd;
 use godot::prelude::*;
 use riggy_domain::agent::Present;
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::look::Look;
 use riggy_domain::messages::{Event, Offer, Request};
 use riggy_domain::ports::CoreLink;
 use riggy_domain::settings::{Settings, View};
@@ -34,8 +35,10 @@ struct Stage {
     desktop_mascot: Option<Gd<PackedScene>>,
     #[init(val = OnReady::manual())]
     first: OnReady<Performer>,
-    second: Option<DesktopPerformer>,
-    codex: Option<Present>,
+    /// The mascots of the agents beside the first. One stays until it has left the desktop.
+    further: BTreeMap<AgentProgram, DesktopPerformer>,
+    /// What they show; only connected agents have an entry.
+    presents: BTreeMap<AgentProgram, Present>,
     settings: Option<Box<Settings>>,
     offer: Option<Box<Offer>>,
     asleep: bool,
@@ -67,15 +70,18 @@ impl INode3D for Stage {
         let now = now.map_or(0, |time| time.as_millis() as u64);
         let (mut rate, mut requests) = self.first.advance(now, self.still);
         let first_gone = self.first.is_gone();
-        if let Some(second) = &mut self.second {
-            let (second_rate, changes) = second.actor.advance(now, self.still);
-            rate = rate.max(second_rate);
+        for performer in self.further.values_mut() {
+            let (its_rate, changes) = performer.actor.advance(now, self.still);
+            rate = rate.max(its_rate);
             requests.extend(changes);
-            if second.actor.is_gone() {
-                second.window.queue_free();
-                self.second = None;
-            }
         }
+        self.further.retain(|_, performer| {
+            let is_gone = performer.actor.is_gone();
+            if is_gone {
+                performer.window.queue_free();
+            }
+            !is_gone
+        });
         draw_at(rate);
         for request in requests {
             if let Some(link) = &mut self.link
@@ -84,7 +90,7 @@ impl INode3D for Stage {
                 self.leave(&err.to_string());
             }
         }
-        if first_gone && self.second.is_none() {
+        if first_gone && self.further.is_empty() {
             self.leave("Riggy is not shown any more");
         }
     }
@@ -95,39 +101,37 @@ impl Stage {
         match event {
             Event::Shown(programs) => {
                 let desktop = self.desktop_mascot.is_some();
-                let has_second = |present: &&Present| {
-                    desktop && !present.preview && is_codex(&present.session.name)
-                };
-                let first = programs.iter().find(|present| !has_second(present));
-                let codex = programs.iter().find(has_second);
-                let changed = self.codex.is_some() != codex.is_some();
-                self.codex = codex.cloned();
-                self.first.present(first);
+                let mut first = None;
+                let mut presents = BTreeMap::new();
+                for present in programs {
+                    let has_own = desktop && !present.preview;
+                    match AgentProgram::further(&present.session.name).filter(|_| has_own) {
+                        Some(agent) => drop(presents.insert(agent, present)),
+                        None => drop(first.get_or_insert(present)),
+                    }
+                }
+                self.first.present(first.as_ref());
+                let changed = !presents.keys().eq(self.presents.keys());
+                self.presents = presents;
                 if changed {
-                    if codex.is_none() && self.speaker == Some(Speaker::Second) {
+                    if let Some(Speaker::Further(agent)) = self.speaker
+                        && !self.presents.contains_key(&agent)
+                    {
                         self.speaker = None;
                     }
-                    self.settle_second();
+                    self.settle_further();
                 }
-                if let Some(second) = &mut self.second {
-                    second.actor.present(codex);
+                for (agent, performer) in &mut self.further {
+                    performer.actor.present(self.presents.get(agent));
                 }
             }
             Event::Settings(settings) => {
-                let event = Event::Settings(settings.clone());
-                self.first.hear(&event);
-                if let Some(second) = &mut self.second {
-                    second.actor.hear(&event);
-                }
+                self.tell_all(&Event::Settings(settings.clone()));
                 self.settings = Some(settings);
                 self.settle();
             }
             Event::Offer(offer) => {
-                let event = Event::Offer(offer.clone());
-                self.first.hear(&event);
-                if let Some(second) = &mut self.second {
-                    second.actor.hear(&event);
-                }
+                self.tell_all(&Event::Offer(offer.clone()));
                 self.offer = Some(offer);
             }
             Event::Asleep(asleep) => {
@@ -141,14 +145,11 @@ impl Stage {
                 ..
             } => {
                 if spoken.is_some() {
-                    let codex = self.codex.is_some()
-                        && self.second.is_some()
-                        && program.as_deref().is_some_and(is_codex);
-                    self.speaker = Some(if codex {
-                        Speaker::Second
-                    } else {
-                        Speaker::First
+                    let agent = program.as_deref().and_then(AgentProgram::further);
+                    let agent = agent.filter(|agent| {
+                        self.presents.contains_key(agent) && self.further.contains_key(agent)
                     });
+                    self.speaker = Some(agent.map_or(Speaker::First, Speaker::Further));
                 }
                 self.pass_sound(&event);
                 if spoken.is_none() {
@@ -160,12 +161,19 @@ impl Stage {
         }
     }
 
+    fn tell_all(&mut self, event: &Event) {
+        self.first.hear(event);
+        for performer in self.further.values_mut() {
+            performer.actor.hear(event);
+        }
+    }
+
     fn pass_sound(&mut self, event: &Event) {
         match self.speaker {
             Some(Speaker::First) => self.first.hear(event),
-            Some(Speaker::Second) => {
-                if let Some(second) = &mut self.second {
-                    second.actor.hear(event);
+            Some(Speaker::Further(agent)) => {
+                if let Some(performer) = self.further.get_mut(&agent) {
+                    performer.actor.hear(event);
                 }
             }
             None => {}
@@ -174,34 +182,45 @@ impl Stage {
 
     fn settle(&mut self) {
         if let Some(settings) = &self.settings {
-            self.first.settle(settings, !self.asleep, self.still, false);
+            let look = settings.view.look.clone();
+            self.first.settle(settings, look, !self.asleep, self.still);
         }
-        self.settle_second();
+        self.settle_further();
     }
 
-    fn settle_second(&mut self) {
-        let Some(settings) = &self.settings else {
+    /// Opens the mascots of the agents that have come, and lets those go that are not wanted any more.
+    fn settle_further(&mut self) {
+        let Some(settings) = self.settings.clone() else {
             return;
         };
-        let wanted = !self.asleep && settings.view.shown == View::Mascot && self.codex.is_some();
-        let entering = self.second.is_none() && wanted;
-        if entering && let Some(scene) = self.desktop_mascot.clone() {
-            let settings_event = Event::Settings(settings.clone());
-            let mut parent = self.to_gd().upcast::<Node>();
-            let mut second = {
-                let _free = self.base_mut();
-                DesktopPerformer::open(&scene, &mut parent)
-            };
-            second.actor.hear(&settings_event);
-            if let Some(offer) = &self.offer {
-                second.actor.hear(&Event::Offer(offer.clone()));
+        let has_mascots = !self.asleep && settings.view.shown == View::Mascot;
+        if let Some(scene) = self.desktop_mascot.clone().filter(|_| has_mascots) {
+            let missing: Vec<_> = self
+                .presents
+                .keys()
+                .filter(|agent| !self.further.contains_key(agent))
+                .copied()
+                .collect();
+            for agent in missing {
+                let mut parent = self.to_gd().upcast::<Node>();
+                let mut performer = {
+                    let _free = self.base_mut();
+                    DesktopPerformer::open(agent, &scene, &mut parent)
+                };
+                performer.actor.hear(&Event::Settings(settings.clone()));
+                if let Some(offer) = &self.offer {
+                    performer.actor.hear(&Event::Offer(offer.clone()));
+                }
+                self.further.insert(agent, performer);
             }
-            self.second = Some(second);
         }
-        if let (Some(second), Some(settings)) = (&mut self.second, &self.settings) {
-            second.actor.settle(settings, wanted, self.still, true);
-            if entering {
-                second.actor.present(self.codex.as_ref());
+        for (&agent, performer) in &mut self.further {
+            let present = self.presents.get(&agent);
+            let look = settings.view.look_of(agent);
+            let wanted = has_mascots && present.is_some();
+            performer.actor.settle(&settings, look, wanted, self.still);
+            if wanted {
+                performer.actor.present(present);
             }
         }
     }
@@ -214,17 +233,13 @@ impl Stage {
     }
 }
 
-fn is_codex(program: &str) -> bool {
-    AgentProgram::named(program) == Some(AgentProgram::Codex)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Speaker {
     First,
-    Second,
+    Further(AgentProgram),
 }
 
-/// The second window has its own 3D world. Instantiating the same scene keeps
+/// The window of a further mascot, which has its own 3D world. Instantiating the same scene keeps
 /// the model and textures shared while lights, poses and speech move separately.
 struct DesktopPerformer {
     window: Gd<Window>,
@@ -232,10 +247,10 @@ struct DesktopPerformer {
 }
 
 impl DesktopPerformer {
-    fn open(mascot: &Gd<PackedScene>, parent: &mut Gd<Node>) -> Self {
+    fn open(agent: AgentProgram, mascot: &Gd<PackedScene>, parent: &mut Gd<Node>) -> Self {
         let mut window = Window::new_alloc();
         window.set_visible(false);
-        window.set_title("Riggy — Codex");
+        window.set_title(&format!("Riggy — {}", agent.name()));
         window.set_size(Vector2i::new(32, 32));
         window.set_flag(Flags::BORDERLESS, true);
         window.set_flag(Flags::ALWAYS_ON_TOP, true);
@@ -255,7 +270,7 @@ impl DesktopPerformer {
             .try_dynify()
             .expect("Riggy implements AvatarRig");
         let mut habitat = scene.get_node_as::<MascotWindow>("Mascot");
-        habitat.bind_mut().for_codex();
+        habitat.bind_mut().belong_to(agent);
         let actor = Performer::new(avatar, habitat.into_dyn().upcast());
         window.add_child(&scene);
         Self { window, actor }
@@ -312,16 +327,12 @@ impl Performer {
         }
     }
 
-    fn settle(&mut self, settings: &Settings, wanted: bool, still: bool, codex: bool) {
+    fn settle(&mut self, settings: &Settings, mut look: Look, wanted: bool, still: bool) {
         let view = &settings.view;
         let mut habitat = self.habitat.dyn_bind_mut();
         if wanted && habitat.suits(view.shown) {
-            let mut look = view.look.clone();
             if still {
                 look.movement = 0.0;
-            }
-            if codex {
-                look.holo_color = view.codex_color;
             }
             self.avatar.dyn_bind_mut().dress(&look);
             habitat.show(view);

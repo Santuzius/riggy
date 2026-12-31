@@ -766,6 +766,11 @@ impl AgentEvents for Riggy {
         self.sessions.lock().unwrap().last_said(agent)
     }
 
+    fn helps(&self, agent: &Caller, state: AgentState, text: String) {
+        self.heed(agent.id, state, None);
+        self.change_sessions(|sessions| sessions.helped(agent, state, &text));
+    }
+
     fn left(&self, agent: AgentId) {
         self.change_sessions(|sessions| sessions.left(agent));
     }
@@ -868,7 +873,7 @@ mod tests {
 
         scene.riggy.change_settings(|s| s.rules.codex.on = true);
         scene.riggy.look_after_rules();
-        let usual = AgentProgram::Codex.rules();
+        let usual = riggy_domain::rules::RulesSettings::CODEX;
         assert!(files()[usual].contains("`riggy`"));
         let offers = || {
             let offers = events.try_iter().filter_map(|event| match event {

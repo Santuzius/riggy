@@ -4,6 +4,7 @@ use godot::classes::{HSeparator, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::McpServer;
+use riggy_domain::rules::RulesSettings;
 use riggy_domain::settings::Settings;
 use riggy_domain::skills::{SkillOutline, SkillSettings, SkillUse, shortened};
 
@@ -31,13 +32,13 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     rules(
         &mut page,
-        AgentProgram::ClaudeCode,
+        (AgentProgram::ClaudeCode, RulesSettings::CLAUDE_CODE),
         |s| &mut s.rules.claude_code.on,
         |s| &mut s.rules.claude_code.path,
     );
     rules(
         &mut page,
-        AgentProgram::Codex,
+        (AgentProgram::Codex, RulesSettings::CODEX),
         |s| &mut s.rules.codex.on,
         |s| &mut s.rules.codex.path,
     );
@@ -76,11 +77,16 @@ pub(super) fn library(desk: &Desk) -> Server {
 }
 
 /// Whether Riggy keeps its section for this agent, and in which file.
-fn rules(page: &mut Page, agent: AgentProgram, on: Part<bool>, path: Part<String>) {
+fn rules(
+    page: &mut Page,
+    (agent, usual): (AgentProgram, &str),
+    on: Part<bool>,
+    path: Part<String>,
+) {
     let name = agent.name();
     let hint = format!("Riggy keeps its section in the rules of {name}");
     page.switch(name, &hint, on);
-    page.text("File", "Empty for the usual one", agent.rules(), path);
+    page.text("File", "Empty for the usual one", usual, path);
     page.only_while(move |desk| *on(&mut desk.settings().clone()));
     let mut trouble = label("", "Hint");
     page.add_below(&trouble);

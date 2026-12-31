@@ -27,23 +27,29 @@ fn kept_middle(places: &[Place], screens: &[Screen]) -> Option<(i32, i32)> {
     })
 }
 
-/// Use the second mascot's own place if available, or find space beside the first.
+/// The mascot's own place if it has one, else free space beside the mascots that came before it, best in a row with them on the same screen: above each is its text bubble.
 pub fn beside(
     mascot: &MascotSettings,
-    first: &MascotPlace,
+    others: &[MascotPlace],
     screens: &[Screen],
 ) -> Option<(i32, i32)> {
-    if let Some(kept) = kept_middle(&mascot.places, screens) {
-        return Some(kept);
+    if others.is_empty() || kept_middle(&mascot.places, screens).is_some() {
+        return middle(mascot, screens);
     }
-    let first = first.put_on(MascotSettings::default());
-    let (x, y) = middle(&first, screens)?;
-    let occupied = Area::around((x, y), first.size as i32);
     let size = mascot.size as i32;
-    let gap = (first.size as i32 + size + 1) / 2;
-    let candidates = [(x - gap, y), (x + gap, y), (x, y - gap), (x, y + gap)];
+    let mut occupied = Vec::new();
+    let mut candidates = Vec::new();
+    for (number, other) in others.iter().enumerate() {
+        let other = other.put_on(MascotSettings::default());
+        let (x, y) = beside(&other, &others[..number], screens)?;
+        occupied.push(Area::around((x, y), other.size as i32));
+        let gap = (other.size as i32 + size + 1) / 2;
+        candidates.extend([(false, (x - gap, y)), (false, (x + gap, y))]);
+        candidates.extend([(true, (x, y - gap)), (true, (x, y + gap))]);
+    }
+    let (x, y) = beside(&others[0].put_on(MascotSettings::default()), &[], screens)?;
     let mut best = None;
-    for candidate in candidates {
+    for (is_column, candidate) in candidates {
         for screen in screens {
             let free = screen.free;
             let margin_x = (size / 2).min(free.width / 2);
@@ -56,12 +62,13 @@ pub fn beside(
                     .1
                     .clamp(free.y + margin_y, free.bottom() - margin_y),
             );
-            let overlap = occupied.shared_with(Area::around(point, size));
+            let overlaps = occupied.iter().map(|other| {
+                let overlap = other.shared_with(Area::around(point, size));
+                i64::from(overlap.width) * i64::from(overlap.height)
+            });
             let distance = i64::from(point.0 - x).pow(2) + i64::from(point.1 - y).pow(2);
-            let score = (
-                i64::from(overlap.width) * i64::from(overlap.height),
-                distance,
-            );
+            let is_elsewhere = screen.area.closest((x, y)) != (x, y);
+            let score = (overlaps.sum::<i64>(), is_elsewhere, is_column, distance);
             if best.is_none_or(|(current, _)| score < current) {
                 best = Some((score, point));
             }
@@ -177,16 +184,19 @@ mod tests {
     }
 
     #[test]
-    fn the_second_mascot_uses_its_own_place_or_stands_beside_the_first() {
+    fn further_mascots_use_their_own_places_or_stand_beside_the_others() {
         let screens = [screen("main", 0), screen("second", 1920)];
         let mut mascot = MascotSettings::default();
-        let mut first = MascotPlace::default();
-        assert_eq!(beside(&mascot, &first, &screens), Some((1290, 810)));
-        first.places = vec![place((2750, 500), &screens).unwrap()];
-        assert_eq!(beside(&mascot, &first, &screens), Some((2330, 500)));
+        let mut others = [MascotPlace::default(), MascotPlace::default()];
+        assert_eq!(beside(&mascot, &others[..1], &screens), Some((1290, 810)));
+        assert_eq!(beside(&mascot, &others, &screens), Some((870, 810)));
+        others[0].places = vec![place((2750, 500), &screens).unwrap()];
+        assert_eq!(beside(&mascot, &others[..1], &screens), Some((2330, 500)));
+        assert_eq!(beside(&mascot, &others, &screens), Some((3170, 500)));
+        let first = &others[..1];
         remember(&mut mascot, (900, 600), &screens);
-        assert_eq!(beside(&mascot, &first, &screens), Some((900, 600)));
-        assert_eq!(beside(&mascot, &first, &screens[1..]), Some((2330, 500)));
+        assert_eq!(beside(&mascot, first, &screens), Some((900, 600)));
+        assert_eq!(beside(&mascot, first, &screens[1..]), Some((2330, 500)));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::agent::{AgentId, Caller, Message, Page, Said};
+use crate::agent::{AgentId, AgentState, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
@@ -27,6 +27,8 @@ pub trait AgentEvents: Send + Sync {
     fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String>;
     /// What the agent has said last that it is doing, for its server with the browser tools; none if it has said nothing yet.
     fn last_said(&self, agent: &Caller) -> Option<Said>;
+    /// The agent does this now for another agent, which it says through a server of its own. The user sees `text` but does not hear it.
+    fn helps(&self, agent: &Caller, state: AgentState, text: String);
     /// The agent is gone.
     fn left(&self, agent: AgentId);
 }

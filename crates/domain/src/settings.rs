@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
-use crate::look::{Look, Rgb};
+use crate::look::{AgentColours, Look};
 use crate::rules::RulesSettings;
 use crate::screens::Scheme;
 use crate::skills::SkillSettings;
@@ -81,11 +81,11 @@ impl Settings {
         let speeds = MascotSettings::POINTER_SPEEDS;
         mascot.pointer_speed = within(mascot.pointer_speed, speeds, usual.pointer_speed);
 
-        let codex = &mut self.view.codex;
-        codex.size = codex
-            .size
-            .clamp(MascotSettings::SIZES.0, MascotSettings::SIZES.1);
-        usable_direction(&mut codex.turn, &mut codex.tilt);
+        let (smallest, largest) = MascotSettings::SIZES;
+        for place in self.view.agent_places.values_mut() {
+            place.size = place.size.clamp(smallest, largest);
+            usable_direction(&mut place.turn, &mut place.tilt);
+        }
 
         let (smallest, largest) = RoomSettings::SIDES;
         let room = &mut self.view.room;
@@ -137,8 +137,14 @@ pub enum Change {
     ClickThrough(bool),
     Colours(Colours),
     Mascot(MascotSettings),
-    CodexPlace(MascotPlace),
-    CodexColour(Rgb),
+    AgentPlace {
+        agent: AgentProgram,
+        place: Option<MascotPlace>,
+    },
+    AgentColours {
+        agent: AgentProgram,
+        colours: Option<AgentColours>,
+    },
     Room(RoomSettings),
     Look(Look),
     Start(StartSettings),
@@ -151,14 +157,7 @@ impl Change {
             Self::SetUp(done) => settings.set_up = done,
             Self::Servers(servers) => settings.servers = servers,
             Self::Speech(speech) => settings.speech = speech,
-            Self::AgentVoice { agent, voice } => match voice {
-                Some(voice) => {
-                    settings.agent_voices.insert(agent, voice);
-                }
-                None => {
-                    settings.agent_voices.remove(&agent);
-                }
-            },
+            Self::AgentVoice { agent, voice } => keep(&mut settings.agent_voices, agent, voice),
             Self::Agents(agents) => settings.agents = agents,
             Self::Rules(rules) => settings.rules = rules,
             Self::Skills(skills) => settings.skills = skills,
@@ -166,12 +165,22 @@ impl Change {
             Self::ClickThrough(on) => view.click_through = on,
             Self::Colours(colours) => view.colors = colours,
             Self::Mascot(mascot) => view.mascot = mascot,
-            Self::CodexPlace(place) => view.codex = place,
-            Self::CodexColour(colour) => view.codex_color = colour,
+            Self::AgentPlace { agent, place } => keep(&mut view.agent_places, agent, place),
+            Self::AgentColours { agent, colours } => {
+                keep(&mut view.agent_colors, agent, colours);
+            }
             Self::Room(room) => view.room = room,
             Self::Look(look) => view.look = look,
             Self::Start(start) => settings.start = start,
         }
+    }
+}
+
+/// What the user has chosen for this agent from now on; none for the usual.
+fn keep<T>(all: &mut BTreeMap<AgentProgram, T>, agent: AgentProgram, chosen: Option<T>) {
+    match chosen {
+        Some(chosen) => drop(all.insert(agent, chosen)),
+        None => drop(all.remove(&agent)),
     }
 }
 
@@ -234,24 +243,30 @@ impl Settings {
             ),
             part(&view.colors, &view_before.colors, Change::Colours),
             part(&view.mascot, &view_before.mascot, Change::Mascot),
-            part(&view.codex, &view_before.codex, Change::CodexPlace),
-            part(
-                &view.codex_color,
-                &view_before.codex_color,
-                Change::CodexColour,
-            ),
             part(&view.room, &view_before.room, Change::Room),
             part(&view.look, &view_before.look, Change::Look),
             part(&self.start, &before.start, Change::Start),
         ];
-        let voices = AgentProgram::ALL.into_iter().filter_map(|agent| {
+        let own = AgentProgram::ALL.into_iter().flat_map(|agent| {
             let voice = self.agent_voices.get(&agent);
-            (voice != before.agent_voices.get(&agent)).then(|| Change::AgentVoice {
-                agent,
-                voice: voice.cloned(),
-            })
+            let place = view.agent_places.get(&agent);
+            let colours = view.agent_colors.get(&agent);
+            [
+                (voice != before.agent_voices.get(&agent)).then(|| Change::AgentVoice {
+                    agent,
+                    voice: voice.cloned(),
+                }),
+                (place != view_before.agent_places.get(&agent)).then(|| Change::AgentPlace {
+                    agent,
+                    place: place.cloned(),
+                }),
+                (colours != view_before.agent_colors.get(&agent)).then(|| Change::AgentColours {
+                    agent,
+                    colours: colours.cloned(),
+                }),
+            ]
         });
-        changes.into_iter().flatten().chain(voices).collect()
+        changes.into_iter().chain(own).flatten().collect()
     }
 }
 
@@ -564,9 +579,10 @@ pub struct ViewSettings {
     /// Those of the bubbles, the settings and the monitors.
     pub colors: Colours,
     pub mascot: MascotSettings,
-    /// Where Codex's mascot stands and how it is turned.
-    pub codex: MascotPlace,
-    pub codex_color: Rgb,
+    /// Where the further mascots stand and how they are turned, if the user has changed it.
+    pub agent_places: BTreeMap<AgentProgram, MascotPlace>,
+    /// The colours the user has chosen for them.
+    pub agent_colors: BTreeMap<AgentProgram, AgentColours>,
     pub room: RoomSettings,
     pub look: Look,
 }
@@ -578,8 +594,8 @@ impl Default for ViewSettings {
             click_through: true,
             colors: Colours::System,
             mascot: MascotSettings::default(),
-            codex: MascotPlace::default(),
-            codex_color: Self::CODEX_COLOUR,
+            agent_places: BTreeMap::new(),
+            agent_colors: BTreeMap::new(),
             room: RoomSettings::default(),
             look: Look::default(),
         }
@@ -587,7 +603,22 @@ impl Default for ViewSettings {
 }
 
 impl ViewSettings {
-    pub const CODEX_COLOUR: Rgb = Rgb(0x9C71F2);
+    /// The colours in which this agent's Riggy differs from the first.
+    pub fn colours_of(&self, agent: AgentProgram) -> AgentColours {
+        let usual = AgentColours::usual(agent);
+        let chosen = self.agent_colors.get(&agent);
+        chosen.map_or_else(|| usual.clone(), |chosen| chosen.or(&usual))
+    }
+
+    /// How this agent's Riggy looks.
+    pub fn look_of(&self, agent: AgentProgram) -> Look {
+        self.colours_of(agent).put_on(self.look.clone())
+    }
+
+    /// Where the further mascot of this agent stands and how it is turned.
+    pub fn place_of(&self, agent: AgentProgram) -> MascotPlace {
+        self.agent_places.get(&agent).cloned().unwrap_or_default()
+    }
 
     /// What the view has to be started with; none while nothing is shown.
     pub fn stage(&self) -> Option<Stage> {

@@ -108,7 +108,7 @@ A test core writes into the real files too if its settings name none and its `HO
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
 
-On the desktop, Claude Code uses the original mascot. Codex gets a second mascot beside it when it first has something to show, and takes it along when it disconnects. The text bubbles name the agent. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
+On the desktop, Claude Code uses the original mascot. Codex and OpenCode each get one of their own beside it when they first have something to show or work on a task from another agent, and take it along when they disconnect. The text bubbles name the agent. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
 
 | Action | Effect |
 |---|---|
@@ -122,7 +122,7 @@ The core keeps the result in `settings.toml` under `[view.mascot]`, next to `car
 ## Settings
 "Settings" in the tray opens them: on the console monitor with the gear wheel while the room is open, otherwise in a window. Every change counts at once.
 
-Avatar has a separate hologram colour for Codex, used for its desktop mascot's hologram, body lights and bubble frame. It is kept in `view.codex_color`. View has a separate size and position reset for Codex. Its size, direction and saved positions are kept under `[view.codex]`, beside those of the original mascot in `[view.mascot]`.
+The mascots of Codex and OpenCode have the look of the first one except for two colours, by default those of the agent's logo: the hologram (Codex `#717EFD`, OpenCode `#FFFFFF`), also used for the body lights, the bubble frame and the ring of the tray icon, and the second colour of the body (Codex `#FFFFFF`, OpenCode `#4B4646`). On a light panel a nearly white ring is drawn in grey. What the user changes on the page Avatar is kept as `holo_color` and `paint_secondary` under `[view.agent_colors.codex]` and `[view.agent_colors.opencode]`; size, direction and positions under `[view.agent_places.codex]` and `[view.agent_places.opencode]`, beside those of the first mascot in `[view.mascot]`.
 
 | Page | Content |
 |---|---|

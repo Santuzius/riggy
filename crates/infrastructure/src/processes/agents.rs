@@ -16,8 +16,12 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct InstalledAgents;
 
 impl AgentPrograms for InstalledAgents {
+    /// Those that can take in a server.
     fn installed(&self) -> Vec<AgentProgram> {
-        let is_there = |agent: &AgentProgram| command(&[agent.program().into()]).is_ok();
+        let is_there = |agent: &AgentProgram| {
+            let own = agent.enters().and_then(|words| words.first());
+            own.is_some_and(|program| command(&[(*program).into()]).is_ok())
+        };
         AgentProgram::ALL.into_iter().filter(is_there).collect()
     }
 
@@ -27,7 +31,11 @@ impl AgentPrograms for InstalledAgents {
         server: McpServer,
         start: &[String],
     ) -> Result<Entered, String> {
-        let mut command = command(&agent.entering(server, start))?;
+        let mut command = command(
+            &agent
+                .entering(server, start)
+                .ok_or("It has no command for this")?,
+        )?;
         command.stdin(Stdio::null());
         let (sender, done) = mpsc::channel();
         std::thread::spawn(move || {
@@ -35,7 +43,7 @@ impl AgentPrograms for InstalledAgents {
         });
         let output = done
             .recv_timeout(PATIENCE)
-            .map_err(|_| format!("{} does not answer", agent.program()))?
+            .map_err(|_| format!("{} does not answer", agent.name()))?
             .map_err(|err| err.to_string())?;
         if output.status.success() {
             return Ok(Entered::Added);

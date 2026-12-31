@@ -158,10 +158,12 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use riggy_domain::agent_programs::AgentProgram;
     use riggy_domain::language::Language;
-    use riggy_domain::look::Rgb;
-    use riggy_domain::settings::{Bubbles, Place, Suggestions, View, VoiceSettings};
+    use riggy_domain::look::{AgentColours, Rgb};
+    use riggy_domain::settings::{Bubbles, MascotPlace, Place, Suggestions, View, VoiceSettings};
 
     use super::*;
 
@@ -191,13 +193,25 @@ mod tests {
             },
         );
         settings.view.shown = View::Window;
-        settings.view.codex_color = Rgb(0x808DED);
-        settings.view.codex.size = 500;
-        settings.view.codex.places.push(Place {
-            screen: "second".into(),
-            from_right: 500,
-            from_bottom: 222,
-        });
+        let colours = AgentColours {
+            holo_color: Some(Rgb(0x808DED)),
+            paint_secondary: None,
+        };
+        let colours = BTreeMap::from([(AgentProgram::OpenCode, colours)]);
+        settings.view.agent_colors = colours;
+        let place = MascotPlace {
+            size: 500,
+            places: vec![Place {
+                screen: "second".into(),
+                from_right: 500,
+                from_bottom: 222,
+            }],
+            ..MascotPlace::default()
+        };
+        settings
+            .view
+            .agent_places
+            .insert(AgentProgram::Codex, place);
         store.keep(&settings).unwrap();
         let saved = std::fs::read_to_string(store.settings_file()).unwrap();
         let written: toml::Value = toml::from_str(&saved).unwrap();
@@ -206,7 +220,10 @@ mod tests {
             written["agent_voices"]["codex"]["voice"].as_str(),
             Some("aiden")
         );
-        assert_eq!(written["view"]["codex_color"].as_str(), Some("#808DED"));
+        assert_eq!(
+            written["view"]["agent_colors"]["opencode"]["holo_color"].as_str(),
+            Some("#808DED")
+        );
         assert_eq!(store.settings(), Ok(settings));
         std::fs::remove_dir_all(store.folder).unwrap();
     }

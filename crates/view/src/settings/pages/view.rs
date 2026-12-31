@@ -1,5 +1,6 @@
 //! Where Riggy is seen.
 
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotPlace, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
@@ -27,6 +28,12 @@ const BUBBLES: [(&str, Bubbles); 3] = [
 ];
 /// The largest mascot of the slider, so that it does not cover the settings; the wheel goes further.
 const LARGEST: f32 = 800.0;
+const SIZE: Scale = Scale {
+    from: MascotSettings::SIZES.0 as f32,
+    to: LARGEST,
+    step: 10.0,
+    written: |value| format!("{value:.0} px"),
+};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
@@ -43,16 +50,10 @@ pub fn page(desk: SharedDesk) -> Page {
         "Clicks on Riggy go to the window below. Switch it off to drag, turn and resize Riggy with the mouse",
         |s| &mut s.view.click_through,
     );
-    let size = Scale {
-        from: MascotSettings::SIZES.0 as f32,
-        to: LARGEST,
-        step: 10.0,
-        written: |value| format!("{value:.0} px"),
-    };
     page.slider_for(
         "Size",
         "For Claude Code and when Riggy is idle",
-        size,
+        SIZE,
         |settings| settings.view.mascot.size as f32,
         |settings, value| settings.view.mascot.size = value as u32,
     );
@@ -147,13 +148,24 @@ pub fn page(desk: SharedDesk) -> Page {
             mascot.places.is_empty() && (mascot.turn, mascot.tilt) == (usual.turn, usual.tilt);
         home.set_disabled(is_home);
     });
-    page.group("Codex on the desktop");
+    for agent in AgentProgram::ALL.into_iter().filter(|it| !it.is_first()) {
+        further(&mut page, agent);
+    }
+    page
+}
+
+/// The mascot of an agent beside the first.
+fn further(page: &mut Page, agent: AgentProgram) {
+    page.group(&format!("{} on the desktop", agent.name()));
     page.slider_for(
         "Size",
         "",
-        size,
-        |settings| settings.view.codex.size as f32,
-        |settings, value| settings.view.codex.size = value as u32,
+        SIZE,
+        move |settings| settings.view.place_of(agent).size as f32,
+        move |settings, value| {
+            let places = &mut settings.view.agent_places;
+            places.entry(agent).or_default().size = value as u32;
+        },
     );
     let desk = page.desk();
     let mut home = page.button(
@@ -162,22 +174,21 @@ pub fn page(desk: SharedDesk) -> Page {
         "Reset",
         move || {
             desk.borrow_mut().change(|settings| {
-                let codex = &mut settings.view.codex;
-                *codex = MascotPlace {
-                    size: codex.size,
-                    ..MascotPlace::default()
-                };
+                if let Some(place) = settings.view.agent_places.get_mut(&agent) {
+                    *place = MascotPlace {
+                        size: place.size,
+                        ..MascotPlace::default()
+                    };
+                }
             });
         },
     );
     page.keep_fresh(move |desk| {
-        let codex = &desk.settings().view.codex;
-        let usual = MascotPlace::default();
+        let (place, usual) = (desk.settings().view.place_of(agent), MascotPlace::default());
         home.set_disabled(
-            codex.places.is_empty() && (codex.turn, codex.tilt) == (usual.turn, usual.tilt),
+            place.places.is_empty() && (place.turn, place.tilt) == (usual.turn, usual.tilt),
         );
     });
-    page
 }
 
 pub(super) fn place(page: &mut Page) {

@@ -194,6 +194,11 @@ impl Helpers {
         }
     }
 
+    /// What the helper works on.
+    pub fn task(&self, id: AgentId) -> Option<Task> {
+        self.state().helper(id)?.open.clone()
+    }
+
     fn finish(&self, state: &mut State, id: AgentId, text: String) {
         let Some(helper) = state.helper(id) else {
             return;

@@ -240,6 +240,22 @@ impl Page {
     }
 
     pub fn colour(&mut self, name: &str, hint: &str, part: Part<Rgb>) {
+        self.colour_for(
+            name,
+            hint,
+            move |settings| *part(&mut settings.clone()),
+            move |settings, colour| *part(settings) = colour,
+        );
+    }
+
+    /// The same for a colour that has no place of its own while it is the usual one.
+    pub fn colour_for(
+        &mut self,
+        name: &str,
+        hint: &str,
+        read: impl Fn(&Settings) -> Rgb + 'static,
+        write: impl Fn(&mut Settings, Rgb) + 'static,
+    ) {
         let mut control = ColorPickerButton::new_alloc();
         control.set_edit_alpha(false);
         control.set_custom_minimum_size(Vector2::new(96.0, 34.0));
@@ -252,11 +268,11 @@ impl Page {
         let desk = self.desk();
         control.signals().color_changed().connect(move |colour| {
             desk.borrow_mut()
-                .change(|settings| *part(settings) = written(colour));
+                .change(|settings| write(settings, written(colour)));
         });
         self.row(name, hint, &control);
         self.keep_fresh(move |desk| {
-            let present = value(desk, part);
+            let present = read(desk.settings());
             // The picker forgets the hue of a dark colour when it gets the same one again.
             if written(control.get_pick_color()) != present {
                 let [r, g, b] = present.channels();

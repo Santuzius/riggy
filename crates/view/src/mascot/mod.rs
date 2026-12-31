@@ -21,6 +21,7 @@ use godot::classes::{
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use riggy_domain::agent::Present;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
 use riggy_domain::screens::{Area, Scheme, Surroundings};
@@ -105,9 +106,10 @@ pub struct MascotWindow {
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
-    codex: bool,
-    /// The other mascot's place when Codex first appeared or its place was reset.
-    beside: Option<MascotPlace>,
+    /// The agent it belongs to; none for the first mascot.
+    agent: Option<AgentProgram>,
+    /// The places of the mascots before it when it first appeared or its own place was reset.
+    beside: Vec<MascotPlace>,
     speech: SpeechSettings,
     #[init(val = ServerState::Off)]
     server: ServerState,
@@ -199,16 +201,26 @@ impl Habitat for MascotWindow {
     fn show(&mut self, settings: &ViewSettings) {
         let shared = &settings.mascot;
         let own;
-        let mascot = if self.codex {
-            let reset = settings.codex.places.is_empty()
+        let mascot = if let Some(agent) = self.agent {
+            let place = settings.place_of(agent);
+            let reset = place.places.is_empty()
                 && self
                     .settings
                     .as_ref()
                     .is_some_and(|kept| !kept.places.is_empty());
-            if self.beside.is_none() || reset {
-                self.beside = Some(MascotPlace::of(shared));
+            if self.beside.is_empty() || reset {
+                let before = AgentProgram::ALL.into_iter().take_while(|&it| it != agent);
+                self.beside = before
+                    .map(|other| {
+                        if other.is_first() {
+                            MascotPlace::of(shared)
+                        } else {
+                            settings.place_of(other)
+                        }
+                    })
+                    .collect();
             }
-            own = settings.codex.put_on(shared.clone());
+            own = place.put_on(shared.clone());
             &own
         } else {
             shared
@@ -392,10 +404,12 @@ impl Habitat for MascotWindow {
     /// What the user has changed, once they are done with it, and the bubble they have closed.
     fn requests(&mut self) -> Vec<Request> {
         let mascot = self.change().map(|mascot| {
-            Request::Change(if self.codex {
-                Change::CodexPlace(MascotPlace::of(&mascot))
-            } else {
-                Change::Mascot(mascot)
+            Request::Change(match self.agent {
+                Some(agent) => Change::AgentPlace {
+                    agent,
+                    place: Some(MascotPlace::of(&mascot)),
+                },
+                None => Change::Mascot(mascot),
             })
         });
         let closed = self.bubble.bind_mut().closed().map(Request::Dismiss);
@@ -405,8 +419,8 @@ impl Habitat for MascotWindow {
 
 #[godot_api]
 impl MascotWindow {
-    pub fn for_codex(&mut self) {
-        self.codex = true;
+    pub fn belong_to(&mut self, agent: AgentProgram) {
+        self.agent = Some(agent);
     }
 
     /// What the mouse does in one of the windows.
@@ -486,10 +500,7 @@ impl MascotWindow {
     fn home_pixel(&self) -> Option<(i32, i32)> {
         let mascot = self.settings.as_ref()?;
         let screens = &self.surroundings.screens;
-        match &self.beside {
-            Some(first) => placement::beside(mascot, first, screens),
-            None => placement::middle(mascot, screens),
-        }
+        placement::beside(mascot, &self.beside, screens)
     }
 
     /// Flies to the place the settings name.
