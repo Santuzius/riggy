@@ -355,28 +355,23 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	52. [x] "Suggest a thinking level" on the page "Agents" has the same three choices as "Good moments to compact": "No", "Write it" (as before) and "Write and say it", where the agent mentions the level in the spoken text too.
 	53. [x] `riggy repeat` repeats the last text and state of an agent, also if that agent has left meanwhile.
 	54. [x] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` stays.
-12. [ ] **One toolbox with one setup**, first with Claude Code alone
+12. [x] **One toolbox with one setup**, first with Claude Code alone
 	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
 	2. [x] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working. Quitting Riggy ends the tools too.
 	3. [x] Every server has a switch in the settings. Switched off, it offers no tools and no instructions, and nothing runs behind it. The agents' own files stay as they are; Claude Code notices the change at once, Codex in its next session.
 	4. [x] The setup shows all features: voice, mascot, window, search, reading and browser, skills, virtual desktop. Each one says what it does, what leaves the computer and how much it downloads. Nothing is on until the user has chosen it. An update keeps what was in use. So far voice, mascot, window and web pages; search, skills and virtual desktop come with their own steps.
 	5. [x] The entries to copy (Claude Code, Codex, Zed, OpenCode) get a general one for all other agents.
-	6. [ ] What both agents need from the tools
+	6. [x] What both agents need from the tools
 		- [x] Each tool says whether it only reads or also changes something. Without that, Codex asks the user before each call, and pages are read one after the other instead of side by side.
-		- [ ] `speak`, `search` and `read_page` are there from the start in Claude Code ([`alwaysLoad`](https://code.claude.com/docs/en/mcp)) instead of being looked for first.
-			- [x] `speak`
+		- [x] `speak` is there from the start in Claude Code ([`alwaysLoad`](https://code.claude.com/docs/en/mcp)) instead of being looked for first. `search` and `read_page` follow with their steps.
 		- [x] Each server lists its tools at once, even while the program behind it still starts. Codex waits only [one second](https://learn.chatgpt.com/docs/extend/mcp) for them.
 		- [x] Each call ends within 50 seconds, since Codex gives up after [60](https://learn.chatgpt.com/docs/extend/mcp). What is not ready by then comes with the next call.
 	7. [x] A button "Enter it" next to "Copy": Riggy shows the agent's own command (`claude mcp add`, `codex mcp add`) and runs it. Where this command is missing, copying stays the only way.
-	8. [ ] The agents' own web tools can be switched off there too, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes together with steps 14 and 15, since until then agents would be left without a search.
-	9. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
-		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.
-		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built).
-		- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
-		- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
 13. [ ] **Claude Code and Codex at the same time**, the simple version, brought forward from the late game, directly after step 12, so that everything that follows is tried with both agents from the start.
 	1. [ ] Over the MCP servers alone, without an integration into Zed (ACP proxy). Riggy has known several sessions since step 4.
-	2. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected
+	2. [ ] The instructions work in Codex too: the most important part stands in their [first 512 characters](https://learn.chatgpt.com/docs/extend/mcp).
+	3. [ ] Tried out: Codex alone, and beside Claude Code, with one Riggy for both as now. From here on the user can go on with Codex when the limit of Claude Code is reached (user, 2026-12-31).
+	4. [ ] Each agent program has a Riggy of its own (user, 2026-12-31), as long as it is connected
 		- [ ] Colour: each hologram has its own, the first one's is `#F67400`. The same colour marks everything that belongs to it: the ring and the line on its monitor (built, so far for the only Riggy) and the ring of its tray icon. The colours stay clear of those of the states.
 		- [ ] Voice: each has its own, chosen in the settings
 		- [ ] Desktop: a second mascot with a place of its own. Its bubble names the agent.
@@ -384,19 +379,18 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] Tray: one icon per Riggy, so that they can be told apart without a view. The first is always there, the second comes and goes with its agent. Each names its agent and what it does; the ring of the one that speaks moves. The switches in the menu count for both.
 		- [ ] Several sessions of the same program share a Riggy, which shows the one that spoke last, as now *(suggestion)*
 		- [ ] Measured with two mascots: load of the graphics chip and memory
-	3. [ ] Only once for both: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
-	4. [ ] The instructions work in Codex too: the most important part stands in their [first 512 characters](https://learn.chatgpt.com/docs/extend/mcp).
-	5. [ ] Tried out by the user in January 2027
+	5. [ ] Only once for both: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
+	6. [ ] Tried out by the user in January 2027
 14. [ ] **Search**: `riggy-search`
-	1. [ ] One tool, `search`, with words, language, website and period. It replaces the four tools of the SearXNG server used so far.
+	1. [ ] One tool, `search`, with words, language, website and period. It replaces the four tools of the SearXNG server used so far and is there from the start in Claude Code, like `speak`.
 	2. [ ] SearXNG comes with Riggy and needs no Docker. The core starts it with the first search, talks to it through a socket file instead of an open port, and ends it when nobody has searched for a while.
 		- [x] Tried out without Docker: ready after 0.9 seconds, 27 results after another second, at most 74 MB of memory
 	3. [ ] What has proven itself so far stays: other engines step in below 5 results, `site:` returns only that website, and the agent is told how long to wait when engines are blocked. Yandex stays off.
-	4. [ ] Updates apart from Riggy's: when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model.
+	4. [ ] Updates apart from Riggy's: when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
 	5. [ ] Page "Search" in the settings: the switch, which search engines get the words, and the update
 	6. [ ] `riggy search "WORDS"` shows the results on the command line.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
-	1. [ ] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay.
+	1. [ ] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
 	2. [ ] The same way for every page
 		1. [ ] The text as Markdown in parts (1/n), as now
 		2. [ ] With it the numbers: how much text and how many pictures are shown, how many are not, and where the rest is (menus, banners, collapsed parts, drawings, videos)
@@ -418,6 +412,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] The present reader stays in use until the new one reads all 17 pages at least as well. Riggy then no longer needs agent-web-renderer, which stays for computers without Riggy, such as those with Windows.
 	10. [ ] [`agent-browser`](https://github.com/vercel-labs/agent-browser) by Vercel clicks and types instead of Browser MCP: one program, without Node.js, extension and the click on "Allow"
 		- [ ] First a trial, since it has not been tried yet: Vivaldi, several agents at once, sign-ins and bot checks have to work as well as now. Otherwise Browser MCP stays.
+	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes only after `search` and `read_page`, since until then agents would be left without a search.
 16. [ ] **Library of skills**: `riggy-library`
 	1. [ ] A trial first: do Claude Code and Codex load the skills that the instructions name, at the beginning and after compacting? The rest depends on it.
 	2. [ ] One tool, `load_skills`, returns the texts of one or more skills and says where their files lie. The instructions name the skills that are always needed and describe every other one in a line.
@@ -438,11 +433,16 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Core, view and speech server
 		- [ ] SearXNG with a Python of its own: about 70 MB more, the AppImage has 163 MB today
 		- [ ] The reader as part of the core. So far it is installed apart from Riggy with `uv tool install`, on NixOS too.
-	3. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS, and from steps 14 to 17 SearXNG, Python and what else is shipped then.
-	4. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
-	5. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
+	3. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
+		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.
+		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built).
+		- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
+		- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
+	4. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS, and from steps 14 to 17 SearXNG, Python and what else is shipped then.
+	5. [x] Nix: package from the released AppImage as in Syncative (`nix/package-bin.nix`). The module no longer runs the speech server as a service.
+	6. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 		- [x] `doc/release.md` and release script, as in Syncative
-	6. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
+	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
 
 ## Late game
 
