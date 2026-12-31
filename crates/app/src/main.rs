@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, McpServer, Servers};
+use riggy_domain::messages::{Client, McpServer, Request, Servers};
 use riggy_domain::ports::{AgentBrowser, AgentFiles, SettingsStore};
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
@@ -57,7 +57,8 @@ fn main() -> ExitCode {
         Ok(Invocation::Say { text, language }) => say(text, language),
         Ok(Invocation::Repeat) => repeat(),
         Ok(Invocation::Show(state)) => show(state),
-        Ok(Invocation::WaitFor(employer)) => wait_for_reports(employer),
+        Ok(Invocation::WaitForReports(employer)) => wait(Request::WaitForReports(employer)),
+        Ok(Invocation::WaitForTasks(employee)) => wait(Request::WaitForTasks(employee)),
         Ok(Invocation::McpHelp(server)) => {
             let help = match server {
                 McpServer::Speaking => speaking::help(&present_settings()),
@@ -240,9 +241,9 @@ fn repeat() -> Outcome {
     Ok(())
 }
 
-fn wait_for_reports(employer: String) -> Outcome {
+fn wait(request: Request) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
-    println!("{}", command_line::wait_for_reports(&mut link, employer)?);
+    println!("{}", command_line::news(&mut link, &request)?);
     Ok(())
 }
 

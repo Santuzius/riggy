@@ -32,15 +32,17 @@ struct Sender {
 struct Employee {
     id: AgentId,
     name: String,
+    /// The name of its program; `name` may have a number too.
+    program: String,
     about: About,
     tasks: VecDeque<Task>,
     /// What it works on.
     open: Option<Task>,
-    /// Since when it has nothing to do.
-    idle: Instant,
+    /// Since when it has nothing to do; none once it has stopped waiting, until it asks again.
+    idle: Option<Instant>,
     /// When it called last.
     heard: Instant,
-    /// How many of its calls wait for a task now.
+    /// How many of its calls and commands wait for a task now.
     waiting: usize,
 }
 
@@ -118,6 +120,15 @@ pub struct Outline {
     pub silence: Duration,
 }
 
+impl Employee {
+    fn idle_for(&self) -> Duration {
+        self.idle.map(|since| since.elapsed()).unwrap_or_default()
+    }
+}
+
+/// How often it is checked whether somebody still waits.
+const CHECK: Duration = Duration::from_secs(5);
+
 impl State {
     fn employee(&mut self, id: AgentId) -> Option<&mut Employee> {
         self.employees.iter_mut().find(|employee| employee.id == id)
@@ -160,16 +171,18 @@ impl State {
         if let Some(employee) = self.employee(caller.id) {
             employee.about = about;
             employee.heard = now;
+            employee.idle.get_or_insert(now);
             return;
         }
         let name = self.free_name(&caller.name);
         self.employees.push(Employee {
             id: caller.id,
             name,
+            program: caller.name.clone(),
             about,
             tasks: VecDeque::new(),
             open: None,
-            idle: now,
+            idle: Some(now),
             heard: now,
             waiting: 0,
         });
@@ -240,8 +253,55 @@ impl Employees {
                 employee.open = Some(task.clone());
                 Next::Task(task)
             }
-            None => Next::Nothing(employee.idle.elapsed()),
+            None => Next::Nothing(employee.idle_for()),
         }
+    }
+
+    /// Waits until the employee with this name has to call [`Self::next`]: a task is there, or it has had nothing to do for as long as `patience` returns for its program. Ends too as soon as nobody waits any more by `is_there`. Returns whether there is an employee with this name.
+    pub fn wait_for_tasks(
+        &self,
+        name: &str,
+        patience: impl Fn(&str) -> Duration,
+        is_there: impl Fn() -> bool,
+    ) -> bool {
+        let mut state = self.state();
+        let mut known = state.employees.iter();
+        let Some(id) = known
+            .find(|known| known.name.eq_ignore_ascii_case(name))
+            .map(|known| known.id)
+        else {
+            return false;
+        };
+        loop {
+            let Some(employee) = state.employee(id) else {
+                return false;
+            };
+            let left = patience(&employee.program).saturating_sub(employee.idle_for());
+            let has_news = employee.open.is_some() || !employee.tasks.is_empty();
+            if has_news || left.is_zero() || !is_there() {
+                return true;
+            }
+            employee.waiting += 1;
+            state = self.changed.wait_timeout(state, left.min(CHECK)).unwrap().0;
+            if let Some(employee) = state.employee(id) {
+                employee.waiting -= 1;
+                employee.heard = Instant::now();
+            }
+        }
+    }
+
+    /// The employee stops waiting for tasks until it asks again.
+    pub fn rest(&self, id: AgentId) {
+        if let Some(employee) = self.state().employee(id) {
+            employee.idle = None;
+        }
+    }
+
+    /// The name of this employee.
+    pub fn name(&self, id: AgentId) -> Option<String> {
+        self.state()
+            .employee(id)
+            .map(|employee| employee.name.clone())
     }
 
     /// What the employee works on.
@@ -255,7 +315,7 @@ impl Employees {
         };
         let name = employee.name.clone();
         if let Some(task) = employee.open.take() {
-            employee.idle = Instant::now();
+            employee.idle = Some(Instant::now());
             state.tell(name, &task, ReportKind::Done, text);
             self.changed.notify_all();
         }
@@ -570,6 +630,55 @@ mod tests {
         };
         assert!(before.elapsed() >= SHORT);
         assert!(idle >= SHORT);
+    }
+
+    #[test]
+    fn an_employee_can_wait_without_asking() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let waits = |patience, is_there: bool| {
+            employees.wait_for_tasks("codex", |_| patience, move || is_there)
+        };
+        assert!(!waits(LONG, true));
+        asks(&employees, &codex, None, Duration::ZERO);
+        // Nobody listens any more, or it has waited long enough.
+        assert!(waits(LONG, false) && waits(SHORT, true));
+        std::thread::scope(|scope| {
+            let begin = || {
+                let waiting = scope.spawn(|| waits(LONG, true));
+                while !employees.outlines()[0].waits {
+                    std::thread::yield_now();
+                }
+                waiting
+            };
+            let waiting = begin();
+            employees.send(&main, "Codex", "Count".into()).unwrap();
+            assert!(waiting.join().unwrap());
+            assert!(!employees.outlines()[0].waits);
+            // It only learns that there is a task, so none gets lost.
+            assert!(waits(LONG, true));
+            assert!(matches!(
+                asks(&employees, &codex, None, SHORT),
+                Next::Task(_)
+            ));
+            asks(&employees, &codex, Some("Seven"), Duration::ZERO);
+            let waiting = begin();
+            employees.left(codex.id);
+            assert!(!waiting.join().unwrap());
+        });
+    }
+
+    #[test]
+    fn who_has_stopped_waiting_begins_anew() {
+        let employees = Employees::default();
+        let codex = agent(2, "Codex");
+        asks(&employees, &codex, None, SHORT);
+        employees.rest(codex.id);
+        std::thread::sleep(SHORT);
+        let Next::Nothing(idle) = asks(&employees, &codex, None, Duration::ZERO) else {
+            panic!("got a task");
+        };
+        assert!(idle < SHORT);
     }
 
     #[test]

@@ -411,10 +411,10 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Waiting without calls (user, 2026-12-31): Claude Code as the employer runs `riggy wait for "Claude Code"` in the background and ends its turn. The end of the command wakes it with the report, also in Zed, and the user can write to it meanwhile.
 			- Reason: in 8 minutes, 11 calls of `wait_for_reports` made the model read 78,000 tokens again each time, more than 850,000 altogether, for two short messages.
 			- Not taken: [Channels](https://code.claude.com/docs/en/channels-reference), with which an MCP server can wake Claude Code. They are a research preview, and Claude Code ignores the switch for channels of one's own when it runs through the Agent SDK, as in Zed. Worth another look once that changes.
-		- [ ] What waiting costs an employee without a task: it still asks every 45 seconds for up to 10 minutes.
-		- [ ] Waiting without calls for the others, too. Tried out over ACP (2026-12-31), not yet built and not yet seen in Zed:
-			- OpenCode 2.7.0: the end of a background command wakes it, and its answer reaches the client. As an employer it can use `riggy wait` like Claude Code, and as an employee it could wait for a task in the same way.
-			- Codex 0.179.0: the end of a background command does not wake it. A command that blocks its turn is still cheap: a wait of 90 seconds needed no further request to the model. By its own account one look lasts at most 5 minutes (`background_terminal_max_timeout`, default 300000).
+		- [x] Waiting without calls for the others and for employees, too (user, 2026-12-31): tried out over ACP with the real agents in both roles, and not yet seen in Zed
+			- OpenCode 2.7.0 is woken by the end of a background command like Claude Code. A `timeout` that is given stops the command, so it gets none. As an employee it ends its turn and wakes with the next task, however long that takes.
+			- Codex 0.179.0 is not woken. It stays in its turn with one command, where one look lasts up to 5 minutes: 7 minutes needed two or three requests to its model. As an employee it stops after an hour without a task.
+			- Corrected on the way: an employee that had stopped waiting and was asked to go on was told to stop again after its first call.
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent
 		- Other ways, not taken: Riggy starts the employees itself over ACP; it works, but nobody sees them. With Riggy between Zed and the main agent, employees could be [cards in its thread](https://github.com/zed-industries/zed/pull/66078), which is still behind Zed's switch `acp-beta`.
 	7. [x] A third Riggy for OpenCode (user, 2026-12-31): colour, voice, place on the desktop and tray icon as in 5.

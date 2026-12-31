@@ -211,8 +211,13 @@ fn serve_terminal(
         match request {
             Request::WaitForReports(employer) => {
                 delegating::wait_for(employees, &employer, |news| {
-                    send(stream, &Event::Reports(news)).is_ok()
+                    send(stream, &Event::News(news)).is_ok()
                 });
+            }
+            Request::WaitForTasks(employee) => {
+                let is_there = || send(stream, &Event::NoNews).is_ok();
+                let news = delegating::wait_for_tasks(employees, &employee, is_there);
+                send(stream, &Event::News(news))?;
             }
             Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,
             Request::Repeat => follow(stream, riggy.repeat())?,

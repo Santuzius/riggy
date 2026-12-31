@@ -20,6 +20,7 @@ pub const USAGE: &str = r#"Usage:
   riggy show speaking ["TEXT"] [in LANGUAGE]
                                        the same as say, with a text of its own if there is none
   riggy wait for "AGENT"               wait until a task that this agent has handed to another one has ended, and print the report, for example: riggy wait for "Claude Code"
+  riggy wait for tasks as "AGENT"      wait until this agent, which works for another one, has to ask for its next task
   riggy mcp                            MCP server (stdio) for an AI agent, with the voice
   riggy mcp --help                     what this server tells the agent
   riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages
@@ -54,7 +55,9 @@ pub enum Invocation {
     Repeat,
     Show(Option<AgentState>),
     /// Until a task that the agent with this name has handed out has ended.
-    WaitFor(String),
+    WaitForReports(String),
+    /// Until the employee with this name has to ask for its next task.
+    WaitForTasks(String),
     Help,
 }
 
@@ -123,11 +126,15 @@ fn wait(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
         return Err("wait needs \"for\" and the name of an agent".into());
     }
     let agent = args.collect::<Vec<_>>().join(" ");
+    // Employees have names of their own, such as "Codex 2".
+    if let Some(employee) = agent.strip_prefix("tasks as ") {
+        return Ok(Invocation::WaitForTasks(employee.into()));
+    }
     let known = AgentProgram::named(&agent).ok_or_else(|| {
         let names = AgentProgram::ALL.map(AgentProgram::name).join(", ");
         format!("no agent is called {agent:?}. There are: {names}")
     })?;
-    Ok(Invocation::WaitFor(known.name().into()))
+    Ok(Invocation::WaitForReports(known.name().into()))
 }
 
 fn show(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
@@ -210,12 +217,12 @@ fn listen(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
     }
 }
 
-/// What the employer with this name has to know, as soon as a task it has handed out has ended.
-pub fn wait_for_reports(link: &mut dyn CoreLink, employer: String) -> Result<String, LinkClosed> {
-    link.send(&Request::WaitForReports(employer))?;
+/// What the agent has to know that waits with this request, as soon as there is something.
+pub fn news(link: &mut dyn CoreLink, request: &Request) -> Result<String, LinkClosed> {
+    link.send(request)?;
     loop {
         // It may take hours. If Riggy quits, the link closes.
-        if let Some(Event::Reports(news)) = link.event(PATIENCE)? {
+        if let Some(Event::News(news)) = link.event(PATIENCE)? {
             return Ok(news);
         }
     }
@@ -282,12 +289,16 @@ mod tests {
 
     #[test]
     fn wait_takes_the_name_of_an_agent() {
-        let claude = Ok(Invocation::WaitFor("Claude Code".into()));
+        let claude = Ok(Invocation::WaitForReports("Claude Code".into()));
         assert_eq!(parsed("riggy wait for claude code"), claude);
         let quoted = ["riggy", "wait", "for", "Claude Code"].map(str::to_owned);
         assert_eq!(invocation(quoted), claude);
+        let second = ["riggy", "wait", "for", "tasks", "as", "Codex 2"].map(str::to_owned);
+        let tasks = Ok(Invocation::WaitForTasks("Codex 2".into()));
+        assert_eq!(invocation(second), tasks);
         for wrong in [
             "riggy wait",
+            "riggy wait for tasks",
             "riggy wait Codex",
             "riggy wait for",
             "riggy wait for me",

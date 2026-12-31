@@ -85,8 +85,10 @@ pub enum Request {
     Try(Option<AgentState>),
     /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
     OpenSettings,
-    /// The employer with this name wants to know when a task it has handed out has ended. The core answers with [`Event::Reports`] as soon as that is so.
+    /// The employer with this name wants to know when a task it has handed out has ended. The core answers with [`Event::News`] as soon as that is so.
     WaitForReports(String),
+    /// The employee with this name wants to know when it has to ask for its next task. The core answers with [`Event::News`] as soon as that is so.
+    WaitForTasks(String),
     /// The user has changed this, in the settings or by moving things.
     Change(Change),
     /// The user has changed an entry of the word list.
@@ -120,8 +122,10 @@ pub enum Event {
     Played,
     /// The state of [`Request::Try`] is shown.
     Trying,
-    /// What the employer of [`Request::WaitForReports`] has to know, as a text for it.
-    Reports(String),
+    /// What the agent of [`Request::WaitForReports`] or [`Request::WaitForTasks`] has to know, as a text for it.
+    News(String),
+    /// There is no news yet. The core finds out by this whether the client is still there.
+    NoNews,
     /// One session per program, the one for a shared avatar first. An empty list means idle.
     Shown(Vec<Present>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
