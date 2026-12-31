@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::messages::McpServer;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentProgram {
     ClaudeCode,
@@ -20,6 +20,13 @@ impl AgentProgram {
             Self::ClaudeCode => "Claude Code",
             Self::Codex => "Codex",
         }
+    }
+
+    /// Recognises the name from an agent's MCP connection.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|program| program.name().eq_ignore_ascii_case(name))
     }
 
     /// What the user writes in a terminal to start it.

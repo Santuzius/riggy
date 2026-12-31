@@ -74,7 +74,7 @@ impl RiggyTray {
             _ if self.riggy.is_asleep() => "Asleep".into(),
             ServerState::Off => "Speech is off".into(),
             ServerState::Starting => "Speech is starting…".into(),
-            ServerState::Ready => format!("Speaks as {}", self.riggy.settings().speech.voice),
+            ServerState::Ready => format!("Speaks as {}", self.riggy.settings().speech.voice.name),
             ServerState::Failed(reason) => format!("No speech: {reason}"),
         };
         let agent = self

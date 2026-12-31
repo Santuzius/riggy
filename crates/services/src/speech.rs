@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::{OtherSounds, SoundOutput, SpeechServer};
 use riggy_domain::settings::Settings;
@@ -150,8 +151,9 @@ impl Speaker {
         }
 
         let (delivery, dimming) = {
-            let speech = &self.settings.lock().unwrap().speech;
-            (speech.delivery(), speech.dimming())
+            let settings = self.settings.lock().unwrap();
+            let agent = speech.program.as_deref().and_then(AgentProgram::named);
+            (settings.voice(agent).delivery(), settings.speech.dimming())
         };
         // A stream belongs to one text. Drain its last measurements before announcing silence, even if it was cut short.
         let (heard, loudness) = mpsc::channel();

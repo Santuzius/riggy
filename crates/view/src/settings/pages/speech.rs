@@ -3,9 +3,10 @@
 use godot::classes::control::SizeFlags;
 use godot::classes::{CheckBox, GridContainer, HBoxContainer, ProgressBar, VBoxContainer};
 use godot::prelude::*;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::messages::Request;
-use riggy_domain::settings::{EffectStrength, VoiceModel};
+use riggy_domain::settings::{EffectStrength, Settings, VoiceModel, VoiceSettings};
 use riggy_domain::speech::{ServerState, VoiceEffect, VoiceFiles};
 
 use crate::settings::desk::Desk;
@@ -25,17 +26,10 @@ const EFFECTS: [(&str, VoiceEffect); 6] = [
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
-    page.group("Voice");
+    page.group("Default voice");
     speaking(&mut page);
     voice(&mut page);
-    let tempo = Scale {
-        from: 0.5,
-        to: 2.5,
-        step: 0.05,
-        written: |value| format!("{value:.2}×"),
-    };
-    page.slider("Tempo", "", tempo, |s| &mut s.speech.tempo);
-    effect(&mut page);
+    delivery(&mut page, None);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -47,6 +41,26 @@ pub fn page(desk: SharedDesk) -> Page {
     });
     others(&mut page);
 
+    for agent in AgentProgram::ALL {
+        page.group(agent.name());
+        voice_for(&mut page, Some(agent));
+        delivery(&mut page, Some(agent));
+        let desk_for_button = page.desk();
+        let mut reset = page.button(
+            "Use the default voice",
+            "Follow the default voice, tempo and effects",
+            "Reset",
+            move || {
+                desk_for_button.borrow_mut().change(|settings| {
+                    settings.agent_voices.remove(&agent);
+                });
+            },
+        );
+        page.keep_fresh(move |desk| {
+            reset.set_disabled(!desk.settings().agent_voices.contains_key(&agent));
+        });
+    }
+
     page.group("Languages");
     page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
     languages(&mut page);
@@ -57,12 +71,19 @@ pub fn page(desk: SharedDesk) -> Page {
 }
 
 /// What the voice sounds like, how strongly, and how much noise is behind it.
-fn effect(page: &mut Page) {
+fn delivery(page: &mut Page, agent: Option<AgentProgram>) {
+    let tempo = Scale {
+        from: 0.5,
+        to: 2.5,
+        step: 0.05,
+        written: |value| format!("{value:.2}×"),
+    };
+    page.slider("Tempo", "", tempo, move |s| &mut edit_voice(s, agent).tempo);
     page.choice(
         "Voice effect",
         "\"Listen\" above plays the voice with it",
         &EFFECTS,
-        |s| &mut s.speech.effect,
+        move |s| &mut edit_voice(s, agent).effect,
     );
     let (from, to) = EffectStrength::LIMITS;
     let strength = Scale {
@@ -75,15 +96,15 @@ fn effect(page: &mut Page) {
         "Effect strength",
         "How much it changes the voice; every effect keeps its own",
         strength,
-        |settings| settings.speech.delivery().strength,
-        |settings, value| {
-            let speech = &mut settings.speech;
-            if let Some(strength) = speech.strength.of(speech.effect) {
+        move |settings| settings.voice(agent).delivery().strength,
+        move |settings, value| {
+            let voice = edit_voice(settings, agent);
+            if let Some(strength) = voice.strength.of(voice.effect) {
                 *strength = value;
             }
         },
     );
-    page.only_while(|desk| desk.settings().speech.effect != VoiceEffect::None);
+    page.only_while(move |desk| desk.settings().voice(agent).effect != VoiceEffect::None);
     let noise = Scale {
         from: 0.0,
         to: 1.0,
@@ -94,17 +115,17 @@ fn effect(page: &mut Page) {
         "Background noise",
         "Every kind of effect keeps its own strength",
         noise,
-        |settings| settings.speech.delivery().noise,
-        |settings, value| {
-            let speech = &mut settings.speech;
-            if let Some(noise) = speech.noise.of(speech.effect) {
+        move |settings| settings.voice(agent).delivery().noise,
+        move |settings, value| {
+            let voice = edit_voice(settings, agent);
+            if let Some(noise) = voice.noise.of(voice.effect) {
                 *noise = value;
             }
         },
     );
-    page.only_while(|desk| {
-        let speech = &desk.settings().speech;
-        { speech.noise }.of(speech.effect).is_some()
+    page.only_while(move |desk| {
+        let voice = desk.settings().voice(agent);
+        { voice.noise }.of(voice.effect).is_some()
     });
 }
 
@@ -259,40 +280,65 @@ fn amount(bytes: u64) -> String {
     }
 }
 
-/// The voices of the server, and a button to hear the chosen one.
+/// A change gives the agent its own copy of the default settings.
+fn edit_voice(settings: &mut Settings, agent: Option<AgentProgram>) -> &mut VoiceSettings {
+    match agent {
+        Some(agent) => settings
+            .agent_voices
+            .entry(agent)
+            .or_insert_with(|| settings.speech.voice.clone()),
+        None => &mut settings.speech.voice,
+    }
+}
+
+/// The default voice selector is also part of the setup.
 pub(super) fn voice(page: &mut Page) {
+    voice_for(page, None);
+}
+
+/// The voices of the server, and a button to hear the chosen one.
+fn voice_for(page: &mut Page, agent: Option<AgentProgram>) {
     let mut voices = option_button();
     let desk = page.desk();
     let names = voices.clone();
     voices.signals().item_selected().connect(move |chosen| {
         let name = names.get_item_text(chosen as i32).to_string();
-        desk.borrow_mut()
-            .change(|settings| settings.speech.voice = name);
+        desk.borrow_mut().change(|settings| {
+            if settings.voice(agent).name != name {
+                edit_voice(settings, agent).name = name;
+            }
+        });
     });
     let desk = page.desk();
     let listen = button("Listen", move || {
         let mut desk = desk.borrow_mut();
         let languages = &desk.settings().speech.languages;
-        let language = *languages.first().unwrap_or(&Language::English);
-        let text = match language {
-            Language::German => "Hallo, ich bin Riggy. So klinge ich.",
-            _ => "Hello, I am Riggy. This is how I sound.",
+        let (text, language) = match languages.first() {
+            Some(Language::German) => ("Hallo, ich bin Riggy. So klinge ich.", Language::German),
+            _ => ("Hello, I am Riggy. This is how I sound.", Language::English),
         };
-        desk.ask(Request::Say {
-            text: text.into(),
-            // Any other language would read an English sentence with its own sounds.
-            language: match language {
-                Language::German => language,
-                _ => Language::English,
+        let text = text.into();
+        let request = match agent {
+            Some(agent) => Request::Listen {
+                agent,
+                text,
+                language,
             },
-        });
+            None => Request::Say { text, language },
+        };
+        desk.ask(request);
     });
     let mut control = HBoxContainer::new_alloc();
     control.add_child(&voices);
     control.add_child(&listen);
-    page.row("Voice", "", &control);
+    let hint = if agent.is_some() {
+        "Follows the default until you change the voice or how it sounds"
+    } else {
+        ""
+    };
+    page.row("Voice", hint, &control);
     page.keep_fresh(move |desk| {
-        let present = &desk.settings().speech.voice;
+        let present = &desk.settings().voice(agent).name;
         let offered = &desk.offer().voices;
         // Without a server at least the chosen one is there.
         let missing = (!offered.contains(present)).then_some(present);

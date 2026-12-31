@@ -66,6 +66,12 @@ pub enum Request {
         text: String,
         language: Language,
     },
+    /// The user wants to hear how this agent sounds.
+    Listen {
+        agent: AgentProgram,
+        text: String,
+        language: Language,
+    },
     /// Riggy says again what an agent has said last, and shows its state again. The core answers as for [`Request::Say`].
     Repeat,
     /// The user wants to see Riggy elsewhere, or nowhere.

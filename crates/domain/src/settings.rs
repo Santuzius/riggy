@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::look::Look;
 use crate::rules::RulesSettings;
@@ -18,6 +19,9 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub set_up: bool,
     pub speech: SpeechSettings,
+    /// An agent can use its own voice and effects. Without an entry it uses the usual voice.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_voices: BTreeMap<AgentProgram, VoiceSettings>,
     pub servers: ServerSettings,
     pub agents: AgentSettings,
     pub rules: RulesSettings,
@@ -51,14 +55,11 @@ impl Settings {
     pub fn usable(mut self) -> Self {
         let default = SpeechSettings::default();
         let speech = &mut self.speech;
-        speech.tempo = within(speech.tempo, (0.5, 3.0), default.tempo);
+        speech.voice.make_usable();
         speech.pause = within(speech.pause, (0.0, 60.0), default.pause);
         speech.dimming = within(speech.dimming, (0.0, 1.0), default.dimming);
-        let (noise, usual) = (&mut speech.noise, default.noise);
-        noise.radio = within(noise.radio, (0.0, 1.0), usual.radio);
-        noise.intercom = within(noise.intercom, (0.0, 1.0), usual.intercom);
-        for strength in speech.strength.all() {
-            *strength = within(*strength, EffectStrength::LIMITS, 1.0);
+        for voice in self.agent_voices.values_mut() {
+            voice.make_usable();
         }
         if speech.languages.is_empty() {
             speech.languages = default.languages;
@@ -113,6 +114,10 @@ pub enum Change {
     SetUp(bool),
     Servers(ServerSettings),
     Speech(SpeechSettings),
+    AgentVoice {
+        agent: AgentProgram,
+        voice: Option<VoiceSettings>,
+    },
     Agents(AgentSettings),
     Rules(RulesSettings),
     Skills(SkillSettings),
@@ -132,6 +137,14 @@ impl Change {
             Self::SetUp(done) => settings.set_up = done,
             Self::Servers(servers) => settings.servers = servers,
             Self::Speech(speech) => settings.speech = speech,
+            Self::AgentVoice { agent, voice } => match voice {
+                Some(voice) => {
+                    settings.agent_voices.insert(agent, voice);
+                }
+                None => {
+                    settings.agent_voices.remove(&agent);
+                }
+            },
             Self::Agents(agents) => settings.agents = agents,
             Self::Rules(rules) => settings.rules = rules,
             Self::Skills(skills) => settings.skills = skills,
@@ -173,6 +186,13 @@ impl Settings {
         }
     }
 
+    /// The agent's own voice, or the default voice if it has no settings of its own.
+    pub fn voice(&self, agent: Option<AgentProgram>) -> &VoiceSettings {
+        agent
+            .and_then(|agent| self.agent_voices.get(&agent))
+            .unwrap_or(&self.speech.voice)
+    }
+
     /// What turns `before` into these settings.
     pub fn changes_since(&self, before: &Self) -> Vec<Change> {
         fn part<T: Clone + PartialEq>(
@@ -202,7 +222,14 @@ impl Settings {
             part(&view.look, &view_before.look, Change::Look),
             part(&self.start, &before.start, Change::Start),
         ];
-        changes.into_iter().flatten().collect()
+        let voices = AgentProgram::ALL.into_iter().filter_map(|agent| {
+            let voice = self.agent_voices.get(&agent);
+            (voice != before.agent_voices.get(&agent)).then(|| Change::AgentVoice {
+                agent,
+                voice: voice.cloned(),
+            })
+        });
+        changes.into_iter().flatten().chain(voices).collect()
     }
 }
 
@@ -210,13 +237,8 @@ impl Settings {
 #[serde(default)]
 pub struct SpeechSettings {
     pub on: bool,
-    /// A voice of the speech server.
-    pub voice: String,
-    /// 1 is as fast as the server speaks.
-    pub tempo: f32,
-    pub effect: VoiceEffect,
-    pub strength: EffectStrength,
-    pub noise: EffectNoise,
+    #[serde(flatten)]
+    pub voice: VoiceSettings,
     /// Seconds of silence between two texts.
     pub pause: f32,
     /// What other programs play gets quieter while Riggy speaks.
@@ -241,11 +263,7 @@ impl Default for SpeechSettings {
     fn default() -> Self {
         Self {
             on: true,
-            voice: "serena".into(),
-            tempo: 1.25,
-            effect: VoiceEffect::None,
-            strength: EffectStrength::default(),
-            noise: EffectNoise::default(),
+            voice: VoiceSettings::default(),
             pause: 3.0,
             dim_others: true,
             dimming: 0.4,
@@ -345,7 +363,33 @@ impl EffectNoise {
     }
 }
 
-impl SpeechSettings {
+/// The voice and the way Riggy plays it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceSettings {
+    /// A voice of the speech server.
+    #[serde(rename = "voice")]
+    pub name: String,
+    /// 1 is as fast as the server speaks.
+    pub tempo: f32,
+    pub effect: VoiceEffect,
+    pub strength: EffectStrength,
+    pub noise: EffectNoise,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            name: "serena".into(),
+            tempo: 1.25,
+            effect: VoiceEffect::None,
+            strength: EffectStrength::default(),
+            noise: EffectNoise::default(),
+        }
+    }
+}
+
+impl VoiceSettings {
     pub fn delivery(&self) -> Delivery {
         let (mut strength, mut noise) = (self.strength, self.noise);
         Delivery {
@@ -356,6 +400,18 @@ impl SpeechSettings {
         }
     }
 
+    fn make_usable(&mut self) {
+        let default = Self::default();
+        self.tempo = within(self.tempo, (0.5, 3.0), default.tempo);
+        self.noise.radio = within(self.noise.radio, (0.0, 1.0), default.noise.radio);
+        self.noise.intercom = within(self.noise.intercom, (0.0, 1.0), default.noise.intercom);
+        for strength in self.strength.all() {
+            *strength = within(*strength, EffectStrength::LIMITS, 1.0);
+        }
+    }
+}
+
+impl SpeechSettings {
     /// How much quieter other programs get while Riggy speaks; none if they stay as they are.
     pub fn dimming(&self) -> Option<Dimming> {
         (self.dim_others && self.dimming > 0.0).then_some(Dimming {
@@ -756,7 +812,7 @@ mod tests {
 
     #[test]
     fn each_effect_is_played_with_its_own_strength_and_noise() {
-        let mut speech = SpeechSettings::default();
+        let mut speech = VoiceSettings::default();
         assert_eq!(speech.delivery().noise, 0.0);
         speech.effect = VoiceEffect::RadioStrong;
         *speech.noise.of(VoiceEffect::Radio).unwrap() = 0.5;
@@ -772,7 +828,7 @@ mod tests {
     fn changes_hold_only_what_was_touched() {
         let before = Settings::default();
         let mut now = before.clone();
-        now.speech.tempo = 2.0;
+        now.speech.voice.tempo = 2.0;
         now.view.shown = View::Off;
         let changes = now.changes_since(&before);
         assert_eq!(changes.len(), 2);
@@ -782,7 +838,7 @@ mod tests {
         for change in changes {
             change.apply(&mut present);
         }
-        assert_eq!(present.speech.tempo, 2.0);
+        assert_eq!(present.speech.voice.tempo, 2.0);
         assert_eq!(present.view.shown, View::Off);
         assert_ne!(present.view.click_through, before.view.click_through);
         assert_eq!(now.changes_since(&now), []);

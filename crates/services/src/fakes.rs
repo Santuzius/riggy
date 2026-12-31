@@ -103,10 +103,16 @@ impl SpeechServer for FakeServer {
 #[derive(Default)]
 pub struct FakeSound {
     pub endless: bool,
+    pub deliveries: Arc<Mutex<Vec<Delivery>>>,
 }
 
 impl SoundOutput for FakeSound {
-    fn playback(&self, _: Delivery, heard: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+    fn playback(
+        &self,
+        delivery: Delivery,
+        heard: Sender<Loudness>,
+    ) -> Result<Box<dyn Playback>, String> {
+        self.deliveries.lock().unwrap().push(delivery);
         Ok(Box::new(FakePlayback {
             heard,
             endless: self.endless,

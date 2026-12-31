@@ -148,8 +148,8 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
             ..Settings::default()
         };
         settings.speech.on = !speech_off_file;
-        settings.speech.voice = before.voice;
-        settings.speech.tempo = before.tempo;
+        settings.speech.voice.name = before.voice;
+        settings.speech.voice.tempo = before.tempo;
         settings.start.at_login = before.autostart;
         return Ok(settings);
     }
@@ -158,8 +158,9 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
 
 #[cfg(test)]
 mod tests {
+    use riggy_domain::agent_programs::AgentProgram;
     use riggy_domain::language::Language;
-    use riggy_domain::settings::{Bubbles, Suggestions, View};
+    use riggy_domain::settings::{Bubbles, Suggestions, View, VoiceSettings};
 
     use super::*;
 
@@ -179,8 +180,24 @@ mod tests {
         assert_eq!(store.settings(), Ok(Settings::fresh()));
         let mut settings = Settings::default();
         settings.speech.languages.push(Language::French);
+        settings.speech.voice.name = "ryan".into();
+        settings.agent_voices.insert(
+            AgentProgram::Codex,
+            VoiceSettings {
+                name: "aiden".into(),
+                tempo: 1.7,
+                ..VoiceSettings::default()
+            },
+        );
         settings.view.shown = View::Window;
         store.keep(&settings).unwrap();
+        let saved = std::fs::read_to_string(store.settings_file()).unwrap();
+        let written: toml::Value = toml::from_str(&saved).unwrap();
+        assert_eq!(written["speech"]["voice"].as_str(), Some("ryan"));
+        assert_eq!(
+            written["agent_voices"]["codex"]["voice"].as_str(),
+            Some("aiden")
+        );
         assert_eq!(store.settings(), Ok(settings));
         std::fs::remove_dir_all(store.folder).unwrap();
     }
@@ -199,10 +216,13 @@ mod tests {
             Settings::default().servers
         );
         assert!(speech.on);
-        assert_eq!((speech.tempo, speech.pause), (0.5, 0.0));
+        assert_eq!((speech.voice.tempo, speech.pause), (0.5, 0.0));
         assert_eq!(speech.languages, Settings::default().speech.languages);
-        assert_eq!((speech.noise.radio, speech.noise.intercom), (1.0, 0.6));
-        let strength = speech.strength;
+        assert_eq!(
+            (speech.voice.noise.radio, speech.voice.noise.intercom),
+            (1.0, 0.6)
+        );
+        let strength = speech.voice.strength;
         assert_eq!((strength.tinny, strength.radio_strong), (0.25, 1.5));
         assert_eq!((strength.hologram, strength.radio), (1.0, 1.0));
         assert_eq!(speech.dimming, 1.0);
@@ -214,8 +234,8 @@ mod tests {
         let before =
             "voice = \"ryan\"\ntempo = 1.5\navatar = false\nmodel = \"Bally\"\nautostart = true\n";
         let settings = stored_settings(before, true).unwrap();
-        assert_eq!(settings.speech.voice, "ryan");
-        assert_eq!(settings.speech.tempo, 1.5);
+        assert_eq!(settings.speech.voice.name, "ryan");
+        assert_eq!(settings.speech.voice.tempo, 1.5);
         assert!(settings.start.at_login);
         assert!(!settings.speech.on);
         assert_eq!(settings.view, Settings::default().view);

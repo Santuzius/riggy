@@ -197,7 +197,7 @@ mod tests {
 
     fn reported(tempo: f32) -> Event {
         let mut settings = Settings::default();
-        settings.speech.tempo = tempo;
+        settings.speech.voice.tempo = tempo;
         Event::Settings(Box::new(settings))
     }
 
@@ -206,19 +206,19 @@ mod tests {
         let mut desk = Desk::default();
         desk.hear(&reported(1.5));
         assert!(desk.is_stale());
-        assert_eq!(desk.settings().speech.tempo, 1.5);
+        assert_eq!(desk.settings().speech.voice.tempo, 1.5);
         assert!(!desk.is_stale());
 
-        desk.change(|settings| settings.speech.tempo = 1.7);
+        desk.change(|settings| settings.speech.voice.tempo = 1.7);
         assert!(
-            matches!(&desk.requests()[..], [Request::Change(Change::Speech(speech))] if speech.tempo == 1.7)
+            matches!(&desk.requests()[..], [Request::Change(Change::Speech(speech))] if speech.voice.tempo == 1.7)
         );
-        desk.change(|settings| settings.speech.tempo = 1.9);
+        desk.change(|settings| settings.speech.voice.tempo = 1.9);
         assert_eq!(desk.requests(), []);
         // The answer to the first change arrives during the second one.
         desk.hear(&reported(1.7));
         desk.is_stale();
-        assert_eq!(desk.settings().speech.tempo, 1.9);
+        assert_eq!(desk.settings().speech.voice.tempo, 1.9);
         desk.ask(Request::Show(riggy_domain::settings::View::Off));
         assert_eq!(desk.requests().len(), 2);
     }

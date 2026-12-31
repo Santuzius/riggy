@@ -259,6 +259,15 @@ fn serve_view(
                     riggy.complain(silence.to_string());
                 }
             }
+            Request::Listen {
+                agent,
+                text,
+                language,
+            } => {
+                if let Err(silence) = riggy.listen(agent, &text, language) {
+                    riggy.complain(silence.to_string());
+                }
+            }
             _ => {}
         }
     }

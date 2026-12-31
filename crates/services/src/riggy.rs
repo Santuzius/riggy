@@ -563,8 +563,18 @@ impl Riggy {
     /// Speaks a text that comes from no agent. The receiver ends when the text has been played.
     pub fn say(&self, text: &str, language: Language) -> Result<Receiver<()>, Silence> {
         let (waiting, played) = mpsc::channel();
-        self.speak(None, text, language, Some(waiting))?;
+        self.speak(None, None, text, language, Some(waiting))?;
         Ok(played)
+    }
+
+    /// Plays a sample of the selected agent's voice from the settings.
+    pub fn listen(
+        &self,
+        agent: AgentProgram,
+        text: &str,
+        language: Language,
+    ) -> Result<(), Silence> {
+        self.speak(None, Some(agent.name()), text, language, None)
     }
 
     /// Says again what an agent has said last, and shows its state again. The receiver ends when the text has been played, or at once if the user can only read it.
@@ -577,7 +587,8 @@ impl Riggy {
         let Last { session, language } = last.ok_or(Silence::NothingYet)?;
         let (waiting, played) = mpsc::channel();
         match self.speak(
-            Some((session.id, &session.name)),
+            Some(session.id),
+            Some(&session.name),
             &session.text,
             language,
             Some(waiting),
@@ -589,7 +600,7 @@ impl Riggy {
 
     /// Speaks what an agent says, and tells whether the user gets it, in whatever way.
     fn deliver(&self, agent: (AgentId, &str), text: &str, language: Language) -> Answer {
-        let silence = match self.speak(Some(agent), text, language, None) {
+        let silence = match self.speak(Some(agent.0), Some(agent.1), text, language, None) {
             Ok(()) => return Answer::Delivered,
             Err(silence) => silence,
         };
@@ -610,12 +621,14 @@ impl Riggy {
 
     fn speak(
         &self,
-        agent: Option<(AgentId, &str)>,
+        agent: Option<AgentId>,
+        program: Option<&str>,
         text: &str,
         language: Language,
         waiting: Option<mpsc::Sender<()>>,
     ) -> Result<(), Silence> {
-        let speech = self.in_effect().speech;
+        let settings = self.in_effect();
+        let speech = &settings.speech;
         if !speech.on {
             return Err(if self.is_asleep() {
                 Silence::Asleep
@@ -637,15 +650,18 @@ impl Riggy {
             return Err(Silence::NoWord);
         }
         self.speech.add(Speech {
-            program: agent.map(|(_, name)| name.to_owned()),
+            program: program.map(str::to_owned),
             spoken: Spoken {
-                agent: agent.map(|(id, _)| id),
+                agent,
                 text: text.into(),
             },
             utterance: Utterance {
                 text: spoken,
                 language,
-                voice: speech.voice,
+                voice: settings
+                    .voice(program.and_then(AgentProgram::named))
+                    .name
+                    .clone(),
             },
             waiting,
         });
@@ -752,9 +768,9 @@ mod tests {
 
     use riggy_domain::agent::PageReason;
     use riggy_domain::agent_browser::InstalledBrowser;
-    use riggy_domain::settings::{Bubbles, Words};
+    use riggy_domain::settings::{Bubbles, VoiceSettings, Words};
     use riggy_domain::skills::SkillUse;
-    use riggy_domain::speech::VoiceFiles;
+    use riggy_domain::speech::{Delivery, VoiceEffect, VoiceFiles};
 
     use super::*;
     use crate::fakes::{
@@ -766,6 +782,7 @@ mod tests {
         riggy: Arc<Riggy>,
         store: Arc<FakeStore>,
         server: Arc<FakeServer>,
+        deliveries: Arc<Mutex<Vec<Delivery>>>,
         view: FakeSwitch,
         autostart: FakeSwitch,
         browser: FakeBrowser,
@@ -794,6 +811,7 @@ mod tests {
 
     fn started(store: Arc<FakeStore>, endless: bool, asleep: bool) -> Scene {
         let server = Arc::new(FakeServer::default());
+        let deliveries = Arc::new(Mutex::new(Vec::new()));
         let (view, autostart) = (FakeSwitch::default(), FakeSwitch::default());
         let browser = FakeBrowser::default();
         let others = FakeOthers::default();
@@ -802,7 +820,10 @@ mod tests {
             Ports {
                 store: store.clone(),
                 server: server.clone(),
-                sound: Box::new(FakeSound { endless }),
+                sound: Box::new(FakeSound {
+                    endless,
+                    deliveries: deliveries.clone(),
+                }),
                 others: Box::new(others.clone()),
                 view: Box::new(view.clone()),
                 autostart: Box::new(autostart.clone()),
@@ -818,6 +839,7 @@ mod tests {
             riggy,
             store,
             server,
+            deliveries,
             view,
             autostart,
             browser,
@@ -1024,6 +1046,73 @@ mod tests {
             .map(|u| u.text.clone())
             .collect();
         assert_eq!(said, ["jiff version one point zero.", "Second."]);
+    }
+
+    #[test]
+    fn speech_uses_the_users_voice_and_effect_for_each_program() {
+        let Scene {
+            riggy,
+            server,
+            deliveries,
+            ..
+        } = scene(false);
+        let claude = VoiceSettings {
+            name: "ryan".into(),
+            tempo: 1.5,
+            effect: VoiceEffect::Tinny,
+            ..VoiceSettings::default()
+        };
+        let codex_voice = VoiceSettings {
+            name: "aiden".into(),
+            tempo: 1.1,
+            effect: VoiceEffect::Radio,
+            ..VoiceSettings::default()
+        };
+        riggy.change_settings(|settings| {
+            settings
+                .agent_voices
+                .insert(AgentProgram::ClaudeCode, claude.clone());
+            settings
+                .agent_voices
+                .insert(AgentProgram::Codex, codex_voice.clone());
+        });
+        let claude_caller = Caller {
+            id: AgentId(2),
+            name: AgentProgram::ClaudeCode.name().into(),
+            ancestors: vec![200],
+        };
+        assert_eq!(
+            riggy.spoke(&claude_caller, message("First")),
+            Answer::Delivered
+        );
+        assert_eq!(riggy.spoke(&codex(), message("Second")), Answer::Delivered);
+        assert_eq!(
+            riggy.repeat().unwrap().recv_timeout(Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+        riggy
+            .listen(AgentProgram::ClaudeCode, "Sample", Language::English)
+            .unwrap();
+        assert_eq!(
+            riggy
+                .say("From the user", Language::English)
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+        let utterances = server.said.lock().unwrap();
+        let voices: Vec<_> = utterances.iter().map(|u| u.voice.as_str()).collect();
+        assert_eq!(voices, ["ryan", "aiden", "aiden", "ryan", "serena"]);
+        assert_eq!(
+            *deliveries.lock().unwrap(),
+            [
+                claude.delivery(),
+                codex_voice.delivery(),
+                codex_voice.delivery(),
+                claude.delivery(),
+                VoiceSettings::default().delivery(),
+            ]
+        );
     }
 
     #[test]
@@ -1307,7 +1396,7 @@ mod tests {
         };
         assert!(!is_awake_after(|settings| settings.speech.on = false));
         assert!(is_awake_after(|settings| settings.speech.on = true));
-        assert!(!is_awake_after(|settings| settings.speech.tempo = 1.5));
+        assert!(!is_awake_after(|settings| settings.speech.voice.tempo = 1.5));
         assert!(!is_awake_after(|settings| settings.view.shown = View::Off));
         assert!(is_awake_after(|settings| settings.view.shown = View::Mascot));
         riggy.fall_asleep();

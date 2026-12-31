@@ -159,7 +159,13 @@ impl Page {
         self.keep_fresh(move |desk| control.set_pressed_no_signal(value(desk, part)));
     }
 
-    pub fn slider(&mut self, name: &str, hint: &str, scale: Scale, part: Part<f32>) {
+    pub fn slider(
+        &mut self,
+        name: &str,
+        hint: &str,
+        scale: Scale,
+        part: impl Fn(&mut Settings) -> &mut f32 + Copy + 'static,
+    ) {
         self.slider_for(
             name,
             hint,
@@ -211,7 +217,7 @@ impl Page {
         name: &str,
         hint: &str,
         options: &'static [(&str, T)],
-        part: Part<T>,
+        part: impl Fn(&mut Settings) -> &mut T + Copy + 'static,
     ) -> Gd<OptionButton> {
         let mut control = option_button();
         for (written, _) in options {
@@ -306,7 +312,7 @@ pub fn row(name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) -> Gd<H
     row
 }
 
-fn value<T: Clone>(desk: &Desk, part: Part<T>) -> T {
+fn value<T: Clone>(desk: &Desk, part: impl Fn(&mut Settings) -> &mut T) -> T {
     part(&mut desk.settings().clone()).clone()
 }
 
