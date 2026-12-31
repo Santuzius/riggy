@@ -1,6 +1,6 @@
 //! What the user can choose, with the defaults of a fresh Riggy.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -161,8 +161,8 @@ impl Change {
             Self::Agents(agents) => settings.agents = agents,
             Self::Rules(rules) => settings.rules = rules,
             Self::Skills(skills) => settings.skills = skills,
-            Self::Shown(shown) => view.shown = shown,
-            Self::ClickThrough(on) => view.click_through = on,
+            Self::Shown(shown) => view.show_all(shown),
+            Self::ClickThrough(on) => view.set_click_through(on),
             Self::Colours(colours) => view.colors = colours,
             Self::Mascot(mascot) => view.mascot = mascot,
             Self::AgentPlace { agent, place } => keep(&mut view.agent_places, agent, place),
@@ -600,8 +600,13 @@ pub enum Suggestions {
 #[serde(default)]
 pub struct ViewSettings {
     pub shown: View,
+    /// Which Riggies the user hid in their tray menus.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden: BTreeSet<AgentProgram>,
     /// Clicks on the mascot go to the window underneath.
     pub click_through: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_click_through: BTreeMap<AgentProgram, bool>,
     /// Those of the bubbles, the settings and the monitors.
     pub colors: Colours,
     pub mascot: MascotSettings,
@@ -617,7 +622,9 @@ impl Default for ViewSettings {
     fn default() -> Self {
         Self {
             shown: View::Mascot,
+            hidden: BTreeSet::new(),
             click_through: true,
+            agent_click_through: BTreeMap::new(),
             colors: Colours::System,
             mascot: MascotSettings::default(),
             agent_places: BTreeMap::new(),
@@ -629,6 +636,60 @@ impl Default for ViewSettings {
 }
 
 impl ViewSettings {
+    /// Where this Riggy is shown according to the user's settings.
+    pub fn shown_for(&self, agent: AgentProgram) -> View {
+        if self.hidden.contains(&agent) {
+            View::Off
+        } else {
+            self.shown
+        }
+    }
+
+    /// A choice in the settings page applies to every Riggy.
+    pub fn show_all(&mut self, shown: View) {
+        self.shown = shown;
+        self.hidden.clear();
+    }
+
+    /// A tray can open the shared room or change one Riggy's visibility.
+    pub fn choose_for(&mut self, agent: AgentProgram, shown: View) {
+        if self.shown == View::Off && shown == View::Window {
+            self.show_all(shown);
+        } else {
+            self.show_for(agent, shown);
+        }
+    }
+
+    /// Shows or hides just this Riggy, changing the common place if needed.
+    pub fn show_for(&mut self, agent: AgentProgram, shown: View) {
+        if shown == View::Off {
+            self.hidden.insert(agent);
+            return;
+        }
+        if self.shown == View::Off {
+            self.hidden.extend(AgentProgram::ALL);
+        }
+        self.shown = shown;
+        self.hidden.remove(&agent);
+    }
+
+    pub fn click_through_for(&self, agent: AgentProgram) -> bool {
+        self.agent_click_through
+            .get(&agent)
+            .copied()
+            .unwrap_or(self.click_through)
+    }
+
+    pub fn set_click_through(&mut self, on: bool) {
+        self.click_through = on;
+        self.agent_click_through.clear();
+    }
+
+    pub fn toggle_click_through_for(&mut self, agent: AgentProgram) {
+        self.agent_click_through
+            .insert(agent, !self.click_through_for(agent));
+    }
+
     /// The colours in which this agent's Riggy differs from the first.
     pub fn colours_of(&self, agent: AgentProgram) -> AgentColours {
         let usual = AgentColours::usual(agent);
@@ -966,6 +1027,43 @@ mod tests {
         assert_eq!(present.view.shown, View::Off);
         assert_ne!(present.view.click_through, before.view.click_through);
         assert_eq!(now.changes_since(&now), []);
+    }
+
+    #[test]
+    fn tray_visibility_belongs_to_one_riggy_and_the_settings_page_shows_them_all() {
+        let first = AgentProgram::ClaudeCode;
+        let codex = AgentProgram::Codex;
+        let mut settings = Settings::default();
+        Change::Shown(View::Off).apply(&mut settings);
+        settings.view.choose_for(codex, View::Mascot);
+        assert_eq!(settings.view.shown_for(first), View::Off);
+        assert_eq!(settings.view.shown_for(codex), View::Mascot);
+        settings.view.choose_for(first, View::Mascot);
+        settings.view.choose_for(codex, View::Off);
+        assert_eq!(settings.view.shown_for(first), View::Mascot);
+        settings.view.choose_for(first, View::Window);
+        assert_eq!(settings.view.shown_for(first), View::Window);
+        assert_eq!(settings.view.shown_for(codex), View::Off);
+        Change::Shown(View::Mascot).apply(&mut settings);
+        assert!(
+            AgentProgram::ALL
+                .into_iter()
+                .all(|agent| settings.view.shown_for(agent) == View::Mascot)
+        );
+    }
+
+    #[test]
+    fn click_through_has_a_tray_override_and_the_settings_switch_sets_every_mascot() {
+        let first = AgentProgram::ClaudeCode;
+        let codex = AgentProgram::Codex;
+        let mut settings = Settings::default();
+        settings.view.toggle_click_through_for(first);
+        assert!(!settings.view.click_through_for(first));
+        assert!(settings.view.click_through_for(codex));
+        Change::ClickThrough(false).apply(&mut settings);
+        assert!(!settings.view.click_through_for(first));
+        assert!(!settings.view.click_through_for(codex));
+        assert!(settings.view.agent_click_through.is_empty());
     }
 
     #[test]

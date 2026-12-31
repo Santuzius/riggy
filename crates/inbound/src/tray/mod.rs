@@ -32,7 +32,7 @@ const WATCH: Duration = Duration::from_secs(2);
 /// Limit pixmap updates while following the voice.
 const FRAME: Duration = Duration::from_millis(100);
 
-/// Keeps the first icon and shows one more for each further agent as long as it has a session.
+/// Keeps the first icon and shows one more for each further agent while it has a session or has been called.
 pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
     let events = riggy.settings_joined();
     let dark = desktop.dark();
@@ -74,7 +74,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
                 level = levels.pop_front().unwrap().level;
             }
             // The desktop mascots and the shared room already show the voice.
-            let desired = if riggy.seen() {
+            let desired = if riggy.seen(program) {
                 FULL
             } else {
                 icon::brightness(level)
@@ -109,7 +109,14 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
                 }
             }
             Ok(Event::Loudness { moment, .. }) if speaker.is_some() => levels.push_back(moment),
-            Ok(Event::Settings(_) | Event::Shown(_) | Event::Asleep(_) | Event::Offer(_)) => {
+            Ok(
+                Event::Settings(_)
+                | Event::Shown(_)
+                | Event::Monitors(_)
+                | Event::Figures(_)
+                | Event::Asleep { .. }
+                | Event::Offer(_),
+            ) => {
                 trays.refresh();
             }
             Err(RecvTimeoutError::Disconnected) => break,
@@ -136,21 +143,23 @@ impl Trays<'_> {
             .or_else(|| sessions.iter().find(|session| program(session).is_none()))
             .cloned();
         let settings = self.riggy.settings();
+        let existing = self.riggy.existing();
         refresh(&self.first, self.dark, first, settings.view.look.holo_color);
         for agent in AgentProgram::ALL.into_iter().filter(|it| !it.is_first()) {
-            let session = sessions.iter().find(|it| program(it) == Some(agent));
-            let Some(session) = session.cloned() else {
+            if !existing.contains(&agent) {
                 if let Some(handle) = self.further.remove(&agent) {
                     handle.shutdown().wait();
                 }
                 continue;
-            };
+            }
+            let session = sessions
+                .iter()
+                .find(|it| program(it) == Some(agent))
+                .cloned();
             if let Some(handle) = self.further.get(&agent) {
                 let ring = settings.view.look_of(agent).holo_color;
-                refresh(handle, self.dark, Some(session), ring);
-            } else if let Some(handle) =
-                open(self.riggy, self.quit, agent, self.dark, Some(session))
-            {
+                refresh(handle, self.dark, session, ring);
+            } else if let Some(handle) = open(self.riggy, self.quit, agent, self.dark, session) {
                 self.further.insert(agent, handle);
             }
         }
@@ -219,8 +228,8 @@ struct RiggyTray {
 impl RiggyTray {
     fn icon(&self) -> Vec<Icon> {
         let state = TrayState {
-            speech: self.riggy.in_effect().speech.on,
-            view: self.riggy.seen(),
+            speech: self.riggy.settings().speech.on && !self.riggy.is_asleep(self.program),
+            view: self.riggy.seen(self.program),
         };
         self.icons.pick(state, self.dark, self.brightness)
     }
@@ -228,7 +237,7 @@ impl RiggyTray {
     /// How the speech does, and what the agent does if there is one.
     fn status(&self) -> Vec<String> {
         let speech = match self.riggy.server_state() {
-            _ if self.riggy.is_asleep() => "Asleep".into(),
+            _ if self.riggy.is_asleep(self.program) => "Asleep".into(),
             ServerState::Off => "Speech is off".into(),
             ServerState::Starting => "Speech is starting…".into(),
             ServerState::Ready => {
@@ -305,7 +314,9 @@ fn views(shown: View, has_room: bool) -> MenuItem<RiggyTray> {
             .iter()
             .position(|(_, view)| *view == shown)
             .unwrap_or_default(),
-        select: Box::new(|tray: &mut RiggyTray, chosen| tray.riggy.show(VIEWS[chosen].1)),
+        select: Box::new(|tray: &mut RiggyTray, chosen| {
+            tray.riggy.show_for(tray.program, VIEWS[chosen].1)
+        }),
         options: offered
             .map(|(label, _)| RadioItem {
                 label: (*label).into(),
@@ -346,7 +357,7 @@ impl ksni::Tray for RiggyTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.riggy.toggle_sleep();
+        self.riggy.toggle_sleep(self.program);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -358,9 +369,22 @@ impl ksni::Tray for RiggyTray {
             MenuItem::Separator,
             submenu(
                 "View",
-                vec![views(settings.view.shown, self.riggy.has_room())],
+                vec![views(
+                    settings.view.shown_for(self.program),
+                    self.riggy.has_room(),
+                )],
             ),
-            switch("Click-through", &settings, |s| &mut s.view.click_through),
+            CheckmarkItem {
+                label: "Click-through".into(),
+                checked: settings.view.click_through_for(self.program),
+                activate: Box::new(|tray: &mut Self| {
+                    tray.riggy.change_settings(|settings| {
+                        settings.view.toggle_click_through_for(tray.program);
+                    });
+                }),
+                ..Default::default()
+            }
+            .into(),
             MenuItem::Separator,
             submenu(
                 "Wake up",

@@ -6,7 +6,7 @@ use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use riggy_domain::agent::AgentState;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, McpServer, Request, Servers};
 use riggy_domain::ports::{AgentBrowser, AgentFiles, SettingsStore};
@@ -54,9 +54,17 @@ fn main() -> ExitCode {
             others::dim_until_the_input_ends(BufReader::new(std::io::stdin())).map_err(Into::into)
         }
         Ok(Invocation::Mcp(server)) => mcp_server(server),
-        Ok(Invocation::Say { text, language }) => say(text, language),
+        Ok(Invocation::Say {
+            agent,
+            text,
+            language,
+        }) => say(agent, text, language),
         Ok(Invocation::Repeat) => repeat(),
-        Ok(Invocation::Show(state)) => show(state),
+        Ok(Invocation::Show { agent, state }) => show(match agent {
+            Some(agent) => Request::TryAs { agent, state },
+            None => Request::Try(state),
+        }),
+        Ok(Invocation::Appear(agent)) => show(Request::Appear(agent)),
         Ok(Invocation::WaitForReports(employer)) => wait(Request::WaitForReports(employer)),
         Ok(Invocation::WaitForTasks(employee)) => wait(Request::WaitForTasks(employee)),
         Ok(Invocation::McpHelp(server)) => {
@@ -229,9 +237,9 @@ fn settings() -> Outcome {
     Ok(())
 }
 
-fn show(state: Option<AgentState>) -> Outcome {
+fn show(request: Request) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
-    command_line::try_out(&mut link, state)?;
+    command_line::try_out(&mut link, request)?;
     Ok(())
 }
 
@@ -247,8 +255,11 @@ fn wait(request: Request) -> Outcome {
     Ok(())
 }
 
-fn say(text: String, language: Language) -> Outcome {
+fn say(agent: Option<AgentProgram>, text: String, language: Language) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
-    command_line::speak(&mut link, text, language)?;
+    match agent {
+        Some(agent) => command_line::speak_as(&mut link, agent, text, language)?,
+        None => command_line::speak(&mut link, text, language)?,
+    }
     Ok(())
 }

@@ -130,8 +130,8 @@ impl Desk {
                 self.offer = offer.as_ref().clone();
                 self.stale = true;
             }
-            Event::Asleep(asleep) => {
-                self.asleep = *asleep;
+            Event::Asleep { all, .. } => {
+                self.asleep = *all;
                 self.stale = true;
             }
             Event::Entered { agent, outcome } => {

@@ -195,7 +195,7 @@ pub(super) fn place(page: &mut Page) {
     page.group("Riggy is shown");
     let mut place = page.choice(
         "Place",
-        "As a mascot on the desktop or in a window with its room. Nothing is downloaded for it",
+        "Changes the place for all Riggies. Use the tray icons to show or hide each Riggy",
         &VIEWS,
         |s| &mut s.view.shown,
     );

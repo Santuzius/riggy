@@ -4,6 +4,7 @@ mod audience;
 pub mod employees;
 #[cfg(test)]
 mod fakes;
+mod presence;
 mod pronunciation;
 mod riggy;
 mod sessions;

@@ -17,8 +17,13 @@ pub const USAGE: &str = r#"Usage:
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
-  riggy show speaking ["TEXT"] [in LANGUAGE]
+  riggy "AGENT" appear                 wake and show the Riggy of Claude Code, Codex or OpenCode
+  riggy "AGENT" show up                the same as appear
+  riggy "AGENT" show STATE             show that Riggy in STATE or idle until its agent speaks
+  riggy ["AGENT"] show speaking ["TEXT"] [in LANGUAGE]
                                        the same as say, with a text of its own if there is none
+  riggy "AGENT" say "TEXT" [in LANGUAGE]
+                                       wake and show that Riggy and speak with its voice
   riggy wait for "AGENT"               wait until a task that this agent has handed to another one has ended, and print the report, for example: riggy wait for "Claude Code"
   riggy wait for tasks as "AGENT"      wait until this agent, which works for another one, has to ask for its next task
   riggy mcp                            MCP server (stdio) for an AI agent, with the voice
@@ -48,12 +53,17 @@ pub enum Invocation {
     Mcp(McpServer),
     McpHelp(McpServer),
     Say {
+        agent: Option<AgentProgram>,
         text: String,
         language: Language,
     },
     /// What an agent has said last, once more.
     Repeat,
-    Show(Option<AgentState>),
+    Show {
+        agent: Option<AgentProgram>,
+        state: Option<AgentState>,
+    },
+    Appear(AgentProgram),
     /// Until a task that the agent with this name has handed out has ended.
     WaitForReports(String),
     /// Until the employee with this name has to ask for its next task.
@@ -95,19 +105,37 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
             Some(other) => Err(format!("unknown command {other:?}")),
         };
     }
-    match args.next().as_deref() {
+    let first = args.next();
+    let mut agent = first.as_deref().and_then(AgentProgram::named);
+    if first
+        .as_deref()
+        .is_some_and(|word| word.eq_ignore_ascii_case("claude"))
+        && let Some(code) = args.next_if(|word| word.eq_ignore_ascii_case("code"))
+    {
+        agent = AgentProgram::named(&format!("claude {code}"));
+    }
+    if let Some(agent) = agent {
+        return match args.next().as_deref() {
+            Some("show") if args.next_if(|word| word == "up").is_some() => appear(agent, args),
+            Some("appear") => appear(agent, args),
+            Some("show") => show(args, Some(agent)),
+            Some("say") => say(args, None, Some(agent)),
+            _ => Err(format!("after {}, use appear, show or say", agent.name())),
+        };
+    }
+    match first.as_deref() {
         None => Ok(Invocation::Core { asleep: false }),
         Some("--asleep") => Ok(Invocation::Core { asleep: true }),
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
         Some("settings") => Ok(Invocation::Settings),
         Some("browse") => browse(args),
         Some("dim") => Ok(Invocation::Dim),
-        Some("say") => say(args, None),
+        Some("say") => say(args, None, None),
         Some("repeat") => match args.next() {
             None => Ok(Invocation::Repeat),
             Some(more) => Err(format!("{more:?} is too much: repeat takes nothing")),
         },
-        Some("show") => show(args),
+        Some("show") => show(args, None),
         Some("wait") => wait(args),
         Some(other) => Err(format!("unknown command {other:?}")),
     }
@@ -137,16 +165,31 @@ fn wait(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     Ok(Invocation::WaitForReports(known.name().into()))
 }
 
-fn show(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+fn appear(
+    agent: AgentProgram,
+    mut args: impl Iterator<Item = String>,
+) -> Result<Invocation, String> {
+    match args.next() {
+        None => Ok(Invocation::Appear(agent)),
+        Some(more) => Err(format!(
+            "{more:?} is too much: appear and show up take nothing"
+        )),
+    }
+}
+
+fn show(
+    mut args: impl Iterator<Item = String>,
+    agent: Option<AgentProgram>,
+) -> Result<Invocation, String> {
     const EXAMPLE: &str = "Hello, I'm Riggy.";
     let state = match args.next().as_deref() {
-        Some("speaking") => return say(args, Some(EXAMPLE)),
+        Some("speaking") => return say(args, Some(EXAMPLE), agent),
         Some("idle") => None,
         Some(state) => Some(state.parse()?),
         None => return Err("show needs a state".into()),
     };
     match args.next() {
-        None => Ok(Invocation::Show(state)),
+        None => Ok(Invocation::Show { agent, state }),
         Some(more) => Err(format!("{more:?} is too much: only speaking takes a text")),
     }
 }
@@ -154,6 +197,7 @@ fn show(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
 fn say(
     mut args: impl Iterator<Item = String>,
     otherwise: Option<&str>,
+    agent: Option<AgentProgram>,
 ) -> Result<Invocation, String> {
     let mut language = None;
     let mut words = Vec::new();
@@ -178,7 +222,11 @@ fn say(
     if text.trim().is_empty() {
         text = otherwise.ok_or("say needs a text")?.into();
     }
-    Ok(Invocation::Say { text, language })
+    Ok(Invocation::Say {
+        agent,
+        text,
+        language,
+    })
 }
 
 /// The language that the last two words name, as in "in German". Codes do not count, because "in it" is no language.
@@ -190,9 +238,24 @@ fn language_at_the_end(words: &[String]) -> Option<Language> {
     languages.find(|language| word == "in" && language.name().eq_ignore_ascii_case(name))
 }
 
-/// Has the core speak `text` and returns once it has been played.
+/// Has the core speak and returns once the text has been played.
 pub fn speak(link: &mut dyn CoreLink, text: String, language: Language) -> Result<(), LinkClosed> {
     link.send(&Request::Say { text, language })?;
+    listen(link)
+}
+
+/// Calls this Riggy and waits for it to speak the text.
+pub fn speak_as(
+    link: &mut dyn CoreLink,
+    agent: AgentProgram,
+    text: String,
+    language: Language,
+) -> Result<(), LinkClosed> {
+    link.send(&Request::SayAs {
+        agent,
+        text,
+        language,
+    })?;
     listen(link)
 }
 
@@ -238,8 +301,8 @@ pub fn open_settings(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
 }
 
 /// Has the core show Riggy in this state, or idle.
-pub fn try_out(link: &mut dyn CoreLink, state: Option<AgentState>) -> Result<(), LinkClosed> {
-    link.send(&Request::Try(state))?;
+pub fn try_out(link: &mut dyn CoreLink, request: Request) -> Result<(), LinkClosed> {
+    link.send(&request)?;
     match link.event(PATIENCE)? {
         Some(Event::Trying) => Ok(()),
         _ => Err(LinkClosed("Riggy does not answer".into())),
@@ -322,6 +385,7 @@ mod tests {
     fn say_joins_the_words_and_takes_a_language() {
         let said = |text: &str, language| {
             Ok(Invocation::Say {
+                agent: None,
                 text: text.into(),
                 language,
             })
@@ -340,7 +404,11 @@ mod tests {
         let said = |args: &[&str]| {
             let args = ["riggy"].iter().chain(args).map(|arg| arg.to_string());
             match invocation(args) {
-                Ok(Invocation::Say { text, language }) => (text, language),
+                Ok(Invocation::Say {
+                    agent: None,
+                    text,
+                    language,
+                }) => (text, language),
                 other => panic!("{other:?}"),
             }
         };
@@ -373,6 +441,61 @@ mod tests {
     }
 
     #[test]
+    fn a_name_chooses_whose_riggy_to_call() {
+        for agent in AgentProgram::ALL {
+            let name = agent.name().to_ascii_uppercase();
+            for parts in [vec![name.as_str()], name.split(' ').collect()] {
+                let call = |words: &[&str]| {
+                    invocation(
+                        ["riggy"]
+                            .into_iter()
+                            .chain(parts.iter().copied())
+                            .chain(words.iter().copied())
+                            .map(str::to_owned),
+                    )
+                };
+                assert_eq!(call(&["appear"]), Ok(Invocation::Appear(agent)));
+                assert_eq!(call(&["show", "up"]), Ok(Invocation::Appear(agent)));
+                assert_eq!(
+                    call(&["show", "idle"]),
+                    Ok(Invocation::Show {
+                        agent: Some(agent),
+                        state: None
+                    })
+                );
+                for state in AgentState::ALL {
+                    assert_eq!(
+                        call(&["show", &state.to_string()]),
+                        Ok(Invocation::Show {
+                            agent: Some(agent),
+                            state: Some(state)
+                        })
+                    );
+                }
+                let say = Ok(Invocation::Say {
+                    agent: Some(agent),
+                    text: "Hallo".into(),
+                    language: Language::German,
+                });
+                assert_eq!(call(&["say", "Hallo", "in", "German"]), say);
+                assert_eq!(call(&["show", "speaking", "Hallo", "in", "German"]), say);
+                assert!(
+                    matches!(call(&["show", "speaking"]), Ok(Invocation::Say { agent: Some(chosen), .. }) if chosen == agent)
+                );
+                for wrong in [
+                    &[][..],
+                    &["repeat"],
+                    &["appear", "now"],
+                    &["show", "up", "now"],
+                ] {
+                    assert!(call(wrong).is_err());
+                }
+            }
+        }
+        assert!(parsed("riggy claude show idle").is_err());
+    }
+
+    #[test]
     fn repeat_takes_nothing_else() {
         assert_eq!(parsed("riggy repeat"), Ok(Invocation::Repeat));
         assert!(parsed("riggy repeat twice").is_err());
@@ -380,10 +503,22 @@ mod tests {
 
     #[test]
     fn show_takes_every_state_and_speaks_with_or_without_a_text() {
-        assert_eq!(parsed("riggy show idle"), Ok(Invocation::Show(None)));
+        assert_eq!(
+            parsed("riggy show idle"),
+            Ok(Invocation::Show {
+                agent: None,
+                state: None
+            })
+        );
         for state in AgentState::ALL {
             let line = format!("riggy show {state}");
-            assert_eq!(parsed(&line), Ok(Invocation::Show(Some(state))));
+            assert_eq!(
+                parsed(&line),
+                Ok(Invocation::Show {
+                    agent: None,
+                    state: Some(state)
+                })
+            );
         }
         assert_eq!(parsed("riggy show speaking Hi"), parsed("riggy say Hi"));
         assert!(matches!(

@@ -229,6 +229,28 @@ mod tests {
     }
 
     #[test]
+    fn old_view_settings_keep_their_common_place_and_click_through() {
+        let store = store("old-view");
+        std::fs::create_dir_all(store.settings_file().parent().unwrap()).unwrap();
+        std::fs::write(
+            store.settings_file(),
+            "[view]\nshown = \"window\"\nclick_through = false\n",
+        )
+        .unwrap();
+        let mut settings = store.settings().unwrap();
+        for agent in AgentProgram::ALL {
+            assert_eq!(settings.view.shown_for(agent), View::Window);
+            assert!(!settings.view.click_through_for(agent));
+        }
+        settings.view.show_for(AgentProgram::Codex, View::Off);
+        settings
+            .view
+            .toggle_click_through_for(AgentProgram::ClaudeCode);
+        store.keep(&settings).unwrap();
+        assert_eq!(store.settings().unwrap().view, settings.view);
+    }
+
+    #[test]
     fn values_that_cannot_work_are_replaced() {
         let store = store("usable");
         std::fs::create_dir_all(&store.folder).unwrap();

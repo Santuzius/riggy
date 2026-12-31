@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use riggy_domain::agent::AgentId;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::{OtherSounds, SoundOutput, SpeechServer};
@@ -17,10 +18,46 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How often a waiting text looks again.
 const LOOK: Duration = Duration::from_millis(20);
 
+/// The voice to use, and whose sleep can stop this text.
+#[derive(Clone, Copy)]
+pub enum Voice<'a> {
+    Default,
+    Sample(AgentProgram),
+    Named(AgentProgram),
+    Agent(AgentId, &'a str),
+}
+
+impl<'a> Voice<'a> {
+    pub fn program(self) -> Option<&'a str> {
+        match self {
+            Self::Default => None,
+            Self::Sample(agent) | Self::Named(agent) => Some(agent.name()),
+            Self::Agent(_, name) => Some(name),
+        }
+    }
+
+    pub fn owner(self) -> Option<AgentProgram> {
+        match self {
+            Self::Default | Self::Sample(_) => None,
+            Self::Named(agent) => Some(agent),
+            Self::Agent(_, name) => Some(AgentProgram::for_name(name)),
+        }
+    }
+
+    pub fn id(self) -> Option<AgentId> {
+        match self {
+            Self::Agent(id, _) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 /// A text on its way to the loudspeakers.
 pub struct Speech {
     /// Kept with the text even if its agent disconnects before it is heard.
     pub program: Option<String>,
+    /// Which Riggy can be put to sleep to stop this text.
+    pub owner: Option<AgentProgram>,
     pub spoken: Spoken,
     pub utterance: Utterance,
     /// Dropped when the text has been played, or will not be.
@@ -35,24 +72,24 @@ pub struct SpeechQueue {
 /// The texts that are spoken or wait for it. One that is not here any more ends at once, or is left out.
 #[derive(Default)]
 struct Wanted {
-    texts: Vec<(u64, Spoken)>,
+    texts: Vec<(u64, Spoken, Option<AgentProgram>)>,
     /// How many there have ever been, which numbers them.
     count: u64,
 }
 
 impl Wanted {
-    fn add(&mut self, text: Spoken) -> u64 {
+    fn add(&mut self, text: Spoken, owner: Option<AgentProgram>) -> u64 {
         self.count += 1;
-        self.texts.push((self.count, text));
+        self.texts.push((self.count, text, owner));
         self.count
     }
 
     fn remove(&mut self, number: u64) {
-        self.texts.retain(|(known, _)| *known != number);
+        self.texts.retain(|(known, ..)| *known != number);
     }
 
     fn has(&self, number: u64) -> bool {
-        self.texts.iter().any(|(known, _)| *known == number)
+        self.texts.iter().any(|(known, ..)| *known == number)
     }
 }
 
@@ -79,13 +116,26 @@ impl SpeechQueue {
     }
 
     pub fn add(&self, speech: Speech) {
-        let number = self.wanted.lock().unwrap().add(speech.spoken.clone());
+        let number = self
+            .wanted
+            .lock()
+            .unwrap()
+            .add(speech.spoken.clone(), speech.owner);
         let _ = self.queue.send((speech, number));
     }
 
     /// Ends the present text at once and forgets the waiting ones.
     pub fn clear(&self) {
         self.wanted.lock().unwrap().texts.clear();
+    }
+
+    /// Ends the speech owned by this Riggy.
+    pub fn silence(&self, agent: AgentProgram) {
+        self.wanted
+            .lock()
+            .unwrap()
+            .texts
+            .retain(|(_, _, owner)| *owner != Some(agent));
     }
 
     /// Whether nothing is spoken or waits for it.
@@ -96,7 +146,7 @@ impl SpeechQueue {
     /// Ends this text at once, or leaves it out if it still waits. The others are spoken.
     pub fn drop(&self, text: &Spoken) {
         let mut wanted = self.wanted.lock().unwrap();
-        wanted.texts.retain(|(_, waiting)| waiting != text);
+        wanted.texts.retain(|(_, waiting, _)| waiting != text);
     }
 }
 

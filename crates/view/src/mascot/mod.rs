@@ -225,7 +225,8 @@ impl Habitat for MascotWindow {
         } else {
             shared
         };
-        let click_through = settings.click_through;
+        let click_through =
+            settings.click_through_for(self.agent.unwrap_or(AgentProgram::ClaudeCode));
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outline.forget();

@@ -220,6 +220,19 @@ fn serve_terminal(
                 send(stream, &Event::News(news))?;
             }
             Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,
+            Request::SayAs {
+                agent,
+                text,
+                language,
+            } => follow(stream, riggy.say_as(agent, &text, language))?,
+            Request::Appear(agent) => {
+                riggy.appear(agent);
+                send(stream, &Event::Trying)?;
+            }
+            Request::TryAs { agent, state } => {
+                riggy.try_as(agent, state);
+                send(stream, &Event::Trying)?;
+            }
             Request::Repeat => follow(stream, riggy.repeat())?,
             Request::OpenSettings => {
                 riggy.open_settings();
@@ -308,9 +321,9 @@ fn hello(line: &str) -> Result<(Client, Vec<u32>), String> {
         .ok()
         .and_then(|request| request["hello"]["protocol"].as_u64());
     match (version, serde_json::from_str(line)) {
-        // A running 0.14 relay only passes MCP lines. It never reads the changed events.
+        // Running 0.14 and 0.15 relays only pass MCP lines. They never read the changed events.
         (
-            Some(4),
+            Some(4 | 5),
             Ok(Request::Hello {
                 client: client @ Client::Agent(_),
                 ancestors,
@@ -346,10 +359,14 @@ mod tests {
         let relay = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
         assert_eq!(hello(relay), Ok(known));
         let view = r#"{"hello":{"protocol":4,"client":"view"}}"#;
-        assert!(hello(view).unwrap_err().contains("version 5"));
+        assert!(hello(view).unwrap_err().contains("version 6"));
+        let previous_view = r#"{"hello":{"protocol":5,"client":"view"}}"#;
+        assert!(hello(previous_view).unwrap_err().contains("version 6"));
+        let current_view = r#"{"hello":{"protocol":6,"client":"view"}}"#;
+        assert_eq!(hello(current_view), Ok((Client::View, Vec::new())));
         // As Riggy 0.13 says it, with a client that no longer exists.
         let old = r#"{"hello":{"protocol":3,"client":{"browser":"Codex"}}}"#;
-        assert!(hello(old).unwrap_err().contains("version 5"));
+        assert!(hello(old).unwrap_err().contains("version 6"));
         assert!(hello("\"sleep\"").unwrap_err().contains("hello"));
         assert!(hello("").is_err());
     }

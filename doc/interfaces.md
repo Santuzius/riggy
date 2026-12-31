@@ -94,11 +94,14 @@ A test core writes into the real files too if its settings name none and its `HO
 | `riggy say "TEXT" [in LANGUAGE]` | speaks a text and waits until it has been played, for example `riggy say "Hallo" in German`; without a language in English. Without the quotation marks a text that itself ends in "in German" loses these words |
 | `riggy say [--language CODE] TEXT` | the same with a code such as `de`; here all other words are text |
 | `riggy repeat` | says again what an agent has said last, in its language, and shows its state again, also if the agent has left meanwhile; texts of `riggy say` do not count |
-| `riggy --asleep` | starts Riggy, but it sleeps until something wakes it |
+| `riggy --asleep` | starts with every Riggy asleep, including those whose agents connect later |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
+| `riggy "AGENT" appear`, `riggy "AGENT" show up` | wakes and shows that Riggy in its current state, even before its agent starts a session |
+| `riggy "AGENT" show STATE` | calls that Riggy and shows the state or `idle` until its own agent speaks |
+| `riggy "AGENT" say "TEXT" [in LANGUAGE]`, `riggy "AGENT" show speaking ["TEXT"] [in LANGUAGE]` | calls that Riggy and uses its voice and hologram |
 | `riggy wait for "AGENT"` | waits until a task that this agent has handed to another one has ended, and prints the report together with what the employee has told meanwhile. It also ends if the employee leaves, if it has been silent for 20 minutes, or if no task is open. If it is stopped, the reports stay for the next one. It needs a running core |
 | `riggy wait for tasks as "AGENT"` | waits until this employee has to call `wait_for_task`: a task is there, or it has waited long enough. It does not take the task, so none gets lost if it is stopped. `AGENT` is the name of the employee, such as "Codex 2". It needs a running core |
 | `riggy mcp` | the MCP server with the voice; it starts the core, asleep, if none runs |
@@ -106,6 +109,8 @@ A test core writes into the real files too if its settings name none and its `HO
 | `riggy mcp library` | the MCP server for skills; the same applies |
 | `riggy mcp agents` | the MCP server for work that agents hand to each other; the same applies |
 | `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |
+
+The agent name can be Claude Code, Codex or OpenCode, with any capitalization. Quoting the name is optional, including for `riggy claude code show idle`. A further Riggy called without a session stays until a tray click puts it away. If its agent starts a session, the Riggy stays until that session ends.
 
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
@@ -156,37 +161,39 @@ The room is an ordinary window of any size and shape, also maximised or tiled. T
 | click beside the monitor, or Esc | the camera rides back; Esc closes an open list first |
 | wheel | zooms in as far as the monitors of all agents and the Riggies next to them stay in the picture; Esc leads back to the whole room |
 | drag Riggy with the right button | turns it; beside Riggy the button does nothing |
-| close the window | puts Riggy to sleep, like a click on the tray icon |
+| close the window | puts every Riggy to sleep |
 
-The right back monitor shows Claude Code's name, state and last message. It shows the first Riggy's ring while it has no session to show. The left back monitor shows Codex while it has a session, or OpenCode while Codex is away. The second Riggy follows that monitor and leaves when neither program has a session. When both programs are present, OpenCode's session appears on the right console monitor.
+The right back monitor shows Claude Code's name, state and last message. It shows the first Riggy's ring while it has no session to show. The left back monitor shows Codex while it has a session, or OpenCode while Codex is away. The second Riggy belongs to the first present program of Codex and OpenCode, including a Riggy called by name. When both programs are present, OpenCode's session appears on the right console monitor. Sleeping or hiding a Riggy removes its figure and leaves its session on its monitor.
 
 The ring in front of the agent's name and the line below it have that agent's hologram colour. The colour of the state is on the right.
 
 ## Awake and asleep
-While Riggy sleeps, its process waits without a voice and without a view. The settings stay as they are: they say what Riggy does while it is awake.
+A sleeping Riggy takes its figure away and stops its current and queued speech. The voice server stops when every Riggy sleeps. Speech from the user can play while any Riggy is awake.
 
 | Riggy wakes | Riggy falls asleep |
 |---|---|
-| when the user greets an agent (`with_greeting`) | after a goodbye (`with_greeting`): when no agent works any more, the last text has been spoken and 10 seconds have passed |
-| when an agent has something to say that is not only `done` (`with_agent`) | |
+| when the user greets its agent (`with_greeting`) | after a goodbye (`with_greeting`) all sleep when no agent works any more, the last text has been spoken and 10 seconds have passed |
+| when its agent has something to say that is not only `done` (`with_agent`) | |
 | by a click on the tray icon | by a click on the tray icon |
-| when the user switches on speech or a view | when the user closes the window |
+| when the user shows it or switches speech on while every Riggy sleeps | when the user closes the room window, all sleep |
 | when the user starts Riggy | |
 
 Both switches are under `[start]` in `settings.toml` and on at first. If the user writes to an agent again after the goodbye, Riggy stays. An agent that has said nothing for 30 minutes does not count as working. If speech and view are both switched off, a click on the tray icon shows Riggy where it was seen last.
 
-The first agent starts Riggy if it does not run, and so does the login if that is switched on; both use `riggy --asleep`. If neither switch can wake it, Riggy starts awake.
+The first agent starts Riggy if it does not run. The login does the same if enabled. Both use `riggy --asleep`. If neither switch can wake it, Riggy starts awake.
 
 ## Tray icons
 
-The first icon stays in the tray. Codex and OpenCode each have an icon of their own from their first message until their last session disconnects. The tooltip shows what the agent is doing and which voice it uses.
+The first icon stays in the tray. Codex and OpenCode each have an icon while they have a session or have been called by name. The tooltip shows the Riggy’s speech status and its agent’s state.
 
 | Part | Filled | Only an outline |
 |---|---|---|
 | ring, in the agent's hologram colour | speech is on | speech is off |
-| dot, white on a dark panel and dark on a light one | the mascot or the window is open | no view is open |
+| dot, white on a dark panel and dark on a light one | this Riggy has a visible figure | this Riggy has no visible figure |
 
-When the agent has no view open, its ring dims and brightens with the loudness of its own speech. A click on any icon puts Riggy to sleep or wakes it. The menu's speech and view switches apply to all agents.
+When a Riggy has no visible figure, its ring dims and brightens with the loudness of its own speech. Clicking an icon puts that Riggy to sleep or wakes it. The tray’s speech switch is shared. In a tray’s View menu, Off hides that Riggy without stopping its voice. Mascot shows it on the desktop, and Window uses the shared room. The Place choice on the settings page changes the view for all Riggies and clears individual hides. Tray Click-through applies to that mascot. The settings page switch applies to all of them.
+
+`view.shown` keeps the common place, `view.hidden` lists individual Riggies switched off, and `view.agent_click_through` holds the choices that override the common `view.click_through`.
 
 ## Files
 | File | Content |
@@ -203,14 +210,14 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, as in the servers that Codex starts, `/run/user/UID` takes its place. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
-{"hello":{"protocol":5,"client":"view"}}
+{"hello":{"protocol":6,"client":"view"}}
 ```
 
 A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}`, `{"agent":"browsing"}`, `{"agent":"library"}` or `{"agent":"delegating"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which servers belong to the same agent.
 
-In version 5, `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set shows a state the user is trying or repeats a departed agent's message on the original mascot.
+`shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set is an unnamed trial or a repeat of a departed agent’s message. A named trial goes to the program named by its entry. In protocol 6, `figures` says which Riggies should be visible, independently of `shown` and the session monitors. `asleep` lists sleeping programs and indicates whether all are asleep.
 
-Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For speech from the command line the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 agent relays can reconnect after an update because they exchange only MCP messages after the hello. Views and settings windows need version 5.
+Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For an unnamed command-line utterance the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 and 5 agent relays can reconnect after an update because they exchange only MCP messages after the hello. The view and settings clients use version 6.
 
 ## Environment variables
 | Variable | Effect |

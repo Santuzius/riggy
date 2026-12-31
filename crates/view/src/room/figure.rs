@@ -83,6 +83,10 @@ impl Figure {
         Performance::new(avatar)
     }
 
+    pub fn set_visible(&mut self, visible: bool) {
+        self.root.set_visible(visible);
+    }
+
     pub fn remove(mut self) {
         self.root.hide();
         self.root.queue_free();
@@ -159,6 +163,9 @@ impl Figure {
 
     /// How far along a ray Riggy itself is hit. `along` has the length 1.
     pub fn hit(&self, from: Vector3, along: Vector3) -> Option<f32> {
+        if !self.root.is_visible() {
+            return None;
+        }
         let radius = BODY * self.node.get_scale().x;
         hit_ball(from, along, self.node.get_global_position(), radius)
     }

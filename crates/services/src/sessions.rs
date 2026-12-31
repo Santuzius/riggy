@@ -1,10 +1,12 @@
 //! The connected agents. Each program shows its latest session that does not rest.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{
     AgentId, AgentSession, AgentState, Caller, Message, Page, Present, Said,
 };
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::monitors::{Content, room_places};
 use riggy_domain::speech::Spoken;
@@ -20,6 +22,11 @@ pub struct Sessions {
     /// Ordered by their latest message, the newest last.
     agents: Vec<Connected>,
     trial: Option<Trial>,
+    /// Further Riggies called while an unnamed trial is still showing on the first.
+    shown_during_trial: BTreeSet<AgentProgram>,
+    named_trials: BTreeMap<AgentProgram, Trial>,
+    /// Riggies called by name whose agents have not connected yet.
+    called: BTreeSet<AgentProgram>,
     messages: u64,
     /// The latest message of all, also if its agent has left.
     last: Option<Last>,
@@ -121,6 +128,8 @@ impl Sessions {
                     .first()
                     .is_some_and(|program| known.ancestors.contains(program)))
         });
+        self.named_trials
+            .remove(&AgentProgram::for_name(&agent.name));
         self.take_over(
             agent,
             message.state,
@@ -142,6 +151,8 @@ impl Sessions {
         } else {
             (state, said)
         };
+        self.named_trials
+            .remove(&AgentProgram::for_name(&agent.name));
         self.take_over(
             &agent,
             state,
@@ -203,8 +214,11 @@ impl Sessions {
         (text, language): (&str, Language),
         only_browses: bool,
     ) {
-        self.left(agent.id);
+        self.agents.retain(|known| known.session.id != agent.id);
         self.trial = None;
+        self.shown_during_trial.clear();
+        let program = AgentProgram::for_name(&agent.name);
+        self.called.remove(&program);
         let session = AgentSession {
             id: agent.id,
             name: agent.name.clone(),
@@ -229,6 +243,7 @@ impl Sessions {
         self.messages += 1;
         let mut agents = self.agents.iter();
         let connected = agents.position(|known| known.session.id == last.session.id);
+        self.shown_during_trial.clear();
         self.trial = match connected {
             Some(place) => {
                 let agent = self.agents.remove(place);
@@ -256,8 +271,8 @@ impl Sessions {
     }
 
     /// From now on the user can see all messages that there are.
-    pub fn see(&mut self) {
-        for agent in self.all() {
+    pub fn see(&mut self, readable: impl Fn(&AgentSession) -> bool) {
+        for agent in self.all().filter(|agent| readable(&agent.session)) {
             agent.seen.get_or_insert_with(Instant::now);
         }
     }
@@ -271,11 +286,11 @@ impl Sessions {
     }
 
     /// Riggy appears at another place, where it does not show again what the user has seen already.
-    pub fn appear(&mut self) {
-        for agent in self.all() {
+    pub fn appear(&mut self, readable: impl Fn(&AgentSession) -> bool) {
+        for agent in self.all().filter(|agent| readable(&agent.session)) {
             agent.known |= agent.seen.is_some();
         }
-        self.see();
+        self.see(readable);
     }
 
     pub fn is_at_work(&self, id: AgentId) -> bool {
@@ -291,37 +306,128 @@ impl Sessions {
 
     /// The agents, and what the user tries out.
     fn all(&mut self) -> impl Iterator<Item = &mut Connected> {
-        let trial = match &mut self.trial {
-            Some(Trial::State(tried)) => Some(tried),
-            Some(Trial::Idle) | None => None,
-        };
-        self.agents.iter_mut().chain(trial)
+        self.agents.iter_mut().chain(
+            self.trial
+                .iter_mut()
+                .chain(self.named_trials.values_mut())
+                .filter_map(|trial| match trial {
+                    Trial::State(tried) => Some(tried),
+                    Trial::Idle => None,
+                }),
+        )
     }
 
     pub fn left(&mut self, id: AgentId) {
         self.agents.retain(|known| known.session.id != id);
+        let agents = &self.agents;
+        self.named_trials.retain(|program, _| {
+            self.called.contains(program)
+                || program.is_first()
+                || agents
+                    .iter()
+                    .any(|agent| AgentProgram::named(&agent.session.name) == Some(*program))
+        });
+    }
+
+    /// Riggies that exist, even if they sleep or are hidden.
+    pub fn existing(&self) -> Vec<AgentProgram> {
+        AgentProgram::ALL
+            .into_iter()
+            .filter(|&program| {
+                program.is_first() || self.called.contains(&program) || self.has_session(program)
+            })
+            .collect()
+    }
+
+    fn has_session(&self, program: AgentProgram) -> bool {
+        self.agents
+            .iter()
+            .any(|agent| AgentProgram::named(&agent.session.name) == Some(program))
+    }
+
+    pub fn call(&mut self, program: AgentProgram) {
+        if program.is_first() {
+            return;
+        }
+        if self.trial.is_some() {
+            self.shown_during_trial.insert(program);
+        }
+        if !self.has_session(program) {
+            self.called.insert(program);
+        }
+    }
+
+    /// An unnamed trial shows the first Riggy and any further ones explicitly called since.
+    pub fn displays(&self, program: AgentProgram) -> bool {
+        program.is_first() || self.trial.is_none() || self.shown_during_trial.contains(&program)
+    }
+
+    pub fn put_away(&mut self, program: AgentProgram) {
+        if self.called.remove(&program) {
+            self.named_trials.remove(&program);
+        }
+    }
+
+    pub fn put_away_calls(&mut self) {
+        for called in std::mem::take(&mut self.called) {
+            self.named_trials.remove(&called);
+        }
     }
 
     /// Shows a state, or idleness, that comes from no agent.
     pub fn try_out(&mut self, state: Option<AgentState>) {
+        self.shown_during_trial.clear();
+        self.trial = Some(self.trial("riggy show", state));
+    }
+
+    pub fn try_as(&mut self, program: AgentProgram, state: Option<AgentState>) {
+        if program.is_first() {
+            self.trial = None;
+            self.shown_during_trial.clear();
+        }
+        let trial = self.trial(program.name(), state);
+        self.named_trials.insert(program, trial);
+    }
+
+    fn trial(&mut self, name: &str, state: Option<AgentState>) -> Trial {
         self.messages += 1;
-        self.trial = Some(state.map_or(Trial::Idle, |state| {
+        state.map_or(Trial::Idle, |state| {
             let session = AgentSession {
                 id: AgentId::NOBODY,
-                name: "riggy show".into(),
+                name: name.into(),
                 state,
                 text: String::new(),
             };
             Trial::State(Connected::new(session, Instant::now(), self.messages))
-        }));
+        })
     }
 
-    /// The programs at their room monitors, including their latest text while they rest.
-    pub fn contents(&self, programs: &[Present]) -> Vec<Content> {
-        let [first, second, console] = room_places(programs);
-        let session = |present: &Present| Content::Session(present.session.clone());
-        std::iter::once(first.map_or(Content::Nobody, session))
-            .chain([second, console].into_iter().flatten().map(session))
+    /// The connected sessions on their monitors, including their latest text while they rest.
+    pub fn contents(&self) -> Vec<Content> {
+        let connected: Vec<_> = self.connected_programs().map(Connected::present).collect();
+        let [first, _, _] = room_places(&connected);
+        let preview = match &self.trial {
+            Some(Trial::State(tried)) if tried.session.id != AgentId::NOBODY => {
+                Some(&tried.session)
+            }
+            _ => None,
+        };
+        let content = |present: &Present| Content::Session(present.session.clone());
+        let home = preview.or_else(|| first.map(|present| &present.session));
+        std::iter::once(home.map_or(Content::Nobody, |session| Content::Session(session.clone())))
+            .chain(
+                self.existing()
+                    .into_iter()
+                    .filter(|program| !program.is_first())
+                    .map(|program| {
+                        connected
+                            .iter()
+                            .find(|present| {
+                                AgentProgram::named(&present.session.name) == Some(program)
+                            })
+                            .map_or(Content::Nobody, content)
+                    }),
+            )
             .collect()
     }
 
@@ -334,12 +440,28 @@ impl Sessions {
             .chain(newest.filter(|agent| agent.rests()))
     }
 
-    /// One state and bubble per program. The shared avatar uses the first entry.
+    /// One state and bubble per program. An idle figure needs no entry.
     pub fn programs(&self) -> Vec<Present> {
-        if self.trial.is_some() {
-            return self.present().into_iter().collect();
-        }
-        self.connected_programs().map(Connected::present).collect()
+        let unnamed = self.trial.is_some();
+        let wanted =
+            |program: AgentProgram| self.displays(program) && !(unnamed && program.is_first());
+        let preview = unnamed.then(|| self.present()).flatten();
+        let active = self
+            .connected_programs()
+            .filter(|agent| {
+                let program = AgentProgram::for_name(&agent.session.name);
+                wanted(program) && !self.named_trials.contains_key(&program)
+            })
+            .map(Connected::present);
+        let tried = self.named_trials.iter().filter_map(|(&program, trial)| {
+            if let Trial::State(tried) = trial
+                && wanted(program)
+            {
+                return Some(tried.present());
+            }
+            None
+        });
+        preview.into_iter().chain(active).chain(tried).collect()
     }
 
     /// What each connected program is doing, even while the user is trying a state.
@@ -349,8 +471,14 @@ impl Sessions {
 
     fn connected_programs(&self) -> impl Iterator<Item = &Connected> {
         let mut names = std::collections::HashSet::new();
-        self.priority()
-            .filter(move |agent| names.insert(&agent.session.name))
+        self.priority().filter(move |agent| {
+            let name = &agent.session.name;
+            let name = match AgentProgram::named(name) {
+                Some(program) => program.name(),
+                None => name.as_str(),
+            };
+            names.insert(name)
+        })
     }
 
     /// The shared avatar during a preview, or the most relevant session overall.
@@ -543,7 +671,7 @@ mod tests {
     fn the_room_places_and_monitors_follow_program_order() {
         let mut sessions = Sessions::default();
         let names = |sessions: &Sessions| -> Vec<String> {
-            let contents = sessions.contents(&sessions.programs()).into_iter();
+            let contents = sessions.contents().into_iter();
             contents
                 .map(|content| match content {
                     Content::Nobody => "nobody".into(),
@@ -576,7 +704,7 @@ mod tests {
         assert_eq!(names(&sessions), ["nobody"]);
         sessions.spoke(&claude, &message(AgentState::Working));
         sessions.try_out(None);
-        assert_eq!(names(&sessions), ["nobody"]);
+        assert_eq!(names(&sessions), ["Claude Code"]);
     }
 
     #[test]
@@ -605,7 +733,7 @@ mod tests {
         }
         // The monitor goes on showing how far it is.
         let on_monitor = Content::Session(sessions.agents[0].session.clone());
-        assert_eq!(sessions.contents(&sessions.programs()), [on_monitor]);
+        assert_eq!(sessions.contents(), [on_monitor]);
         // Its tabs still depend on what it has said.
         let said = sessions.last_said(&browser(3, "Claude Code", &[101]));
         assert_eq!(said.unwrap().state, AgentState::Done);
@@ -629,16 +757,16 @@ mod tests {
             sessions.spoke(&agent(1, "Codex"), &message(state));
             sessions.let_rest();
             assert!(!known(&sessions));
-            sessions.appear();
+            sessions.appear(|_| true);
             assert!(!known(&sessions));
-            sessions.appear();
+            sessions.appear(|_| true);
             assert!(known(&sessions));
         }
         // An agent that still works stays in view, also with a message that is known.
         sessions.spoke(&agent(2, "Zed"), &message(AgentState::Question));
         sessions.spoke(&agent(1, "Codex"), &message(AgentState::Waiting));
-        sessions.see();
-        sessions.appear();
+        sessions.see(|_| true);
+        sessions.appear(|_| true);
         assert_eq!(sessions.present().unwrap().session.name, "Codex");
     }
 
@@ -663,8 +791,8 @@ mod tests {
         let said = sessions.agents[1].said;
         // The user has seen it, so Riggy shows the other agent, and then something they try out.
         for _ in 0..2 {
-            sessions.see();
-            sessions.appear();
+            sessions.see(|_| true);
+            sessions.appear(|_| true);
         }
         assert_eq!(sessions.present().unwrap().session.name, "Zed");
         sessions.try_out(Some(AgentState::Plan));

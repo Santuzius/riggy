@@ -39,12 +39,15 @@ struct Stage {
     room: Option<Gd<RoomWindow>>,
     /// The mascots of the agents beside the first. One stays until it has left the desktop.
     further: BTreeMap<AgentProgram, DesktopPerformer>,
-    /// What they show; only connected agents have an entry.
-    presents: BTreeMap<AgentProgram, Present>,
+    programs: Vec<Present>,
+    /// None until the core has described the view.
+    figures: Option<Vec<AgentProgram>>,
     settings: Option<Box<Settings>>,
     offer: Option<Box<Offer>>,
-    asleep: bool,
-    speaker: Option<Speaker>,
+    speaker: Option<AgentProgram>,
+    /// Which avatar now follows that voice.
+    heard_by: Option<AgentProgram>,
+    room_second: Option<AgentProgram>,
     #[init(val = start::is_still())]
     still: bool,
 }
@@ -106,43 +109,12 @@ impl Stage {
     fn show(&mut self, event: Event) {
         match event {
             Event::Shown(programs) => {
-                if let Some(room) = &mut self.room {
-                    let [first, second, _] = room_places(&programs);
-                    self.first.present(first);
-                    let shown =
-                        room.bind_mut()
-                            .show_second(second, self.settings.as_deref(), self.still);
-                    if let Some(Speaker::Further(agent)) = self.speaker
-                        && shown != Some(agent)
-                    {
-                        self.speaker = None;
-                    }
-                    return;
-                }
-                let desktop = self.desktop_mascot.is_some();
-                let mut first = None;
-                let mut presents = BTreeMap::new();
-                for present in programs {
-                    let has_own = desktop && !present.preview;
-                    match AgentProgram::further(&present.session.name).filter(|_| has_own) {
-                        Some(agent) => drop(presents.insert(agent, present)),
-                        None => drop(first.get_or_insert(present)),
-                    }
-                }
-                self.first.present(first.as_ref());
-                let changed = !presents.keys().eq(self.presents.keys());
-                self.presents = presents;
-                if changed {
-                    if let Some(Speaker::Further(agent)) = self.speaker
-                        && !self.presents.contains_key(&agent)
-                    {
-                        self.speaker = None;
-                    }
-                    self.settle_further();
-                }
-                for (agent, performer) in &mut self.further {
-                    performer.actor.present(self.presents.get(agent));
-                }
+                self.programs = programs;
+                self.settle();
+            }
+            Event::Figures(figures) => {
+                self.figures = Some(figures);
+                self.settle();
             }
             Event::Settings(settings) => {
                 self.tell_all(&Event::Settings(settings.clone()));
@@ -153,31 +125,26 @@ impl Stage {
                 self.tell_all(&Event::Offer(offer.clone()));
                 self.offer = Some(offer);
             }
-            Event::Asleep(asleep) => {
-                self.first.hear(&event);
-                self.asleep = asleep;
-                self.settle();
-            }
             Event::Speaking {
                 ref program,
                 ref spoken,
                 ..
             } => {
-                if spoken.is_some() {
-                    let agent = program.as_deref().and_then(AgentProgram::further);
-                    let agent = agent.filter(|agent| {
-                        self.room.is_some()
-                            || (self.presents.contains_key(agent)
-                                && self.further.contains_key(agent))
-                    });
-                    self.speaker = Some(agent.map_or(Speaker::First, Speaker::Further));
-                }
-                self.pass_sound(&event);
-                if spoken.is_none() {
-                    self.speaker = None;
+                self.speaker = spoken.as_ref().map(|_| {
+                    program
+                        .as_deref()
+                        .map_or(AgentProgram::ClaudeCode, AgentProgram::for_name)
+                });
+                self.settle_voice();
+                if let Some(agent) = self.heard_by {
+                    self.pass_sound(agent, &event);
                 }
             }
-            Event::Loudness { .. } => self.pass_sound(&event),
+            Event::Loudness { .. } => {
+                if let Some(agent) = self.heard_by {
+                    self.pass_sound(agent, &event);
+                }
+            }
             _ => self.first.hear(&event),
         }
     }
@@ -189,51 +156,114 @@ impl Stage {
         }
     }
 
-    fn pass_sound(&mut self, event: &Event) {
-        match self.speaker {
-            Some(Speaker::First) => self.first.hear(event),
-            Some(Speaker::Further(agent)) => {
-                if let Some(room) = &mut self.room {
-                    room.bind_mut().hear_second(agent, event);
-                } else if let Some(performer) = self.further.get_mut(&agent) {
-                    performer.actor.hear(event);
-                }
+    fn pass_sound(&mut self, agent: AgentProgram, event: &Event) {
+        if agent.is_first() {
+            self.first.hear(event);
+        } else if let Some(room) = &mut self.room {
+            room.bind_mut().hear_second(agent, event);
+        } else if let Some(performer) = self.further.get_mut(&agent) {
+            performer.actor.hear(event);
+        }
+    }
+
+    fn voice_on(&mut self, agent: AgentProgram, on: bool) {
+        if agent.is_first() {
+            self.first.performance.speak(on);
+        } else if let Some(room) = &mut self.room {
+            room.bind_mut().speak_as(agent, on);
+        } else if let Some(performer) = self.further.get_mut(&agent) {
+            performer.actor.performance.speak(on);
+        }
+    }
+
+    fn settle_voice(&mut self) {
+        let visible = |agent| {
+            self.figures
+                .as_ref()
+                .is_some_and(|figures| figures.contains(&agent))
+                && self.settings.as_ref().is_some_and(|settings| {
+                    self.first.habitat.dyn_bind().suits(settings.view.shown)
+                })
+                && (agent.is_first()
+                    || self.room_second == Some(agent)
+                    || self.further.contains_key(&agent))
+        };
+        let next = self.speaker.and_then(|agent| {
+            if visible(agent) {
+                return Some(agent);
             }
-            None => {}
+            // Repeating a departed agent can show its state on the first Riggy.
+            let first = AgentProgram::ClaudeCode;
+            (visible(first)
+                && self.programs.iter().any(|present| {
+                    present.preview && AgentProgram::named(&present.session.name) == Some(agent)
+                }))
+            .then_some(first)
+        });
+        if next != self.heard_by {
+            if let Some(agent) = self.heard_by {
+                self.voice_on(agent, false);
+            }
+            self.heard_by = next;
+            if let Some(agent) = next {
+                self.voice_on(agent, true);
+            }
         }
     }
 
     fn settle(&mut self) {
-        if let Some(settings) = &self.settings {
-            let look = settings.view.look.clone();
-            self.first.settle(settings, look, !self.asleep, self.still);
-            if let Some(room) = &mut self.room {
-                room.bind_mut().dress_second(settings, self.still);
-            }
-        }
-        self.settle_further();
-    }
-
-    /// Opens the mascots of the agents that have come, and lets those go that are not wanted any more.
-    fn settle_further(&mut self) {
-        let Some(settings) = self.settings.clone() else {
+        let (Some(settings), Some(figures)) = (&self.settings, &self.figures) else {
             return;
         };
-        let has_mascots = !self.asleep && settings.view.shown == View::Mascot;
-        if let Some(scene) = self.desktop_mascot.clone().filter(|_| has_mascots) {
-            let missing: Vec<_> = self
-                .presents
-                .keys()
-                .filter(|agent| !self.further.contains_key(agent))
-                .copied()
-                .collect();
-            for agent in missing {
+        let settings = settings.clone();
+        let figures = figures.clone();
+        let look = settings.view.look.clone();
+        let first = AgentProgram::ClaudeCode;
+        if let Some(room) = &mut self.room {
+            let wants_room = settings.view.shown.is_room() && !figures.is_empty();
+            self.first.settle(&settings, look, wants_room, self.still);
+            let [home, _, _] = room_places(&self.programs);
+            self.first.present(home);
+            let mut room = room.bind_mut();
+            room.show_home(wants_room && figures.contains(&first));
+            let second = wants_room
+                .then(|| figures.iter().copied().find(|agent| !agent.is_first()))
+                .flatten();
+            let present = second.and_then(|agent| {
+                self.programs.iter().find(|present| {
+                    !present.preview && AgentProgram::named(&present.session.name) == Some(agent)
+                })
+            });
+            self.room_second = room.show_second(second, present);
+            room.dress_second(&settings, self.still);
+        } else {
+            let home = self.programs.iter().find(|present| {
+                present.preview || AgentProgram::further(&present.session.name).is_none()
+            });
+            self.first.present(home);
+            self.first
+                .settle(&settings, look, figures.contains(&first), self.still);
+            self.settle_further(&settings, &figures);
+        }
+        self.settle_voice();
+    }
+
+    /// Opens the mascots that are wanted and lets the others take their leave.
+    fn settle_further(&mut self, settings: &Settings, figures: &[AgentProgram]) {
+        let wants_mascots = settings.view.shown == View::Mascot;
+        if let Some(scene) = self.desktop_mascot.clone().filter(|_| wants_mascots) {
+            for agent in figures.iter().copied().filter(|agent| !agent.is_first()) {
+                if self.further.contains_key(&agent) {
+                    continue;
+                }
                 let mut parent = self.to_gd().upcast::<Node>();
                 let mut performer = {
                     let _free = self.base_mut();
                     DesktopPerformer::open(agent, &scene, &mut parent)
                 };
-                performer.actor.hear(&Event::Settings(settings.clone()));
+                performer
+                    .actor
+                    .hear(&Event::Settings(Box::new(settings.clone())));
                 if let Some(offer) = &self.offer {
                     performer.actor.hear(&Event::Offer(offer.clone()));
                 }
@@ -241,11 +271,13 @@ impl Stage {
             }
         }
         for (&agent, performer) in &mut self.further {
-            let present = self.presents.get(&agent);
             let look = settings.view.look_of(agent);
-            let wanted = has_mascots && present.is_some();
-            performer.actor.settle(&settings, look, wanted, self.still);
+            let wanted = wants_mascots && figures.contains(&agent);
+            performer.actor.settle(settings, look, wanted, self.still);
             if wanted {
+                let present = self.programs.iter().find(|present| {
+                    !present.preview && AgentProgram::named(&present.session.name) == Some(agent)
+                });
                 performer.actor.present(present);
             }
         }
@@ -257,12 +289,6 @@ impl Stage {
         self.link = None;
         self.base().get_tree().quit();
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Speaker {
-    First,
-    Further(AgentProgram),
 }
 
 /// The window of a further mascot, which has its own 3D world. Instantiating the same scene keeps

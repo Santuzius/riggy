@@ -32,6 +32,11 @@ impl AgentProgram {
             .find(|program| program.name().eq_ignore_ascii_case(name))
     }
 
+    /// The Riggy that speaks for this name, including the first for other agents.
+    pub fn for_name(name: &str) -> Self {
+        Self::named(name).unwrap_or(Self::ClaudeCode)
+    }
+
     /// Whether it uses the first Riggy, which is always there and also stands for all agents without one of their own.
     pub fn is_first(self) -> bool {
         self == Self::ClaudeCode

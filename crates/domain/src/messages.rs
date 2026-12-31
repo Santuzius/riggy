@@ -11,8 +11,8 @@ use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
-/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 relays still use the same MCP messages.
-pub const PROTOCOL: u32 = 5;
+/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 and 5 relays still use the same MCP messages.
+pub const PROTOCOL: u32 = 6;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +69,12 @@ pub enum Request {
         text: String,
         language: Language,
     },
+    /// Wake and show this Riggy and speak with its voice.
+    SayAs {
+        agent: AgentProgram,
+        text: String,
+        language: Language,
+    },
     /// The user wants to hear how this agent sounds.
     Listen {
         agent: AgentProgram,
@@ -83,6 +89,13 @@ pub enum Request {
     Sleep,
     /// The user wants to see how Riggy looks in this state, or while it is idle, until an agent speaks again. The core answers with [`Event::Trying`].
     Try(Option<AgentState>),
+    /// Wake and show just this Riggy, keeping its current state.
+    Appear(AgentProgram),
+    /// As with Try, but for one Riggy until its own agent speaks.
+    TryAs {
+        agent: AgentProgram,
+        state: Option<AgentState>,
+    },
     /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
     OpenSettings,
     /// The employer with this name wants to know when a task it has handed out has ended. The core answers with [`Event::News`] as soon as that is so.
@@ -128,12 +141,17 @@ pub enum Event {
     NoNews,
     /// One session per program, the one for a shared avatar first. An empty list means idle.
     Shown(Vec<Present>),
+    /// The figures that are awake, exist and should be seen in the selected view.
+    Figures(Vec<AgentProgram>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
     Monitors(Vec<Content>),
     /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
     Settings(Box<Settings>),
-    /// Whether Riggy sleeps: then it is neither heard nor shown, whatever the settings say.
-    Asleep(bool),
+    /// Which existing Riggies sleep; while all sleep the common voice and view are stopped.
+    Asleep {
+        all: bool,
+        programs: Vec<AgentProgram>,
+    },
     Words(Words),
     /// What the user can choose from.
     Offer(Box<Offer>),

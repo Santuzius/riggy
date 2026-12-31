@@ -148,6 +148,7 @@ impl INode for RoomWindow {
         let light = furnished.as_ref().map_or(1.0, Scene::riggy_light);
         self.riggy
             .init(Figure::new(self.figure.clone(), light, HOME_LAYER));
+        self.riggy.set_visible(false);
         match furnished {
             Ok(scene) => {
                 let style = self.style();
@@ -243,8 +244,11 @@ impl Habitat for RoomWindow {
     }
 
     fn show(&mut self, settings: &ViewSettings) {
-        self.closing = false;
-        self.told = false;
+        if self.gone && self.scene.is_some() {
+            self.gone = false;
+            self.closing = false;
+            self.told = false;
+        }
         self.colours = settings.colors;
         if self.shown == Some(settings.shown) && self.sizes == settings.room {
             return;
@@ -352,14 +356,19 @@ impl Habitat for RoomWindow {
 }
 
 impl RoomWindow {
+    pub fn show_home(&mut self, shown: bool) {
+        self.riggy.set_visible(shown);
+        if !shown && self.turning == Some(Place::Home) {
+            self.turning = None;
+        }
+    }
+
     /// The program that has a second figure, if the room has a spot for it.
     pub fn show_second(
         &mut self,
+        next: Option<AgentProgram>,
         present: Option<&Present>,
-        settings: Option<&Settings>,
-        still: bool,
     ) -> Option<AgentProgram> {
-        let next = present.and_then(|present| AgentProgram::further(&present.session.name));
         let previous = self.second.as_ref().map(|second| second.agent);
         if previous != next {
             if let Some(second) = self.second.take() {
@@ -384,9 +393,6 @@ impl RoomWindow {
                     figure,
                     performance,
                 });
-                if let Some(settings) = settings {
-                    self.dress_second(settings, still);
-                }
             }
             self.head_for_sight();
         }
@@ -408,6 +414,14 @@ impl RoomWindow {
             && second.agent == agent
         {
             second.performance.hear(event);
+        }
+    }
+
+    pub fn speak_as(&mut self, agent: AgentProgram, on: bool) {
+        if let Some(second) = &mut self.second
+            && second.agent == agent
+        {
+            second.performance.speak(on);
         }
     }
 
