@@ -1,0 +1,245 @@
+//! The tool `search`: finds web pages with several search engines.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use riggy_domain::messages::McpServer;
+use riggy_domain::ports::SearchEngines;
+use riggy_domain::search::{Found, Period, Query};
+use riggy_services::search::search;
+use serde_json::{Value, json};
+
+use super::{Agent, Effect, Present, Tools, annotations, failed, text};
+
+const SEARCHING: &str = include_str!("searching.md");
+/// The longest excerpt of a page, in characters.
+const EXCERPT: usize = 400;
+
+pub struct Searching<'a> {
+    agent: Agent<'a>,
+    settings: &'a Present<'a>,
+    engines: &'a dyn SearchEngines,
+    /// Whether the user has switched it on, as the agent knows it.
+    is_on: AtomicBool,
+}
+
+impl<'a> Searching<'a> {
+    pub fn new(
+        agent: Agent<'a>,
+        settings: &'a Present<'a>,
+        engines: &'a dyn SearchEngines,
+    ) -> Self {
+        let is_on = AtomicBool::new(settings().servers.searching);
+        Self {
+            agent,
+            settings,
+            engines,
+            is_on,
+        }
+    }
+
+    fn search(&self, arguments: &Value) -> Value {
+        let settings = (self.settings)();
+        if !settings.servers.searching {
+            return failed("The user has switched searching off in Riggy's settings.");
+        }
+        let found = query(arguments)
+            .and_then(|query| Ok((search(self.engines, &settings.search, &query)?, query)));
+        match found {
+            Ok((found, query)) => text(listed(&found, &query)),
+            Err(reason) => failed(reason),
+        }
+    }
+}
+
+impl Tools for Searching<'_> {
+    const NAME: &'static str = McpServer::Searching.name();
+    const TITLE: &'static str = "Riggy's search";
+    const SIDE_BY_SIDE: bool = true;
+
+    fn meet(&self, agent: &str) {
+        self.agent.meet(agent);
+    }
+
+    fn instructions(&self) -> Option<String> {
+        let is_on = (self.settings)().servers.searching;
+        is_on.then(|| SEARCHING.trim_end().into())
+    }
+
+    fn tools(&self) -> (Vec<Value>, bool) {
+        let is_on = (self.settings)().servers.searching;
+        self.is_on.store(is_on, Ordering::Relaxed);
+        (is_on.then(tool).into_iter().collect(), false)
+    }
+
+    fn call(&self, tool: &str, arguments: &Value) -> Option<Value> {
+        (tool == "search").then(|| self.search(arguments))
+    }
+
+    fn adapt(&self) -> bool {
+        let is_on = (self.settings)().servers.searching;
+        self.is_on.swap(is_on, Ordering::Relaxed) != is_on
+    }
+
+    fn leave(&self) {
+        self.agent.leave();
+    }
+}
+
+fn tool() -> Value {
+    json!({
+        "name": "search",
+        "description": "Search the web with several search engines at once. Returns up to 20 pages, each with its title, address and a short excerpt.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "words": { "type": "string", "description": "What to search for." },
+                "language": { "type": "string", "description": "Only pages in this language, as a code such as `de`. Without it, all languages." },
+                "website": { "type": "string", "description": "Only pages of this website, for example `github.com`." },
+                "period": { "type": "string", "enum": Period::ALL.map(Period::name), "description": "Only pages from the last day, week, month or year." },
+            },
+            "required": ["words"],
+        },
+        "annotations": annotations(Effect::Nothing),
+        // Agents that load tools only when needed would take their own one otherwise.
+        "_meta": { "anthropic/alwaysLoad": true },
+    })
+}
+
+/// What the agent searches for, or what is wrong with it.
+fn query(arguments: &Value) -> Result<Query, String> {
+    let given = |name: &str| {
+        let value = arguments[name].as_str().map(str::trim);
+        value.filter(|value| !value.is_empty())
+    };
+    let period = given("period").map(|name| {
+        Period::named(name).ok_or_else(|| {
+            let names = Period::ALL.map(Period::name).join(", ");
+            format!("There is no period {name:?}, only {names}.")
+        })
+    });
+    Ok(Query {
+        words: given("words").unwrap_or_default().into(),
+        language: given("language").map(Into::into),
+        website: given("website").map(Into::into),
+        period: period.transpose()?,
+    })
+}
+
+/// The pages as an agent or the user reads them.
+pub fn listed(found: &Found, query: &Query) -> String {
+    if found.hits.is_empty() {
+        return format!("Nothing found for \"{}\".", query.words);
+    }
+    let hits = found.hits.iter().enumerate().map(|(number, hit)| {
+        let mut lines = vec![format!("{}. {}", number + 1, hit.title), hit.url.clone()];
+        let excerpt: String = hit.excerpt.chars().take(EXCERPT).collect();
+        match (&hit.date, excerpt.is_empty()) {
+            (Some(date), true) => lines.push(date.clone()),
+            (Some(date), false) => lines.push(format!("{date}: {excerpt}")),
+            (None, false) => lines.push(excerpt),
+            (None, true) => {}
+        }
+        lines.join("\n   ")
+    });
+    hits.collect::<Vec<_>>().join("\n\n")
+}
+
+/// The help of `riggy mcp search`.
+pub fn help() -> String {
+    format!(
+        "riggy mcp search: MCP server (stdio) with the tool `search(words, language?, website?, period?)`, which finds web pages with several search engines.\n\nUsage: riggy mcp search [--help]\n\n# Instructions for the agent\n\n{SEARCHING}"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use riggy_domain::agent::AgentId;
+    use riggy_domain::search::Hit;
+    use riggy_domain::settings::Settings;
+
+    use super::super::fakes::{FakeEvents, SEEN_AT_FIRST, conversation};
+    use super::super::{Changes, serve};
+    use super::*;
+
+    /// Finds one page for everything.
+    #[derive(Default)]
+    struct OnePage(Mutex<Vec<Query>>);
+
+    impl SearchEngines for OnePage {
+        fn ask(&self, query: &Query, _: &[&str]) -> Result<Found, String> {
+            self.0.lock().unwrap().push(query.clone());
+            let hit = Hit {
+                title: "Riggy".into(),
+                url: "https://example.org/riggy".into(),
+                excerpt: "A small drone.".into(),
+                date: Some("2026-12-31".into()),
+            };
+            Ok(Found {
+                hits: vec![hit],
+                silent: Vec::new(),
+            })
+        }
+    }
+
+    fn answers(is_on: bool, engines: &OnePage, calls: &[Value]) -> Vec<Value> {
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.searching = is_on;
+            settings
+        };
+        let events = FakeEvents::default();
+        let searching = Searching::new(
+            Agent::new(&events, AgentId(1), Vec::new()),
+            &settings,
+            engines,
+        );
+        let mut lines = vec![
+            json!({ "id": 0, "method": "initialize", "params": {} }),
+            json!({ "id": 1, "method": "tools/list" }),
+        ];
+        lines.extend(calls.iter().map(|arguments| {
+            let params = json!({ "name": "search", "arguments": arguments });
+            json!({ "id": 2, "method": "tools/call", "params": params })
+        }));
+        conversation(&lines, true, |input, output| {
+            serve(&searching, &Changes::default(), input, output).unwrap();
+        })
+    }
+
+    #[test]
+    fn an_agent_finds_pages() {
+        let engines = OnePage::default();
+        let call = json!({ "words": "riggy drone", "language": "de", "period": "week" });
+        let answers = answers(
+            true,
+            &engines,
+            &[call, json!({ "words": "a", "period": "age" })],
+        );
+        let instructions = answers[0]["result"]["instructions"].as_str().unwrap();
+        let first = instructions.split("\n\n").next().unwrap();
+        assert!(first.chars().count() <= SEEN_AT_FIRST);
+        let tool = &answers[1]["result"]["tools"][0];
+        assert_eq!(tool["name"], "search");
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            answers[2]["result"]["content"][0]["text"],
+            "1. Riggy\n   https://example.org/riggy\n   2026-12-31: A small drone."
+        );
+        let asked = engines.0.lock().unwrap();
+        assert_eq!(asked[0].language.as_deref(), Some("de"));
+        assert_eq!(asked[0].period, Some(Period::Week));
+        assert_eq!(answers[3]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn a_search_that_is_switched_off_asks_nobody() {
+        let engines = OnePage::default();
+        let answers = answers(false, &engines, &[json!({ "words": "riggy" })]);
+        assert!(answers[0]["result"]["instructions"].is_null());
+        assert_eq!(answers[1]["result"]["tools"], json!([]));
+        assert_eq!(answers[2]["result"]["isError"], true);
+        assert!(engines.0.lock().unwrap().is_empty());
+    }
+}

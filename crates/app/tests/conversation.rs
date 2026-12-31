@@ -19,6 +19,7 @@ use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
+use riggy_infrastructure::search_engines::SearxNg;
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
@@ -117,7 +118,8 @@ fn an_agent_works_asks_and_finishes() {
         })
     };
     let programs = Programs::new(nothing(), nothing(), Box::new(RenderersBrowser));
-    let agents = Arc::new(socket::Agents::new(programs));
+    let search_engines = SearxNg::new(Vec::new(), folder.join("search"), folder.join("log"));
+    let agents = Arc::new(socket::Agents::new(programs, Box::new(search_engines)));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 
     let mut view = CoreSocket::connected(&path, Client::View).unwrap();

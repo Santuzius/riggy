@@ -9,6 +9,7 @@ use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::settings::View;
 
 use super::browser::choice;
+use super::search::searching;
 use super::skills::library;
 use super::speech::{source, speaking, voice};
 use super::start::starting;
@@ -28,6 +29,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "Hint",
     ));
     telling(&mut page);
+    finding(&mut page);
     web(&mut page);
     skills(&mut page);
     work(&mut page);
@@ -82,6 +84,15 @@ pub(super) fn telling(page: &mut Page) {
     });
 }
 
+/// Whether agents can search the web with Riggy.
+pub(super) fn finding(page: &mut Page) {
+    page.switch(
+        "Search the web",
+        "Your agents ask several search engines at once, without an account. These learn the words and your internet address",
+        |s| &mut s.servers.searching,
+    );
+}
+
 /// Whether agents can use web pages with Riggy's tools.
 pub(super) fn web(page: &mut Page) {
     page.switch(
@@ -119,6 +130,7 @@ fn switched_on(desk: &Desk) -> Vec<Server> {
     };
     let parts = [
         servers.speaking.then(speaking),
+        servers.searching.then(|| searching(desk)),
         servers.browsing.then(|| browsing(desk)),
         servers.library.then(|| library(desk)),
         servers.delegating.then(delegating),

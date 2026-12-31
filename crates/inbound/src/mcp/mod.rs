@@ -1,4 +1,4 @@
-//! The MCP servers: [`speaking`] with the voice, [`browsing`] with everything around web pages, [`library`] with the user's skills, [`delegating`] for work that agents hand to each other. They run in the core, once for each agent that is connected; the program that the agent starts only passes on what both say ([`relay`]).
+//! The MCP servers: [`speaking`] with the voice, [`browsing`] with everything around web pages, [`searching`] for finding them, [`library`] with the user's skills, [`delegating`] for work that agents hand to each other. They run in the core, once for each agent that is connected; the program that the agent starts only passes on what both say ([`relay`]).
 //!
 //! They serve both kinds of clients the [specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) knows: those that open with `initialize` (up to revision 2025-11-25) and those that send version and name with every request.
 
@@ -20,6 +20,7 @@ pub mod delegating;
 pub mod library;
 mod passing;
 pub mod relay;
+pub mod searching;
 pub mod speaking;
 mod tabs;
 

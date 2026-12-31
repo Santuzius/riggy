@@ -211,9 +211,9 @@ impl<W: Write> AgentsEnd<W> {
             let mut result = match self.server {
                 // Failing to speak must never look like a failed turn.
                 McpServer::Speaking => text(format!("Not delivered. {reason}.")),
-                McpServer::Browsing | McpServer::Library | McpServer::Delegating => failed(
-                    format!("{reason}. Its tools work again as soon as the user has started it."),
-                ),
+                _ => failed(format!(
+                    "{reason}. Its tools work again as soon as the user has started it."
+                )),
             };
             if message["params"]["_meta"][VERSION].is_string() {
                 result["resultType"] = "complete".into();

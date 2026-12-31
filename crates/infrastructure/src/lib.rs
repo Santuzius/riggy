@@ -5,6 +5,7 @@ pub mod core_socket;
 pub mod desktop;
 pub mod files;
 pub mod processes;
+pub mod search_engines;
 pub mod sound;
 pub mod speech_server;
 pub mod window_manager;

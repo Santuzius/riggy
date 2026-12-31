@@ -151,13 +151,29 @@ impl Page {
     }
 
     pub fn switch(&mut self, name: &str, hint: &str, part: Part<bool>) {
+        self.switch_for(
+            name,
+            hint,
+            move |settings| *part(&mut settings.clone()),
+            move |settings, on| *part(settings) = on,
+        );
+    }
+
+    /// A switch for something that is not kept as yes or no.
+    pub fn switch_for(
+        &mut self,
+        name: &str,
+        hint: &str,
+        read: impl Fn(&Settings) -> bool + 'static,
+        write: impl Fn(&mut Settings, bool) + 'static,
+    ) {
         let mut control = CheckButton::new_alloc();
         let desk = self.desk();
         control.signals().toggled().connect(move |on| {
-            desk.borrow_mut().change(|settings| *part(settings) = on);
+            desk.borrow_mut().change(|settings| write(settings, on));
         });
         self.row(name, hint, &control);
-        self.keep_fresh(move |desk| control.set_pressed_no_signal(value(desk, part)));
+        self.keep_fresh(move |desk| control.set_pressed_no_signal(read(desk.settings())));
     }
 
     pub fn slider(

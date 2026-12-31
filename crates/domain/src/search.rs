@@ -1,0 +1,158 @@
+//! Searching the web: what an agent asks for, which search engines get it, and what comes back.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+/// A search engine that Riggy can ask.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Engine {
+    /// As people know it, and as the settings keep it.
+    pub name: &'static str,
+    /// As SearXNG calls the ways to ask it.
+    pub keys: &'static [&'static str],
+    /// It is asked every time, not only when the others find little.
+    pub is_first: bool,
+}
+
+/// Every search engine there is a choice of, those first that are asked first.
+pub const ENGINES: [Engine; 7] = [
+    engine("Google", &["google cse"], true),
+    engine("Brave", &["brave"], true),
+    engine("DuckDuckGo", &["duckduckgo web", "duckduckgo"], true),
+    engine("Mojeek", &["mojeek"], false),
+    engine("Startpage", &["startpage"], false),
+    engine("Qwant", &["qwant"], false),
+    engine("Yahoo", &["yahoo"], false),
+];
+
+const fn engine(name: &'static str, keys: &'static [&'static str], is_first: bool) -> Engine {
+    Engine {
+        name,
+        keys,
+        is_first,
+    }
+}
+
+/// Which search engines get what agents search for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchSettings {
+    /// The names of those that get nothing.
+    pub without: BTreeSet<String>,
+}
+
+impl SearchSettings {
+    pub fn uses(&self, engine: &str) -> bool {
+        !self.without.contains(engine)
+    }
+
+    pub fn set(&mut self, engine: &str, on: bool) {
+        if on {
+            self.without.remove(engine);
+        } else {
+            self.without.insert(engine.into());
+        }
+    }
+
+    /// The keys of the engines to ask first, and of those to ask when these find little.
+    pub fn keys(&self) -> (Vec<&'static str>, Vec<&'static str>) {
+        let used = ENGINES.iter().filter(|engine| self.uses(engine.name));
+        let (first, others): (Vec<_>, Vec<_>) = used.partition(|engine| engine.is_first);
+        let keys = |engines: Vec<&Engine>| {
+            let keys = engines.iter().flat_map(|engine| engine.keys);
+            keys.copied().collect::<Vec<_>>()
+        };
+        match (keys(first), keys(others)) {
+            (first, others) if first.is_empty() => (others, Vec::new()),
+            both => both,
+        }
+    }
+}
+
+/// What an agent or the user searches for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Query {
+    pub words: String,
+    /// The code of a language, such as "de"; none for all.
+    pub language: Option<String>,
+    /// Only pages of this website.
+    pub website: Option<String>,
+    /// Only pages from this time until now.
+    pub period: Option<Period>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl Period {
+    pub const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Year];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|period| period.name() == name)
+    }
+}
+
+/// A page that was found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hit {
+    pub title: String,
+    pub url: String,
+    /// A piece of the page, as the search engine shows it.
+    pub excerpt: String,
+    /// The day it was published, if that is known.
+    pub date: Option<String>,
+}
+
+/// What the search engines have answered together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// The best first, each page once.
+    pub hits: Vec<Hit>,
+    pub silent: Vec<Silent>,
+}
+
+/// A search engine that has not answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Silent {
+    pub engine: String,
+    pub reason: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_engine_that_is_switched_off_gets_nothing() {
+        let mut settings = SearchSettings::default();
+        let (first, others) = settings.keys();
+        assert_eq!(first[0], "google cse");
+        assert!(others.contains(&"mojeek"));
+        settings.set("Google", false);
+        assert!(!settings.uses("Google"));
+        assert!(!settings.keys().0.contains(&"google cse"));
+        for engine in ENGINES.iter().filter(|engine| engine.is_first) {
+            settings.set(engine.name, false);
+        }
+        // The others take their place.
+        assert_eq!(settings.keys(), (others, Vec::new()));
+        settings.set("Google", true);
+        assert_eq!(settings.keys().0, ["google cse"]);
+    }
+}

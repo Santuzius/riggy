@@ -67,6 +67,12 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
     if servers.speaking && settings.has_instructions() {
         points.push(format!("- Use the MCP server `{}` and follow its instructions from the first message on. If they are cut off, load its tool first.", McpServer::Speaking.name()));
     }
+    if servers.searching {
+        points.push(format!(
+            "- Use the MCP server `{}` to search the web and follow its instructions.",
+            McpServer::Searching.name()
+        ));
+    }
     if servers.browsing {
         points.push(format!(
             "- Use the MCP server `{}` for web pages and follow its instructions.",

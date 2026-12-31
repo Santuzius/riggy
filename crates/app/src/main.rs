@@ -10,11 +10,12 @@ use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Client, McpServer, Request, Servers};
 use riggy_domain::ports::{AgentBrowser, AgentFiles, SettingsStore};
+use riggy_domain::search::Query;
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::browsing::{self, Programs};
 use riggy_inbound::mcp::relay::relay;
-use riggy_inbound::mcp::{delegating, library, speaking};
+use riggy_inbound::mcp::{delegating, library, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::RenderersBrowser;
@@ -29,6 +30,7 @@ use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::processes::view::GodotView;
+use riggy_infrastructure::search_engines::SearxNg;
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Browse(url)) => RenderersBrowser
             .show(&present_settings().browser, url.as_deref())
             .map_err(Into::into),
+        Ok(Invocation::Search(query)) => search(query),
         Ok(Invocation::Dim) => {
             others::dim_until_the_input_ends(BufReader::new(std::io::stdin())).map_err(Into::into)
         }
@@ -71,6 +74,7 @@ fn main() -> ExitCode {
             let help = match server {
                 McpServer::Speaking => speaking::help(&present_settings()),
                 McpServer::Browsing => browsing::help(),
+                McpServer::Searching => searching::help(),
                 McpServer::Delegating => delegating::help(),
                 McpServer::Library => {
                     let settings = present_settings();
@@ -143,7 +147,7 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
-    let agents = Arc::new(Agents::new(programs()));
+    let agents = Arc::new(Agents::new(programs(), Box::new(search_engines())));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();
@@ -177,12 +181,14 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
         Some(file) => Servers {
             speaking: command(&[&file, "mcp"]),
             browsing: command(&[&file, "mcp", "browser"]),
+            searching: command(&[&file, "mcp", "search"]),
             library: command(&[&file, "mcp", "library"]),
             delegating: command(&[&file, "mcp", "agents"]),
         },
         None => Servers {
             speaking: command(&["riggy", "mcp"]),
             browsing: command(&["riggy", "mcp", "browser"]),
+            searching: command(&["riggy", "mcp", "search"]),
             library: command(&["riggy", "mcp", "library"]),
             delegating: command(&["riggy", "mcp", "agents"]),
         },
@@ -220,6 +226,16 @@ fn programs() -> Programs {
     )
 }
 
+/// SearXNG, if it is on this computer: next to Riggy, or in `PATH`.
+fn search_engines() -> SearxNg {
+    let program = child::own_program("searxng-run");
+    SearxNg::new(
+        vec![program.to_string_lossy().into_owned()],
+        folders::runtime().join("search"),
+        folders::state().join("search.log"),
+    )
+}
+
 /// Starts the core, asleep, unless it runs already. Returns whether it was started.
 fn start_core() -> bool {
     if core_socket::answers(&folders::socket()) {
@@ -246,6 +262,12 @@ fn show(request: Request) -> Outcome {
 fn repeat() -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
     command_line::repeat(&mut link)?;
+    Ok(())
+}
+
+fn search(query: Query) -> Outcome {
+    let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
+    println!("{}", command_line::found(&mut link, query)?);
     Ok(())
 }
 

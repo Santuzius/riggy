@@ -7,6 +7,7 @@ mod fakes;
 mod presence;
 mod pronunciation;
 mod riggy;
+pub mod search;
 mod sessions;
 mod sleep;
 mod speech;

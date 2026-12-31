@@ -6,12 +6,13 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  riggy mcp, riggy mcp browser, riggy mcp library, riggy mcp agents: started by each agent, only pass lines on
+   │  riggy mcp, riggy mcp browser, riggy mcp search, riggy mcp library, riggy mcp agents: started by each agent, only pass lines on
    │  riggy.sock: messages of MCP
    ▼
 riggy (core) ──┬── MCP servers, one for each connected agent
    │           ├── tray icon
    │           ├── speech server (child process)
+   │           ├── SearXNG (child process), one for all agents, only while someone searches
    │           ├── agent-web-renderer (child process), one for all agents
    │           ├── Browser MCP (child process), one per agent
    │           └── agent browser (started by agent-web-renderer)
@@ -35,8 +36,8 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 | Layer | Holds | May use |
 |---|---|---|
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
-| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment | `domain` |
-| `infrastructure` | adapters behind the ports: speech server, sound, files, downloads, autostart, view process, browser | `domain` |
+| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment, search | `domain` |
+| `infrastructure` | adapters behind the ports: speech server, search engines, sound, files, downloads, autostart, view process, browser | `domain` |
 | `inbound` | what calls Riggy from outside: MCP servers, socket, tray, command line | `domain`, `services` |
 | `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
 | `app` | start-up of the program `riggy` | all |

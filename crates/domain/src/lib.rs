@@ -11,6 +11,7 @@ pub mod monitors;
 pub mod ports;
 pub mod rules;
 pub mod screens;
+pub mod search;
 pub mod settings;
 pub mod skills;
 pub mod speech;

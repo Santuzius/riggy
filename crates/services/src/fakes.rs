@@ -266,9 +266,7 @@ impl AgentPrograms for FakeAgents {
         match (agent, server) {
             (AgentProgram::Codex, _) => Err("no".into()),
             (_, McpServer::Speaking) => Ok(Entered::Added),
-            (_, McpServer::Browsing | McpServer::Library | McpServer::Delegating) => {
-                Ok(Entered::WasThere)
-            }
+            (_, _) => Ok(Entered::WasThere),
         }
     }
 }

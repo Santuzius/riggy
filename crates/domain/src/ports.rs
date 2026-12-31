@@ -13,6 +13,7 @@ use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::screens::{Area, Surroundings};
+use crate::search::{Found, Query};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -137,6 +138,12 @@ pub trait AgentBrowser: Send + Sync {
     /// What the user can choose about it.
     fn choices(&self, settings: &BrowserSettings) -> Result<BrowserChoices, String>;
     fn change(&self, settings: &BrowserSettings, change: &BrowserChange) -> Result<(), String>;
+}
+
+/// The search engines of the web.
+pub trait SearchEngines: Send + Sync {
+    /// Asks all `engines` at once, by their keys. An error is the reason without a full stop. One that does not answer is no error.
+    fn ask(&self, query: &Query, engines: &[&str]) -> Result<Found, String>;
 }
 
 /// The agents on this computer that have a command to enter an MCP server.

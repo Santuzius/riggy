@@ -2,7 +2,7 @@
 
 How agents, users and other programs reach Riggy.
 
-Each of the four servers below has a switch in the settings, kept as `speaking`, `browsing`, `library` and `delegating` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name a switch, as after an update from 0.13, `speaking` and `browsing` are on, `library` and `delegating` off. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
+Each of the five servers below has a switch in the settings, kept as `speaking`, `browsing`, `searching`, `library` and `delegating` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name a switch, as after an update from 0.13, `speaking` and `browsing` are on, the others off. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
 
 ## For agents: the voice
 `riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
@@ -61,11 +61,35 @@ renderer = ["/path/to/agent-web-renderer"]
 browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@2.4.0"]
 ```
 
+## For agents: search
+`riggy mcp search` is the MCP server for finding web pages. Agents know it as `riggy-search`. It has one tool:
+
+| `search` | |
+|---|---|
+| `words` | what to search for |
+| `language` | only pages in this language, as a code such as `de`; without it all |
+| `website` | only pages of this website, with or without a path, such as `github.com`; `site:` among the words does the same |
+| `period` | only pages from the last `day`, `week`, `month` or `year` |
+
+It returns up to 20 pages with title, address and excerpt. Google, Brave and DuckDuckGo are asked every time; if they find fewer than 5 pages, Mojeek, Startpage, Qwant and Yahoo are asked too. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says how long to wait.
+
+Behind it is [SearXNG](https://docs.searxng.org), a program of its own: `searxng-run` next to Riggy or in `PATH`. The NixOS package brings it along, the AppImage does not yet. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above: for one that it does not know, SearXNG would ask its usual ones instead, also those that the user has switched off. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
+
+The user switches single search engines off on the page "Search":
+
+```toml
+[servers]
+searching = true
+
+[search]
+without = ["Google"]
+```
+
 ## For agents: skills and rules
 A skill is a folder with a `SKILL.md`: a header with `name` and `description`, then instructions for one kind of task ([specification](https://agentskills.io/specification)). The user names one folder that holds them all, by default `~/.config/riggy/skills`, which no agent reads by itself, so that none lists them twice, and chooses for each skill when agents get it: `off`, `when-needed`, `always`, `always-claude-code` or `always-codex`; the last two are "when needed" for the other agents. They get them in two ways:
 
-- **The library**, `riggy mcp library`, is the third MCP server; agents know it as `riggy-library`. Its instructions name the skills that are there when needed, with as much of their descriptions as fits. Its one tool, `load_skills(names)`, returns the texts and says where the other files of a skill lie. A skill of more than 60,000 bytes is only named with its file, since agents cut off long results. The skills are read anew with every call.
-- **Work between agents**, `riggy mcp agents`, is the fourth MCP server; agents know it as `riggy-agents`. One agent program is the employer (`employer` under `[agents]`, Claude Code by default), all others are employees, and each gets only the instructions and tools of its role. The user starts an employee in a conversation of its own and writes "Work for Riggy" to it. The employee calls `wait_for_task(model, folder, report?)`, which registers it, delivers the report on its last task, and gives it the next one or says how to wait for it. `report_progress(text, waits_for_user?)` tells how a task goes; with `waits_for_user` the employee stops until the user has answered it, and its silence does not count meanwhile. Between two parts of a task it does so to suggest compacting, if its context is at least about half full and `compacting` under `[agents]` is not `off`. The employer uses `list_employees()`, `send_task(employee, task)` and `wait_for_reports()`. Agents do not wait with calls, since their models would read the whole conversation again each time. They run `riggy wait for "AGENT"` as the employer and `riggy wait for tasks as "AGENT"` as an employee: Claude Code and OpenCode in the background, where the end of the command wakes them after their turn; Codex within its turn, since nothing would wake it, and as an employee for an hour at most. Only other agents still wait with calls of up to 45 seconds, as employees for 10 minutes at most. With `linear` under `[agents]`, on by default, it is told to give out one task at a time and to wait for the report before it goes on. Tasks and reports are kept only while the core runs and both agents are connected.
+- **The library**, `riggy mcp library`, is an MCP server of its own; agents know it as `riggy-library`. Its instructions name the skills that are there when needed, with as much of their descriptions as fits. Its one tool, `load_skills(names)`, returns the texts and says where the other files of a skill lie. A skill of more than 60,000 bytes is only named with its file, since agents cut off long results. The skills are read anew with every call.
+- **Work between agents**, `riggy mcp agents`, is one as well; agents know it as `riggy-agents`. One agent program is the employer (`employer` under `[agents]`, Claude Code by default), all others are employees, and each gets only the instructions and tools of its role. The user starts an employee in a conversation of its own and writes "Work for Riggy" to it. The employee calls `wait_for_task(model, folder, report?)`, which registers it, delivers the report on its last task, and gives it the next one or says how to wait for it. `report_progress(text, waits_for_user?)` tells how a task goes; with `waits_for_user` the employee stops until the user has answered it, and its silence does not count meanwhile. Between two parts of a task it does so to suggest compacting, if its context is at least about half full and `compacting` under `[agents]` is not `off`. The employer uses `list_employees()`, `send_task(employee, task)` and `wait_for_reports()`. Agents do not wait with calls, since their models would read the whole conversation again each time. They run `riggy wait for "AGENT"` as the employer and `riggy wait for tasks as "AGENT"` as an employee: Claude Code and OpenCode in the background, where the end of the command wakes them after their turn; Codex within its turn, since nothing would wake it, and as an employee for an hour at most. Only other agents still wait with calls of up to 45 seconds, as employees for 10 minutes at most. With `linear` under `[agents]`, on by default, it is told to give out one task at a time and to wait for the report before it goes on. Tasks and reports are kept only while the core runs and both agents are connected.
 - **A section in the agent's rules**, the file it reads at the start of every conversation: `~/.claude/CLAUDE.md` for Claude Code, `~/.codex/AGENTS.md` for Codex, or another one that the user names. The section "Auto-generated by Riggy" tells the agent which of Riggy's servers to use, and holds the whole text of the skills that always apply. An agent without this section gets their names from the library, to load them before its first answer.
 
 The core compares the section with the settings and the skills every half second and writes it only if it differs, so changes made in it by hand are lost. It finds it by the comments `<!-- Riggy's section begins -->` and `<!-- Riggy's section ends -->`; everything around them stays, and if only one of them is left, it writes nothing and the settings say so. Where the file is a link, its target changes. If the user switches the section off or names another file, it is taken out; while Riggy does not run, it stays as it is. Codex reads [32 KiB of rules](https://learn.chatgpt.com/docs/agent-configuration/agents-md.md) by default, those of the project included.
@@ -97,6 +121,7 @@ A test core writes into the real files too if its settings name none and its `HO
 | `riggy --asleep` | starts with every Riggy asleep, including those whose agents connect later |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
+| `riggy search "WORDS" [in LANGUAGE]` | searches the web like an agent and prints what was found; without a language in all of them. It works also while the server for agents is switched off, and needs a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
 | `riggy "AGENT" appear`, `riggy "AGENT" show up` | wakes and shows that Riggy in its current state, even before its agent starts a session |
@@ -106,6 +131,7 @@ A test core writes into the real files too if its settings name none and its `HO
 | `riggy wait for tasks as "AGENT"` | waits until this employee has to call `wait_for_task`: a task is there, or it has waited long enough. It does not take the task, so none gets lost if it is stopped. `AGENT` is the name of the employee, such as "Codex 2". It needs a running core |
 | `riggy mcp` | the MCP server with the voice; it starts the core, asleep, if none runs |
 | `riggy mcp browser` | the MCP server for web pages; the same applies |
+| `riggy mcp search` | the MCP server for finding web pages; the same applies |
 | `riggy mcp library` | the MCP server for skills; the same applies |
 | `riggy mcp agents` | the MCP server for work that agents hand to each other; the same applies |
 | `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |

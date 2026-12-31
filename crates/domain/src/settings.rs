@@ -9,6 +9,7 @@ use crate::language::Language;
 use crate::look::{AgentColours, Look};
 use crate::rules::RulesSettings;
 use crate::screens::Scheme;
+use crate::search::SearchSettings;
 use crate::skills::SkillSettings;
 use crate::speech::{Delivery, ServerState, VoiceEffect};
 
@@ -26,6 +27,7 @@ pub struct Settings {
     pub agents: AgentSettings,
     pub rules: RulesSettings,
     pub skills: SkillSettings,
+    pub search: SearchSettings,
     pub browser: BrowserSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
@@ -42,6 +44,7 @@ impl Settings {
             servers: ServerSettings {
                 speaking: false,
                 browsing: false,
+                searching: false,
                 library: false,
                 delegating: false,
             },
@@ -481,6 +484,8 @@ pub struct ServerSettings {
     pub speaking: bool,
     /// Everything around web pages.
     pub browsing: bool,
+    /// Finding web pages.
+    pub searching: bool,
     /// The user's skills.
     pub library: bool,
     /// Work that agents hand to each other.
@@ -493,6 +498,7 @@ impl Default for ServerSettings {
         Self {
             speaking: true,
             browsing: true,
+            searching: false,
             library: false,
             delegating: false,
         }

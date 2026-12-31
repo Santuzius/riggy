@@ -7,6 +7,7 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
+use crate::search::Query;
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
@@ -36,6 +37,8 @@ pub enum McpServer {
     Speaking,
     /// Everything around web pages.
     Browsing,
+    /// Finding web pages.
+    Searching,
     /// The user's skills.
     Library,
     /// Work that agents hand to each other.
@@ -48,6 +51,7 @@ impl McpServer {
         match self {
             Self::Speaking => "riggy",
             Self::Browsing => "riggy-browser",
+            Self::Searching => "riggy-search",
             Self::Library => "riggy-library",
             Self::Delegating => "riggy-agents",
         }
@@ -96,6 +100,8 @@ pub enum Request {
         agent: AgentProgram,
         state: Option<AgentState>,
     },
+    /// The user searches the web on the command line. The core answers with [`Event::Found`], or with [`Event::Trouble`].
+    Search(Query),
     /// The user wants to see the settings. The core answers with [`Event::OpenSettings`].
     OpenSettings,
     /// The employer with this name wants to know when a task it has handed out has ended. The core answers with [`Event::News`] as soon as that is so.
@@ -137,6 +143,8 @@ pub enum Event {
     Trying,
     /// What the agent of [`Request::WaitForReports`] or [`Request::WaitForTasks`] has to know, as a text for it.
     News(String),
+    /// What [`Request::Search`] has found, as a text for the user.
+    Found(String),
     /// There is no news yet. The core finds out by this whether the client is still there.
     NoNews,
     /// One session per program, the one for a shared avatar first. An empty list means idle.
@@ -208,6 +216,9 @@ pub struct Servers {
     pub speaking: Vec<String>,
     /// For web pages.
     pub browsing: Vec<String>,
+    /// For finding web pages.
+    #[serde(default)]
+    pub searching: Vec<String>,
     /// For skills.
     pub library: Vec<String>,
     /// For work that agents hand to each other.
@@ -220,6 +231,7 @@ impl Servers {
         match server {
             McpServer::Speaking => &self.speaking,
             McpServer::Browsing => &self.browsing,
+            McpServer::Searching => &self.searching,
             McpServer::Library => &self.library,
             McpServer::Delegating => &self.delegating,
         }

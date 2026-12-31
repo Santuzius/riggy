@@ -1,12 +1,13 @@
 //! The command line of `riggy`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use riggy_domain::agent::AgentState;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Event, McpServer, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
+use riggy_domain::search::Query;
 
 pub const USAGE: &str = r#"Usage:
   riggy                                start Riggy
@@ -16,6 +17,7 @@ pub const USAGE: &str = r#"Usage:
   riggy repeat                         say again what an agent has said last, and show its state again
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
+  riggy search "WORDS" [in LANGUAGE]   search the web and print what was found, for example: riggy search "Wärmepumpe" in German
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
   riggy "AGENT" appear                 wake and show the Riggy of Claude Code, Codex or OpenCode
   riggy "AGENT" show up                the same as appear
@@ -30,6 +32,8 @@ pub const USAGE: &str = r#"Usage:
   riggy mcp --help                     what this server tells the agent
   riggy mcp browser                    MCP server (stdio) for reading, using and showing web pages
   riggy mcp browser --help             what that one tells the agent
+  riggy mcp search                     MCP server (stdio) for finding web pages
+  riggy mcp search --help              what that one tells the agent
   riggy mcp library                    MCP server (stdio) that hands the user's skills to an agent
   riggy mcp library --help             what that one tells the agent
   riggy mcp agents                     MCP server (stdio) with which agents hand work to each other
@@ -37,6 +41,9 @@ pub const USAGE: &str = r#"Usage:
 
 /// How long to wait for the core at a time.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How long a search may take, with the start of the program behind it.
+const SEARCH: Duration = Duration::from_secs(90);
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -48,6 +55,7 @@ pub enum Invocation {
     Settings,
     /// The browser of the agents, with this address in a new tab.
     Browse(Option<String>),
+    Search(Query),
     /// Riggy asks this of itself, so users are not told about it: other programs get quieter by the shares that come in as lines, until the input ends.
     Dim,
     Mcp(McpServer),
@@ -72,9 +80,10 @@ pub enum Invocation {
 }
 
 /// Every MCP server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14; the later ones have none. The main server needs no word.
-const MCP_SERVERS: [(McpServer, Option<&str>, Option<&str>); 4] = [
+const MCP_SERVERS: [(McpServer, Option<&str>, Option<&str>); 5] = [
     (McpServer::Speaking, None, Some("riggy-mcp")),
     (McpServer::Browsing, Some("browser"), Some("riggy-browser")),
+    (McpServer::Searching, Some("search"), None),
     (McpServer::Library, Some("library"), None),
     (McpServer::Delegating, Some("agents"), None),
 ];
@@ -129,6 +138,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("help" | "--help" | "-h") => Ok(Invocation::Help),
         Some("settings") => Ok(Invocation::Settings),
         Some("browse") => browse(args),
+        Some("search") => search(args),
         Some("dim") => Ok(Invocation::Dim),
         Some("say") => say(args, None, None),
         Some("repeat") => match args.next() {
@@ -147,6 +157,22 @@ fn browse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> 
         (url, None) => Ok(Invocation::Browse(url)),
         (_, Some(more)) => Err(format!("{more:?} is too much: browse takes one address")),
     }
+}
+
+fn search(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+    let mut words: Vec<_> = args.collect();
+    let language = language_at_the_end(&words);
+    if language.is_some() {
+        words.truncate(words.len() - 2);
+    }
+    if words.iter().all(|word| word.trim().is_empty()) {
+        return Err("search needs words".into());
+    }
+    Ok(Invocation::Search(Query {
+        words: words.join(" "),
+        language: language.map(|language| language.code().into()),
+        ..Query::default()
+    }))
 }
 
 fn wait(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
@@ -291,6 +317,20 @@ pub fn news(link: &mut dyn CoreLink, request: &Request) -> Result<String, LinkCl
     }
 }
 
+/// What the search engines have found, as the user reads it.
+pub fn found(link: &mut dyn CoreLink, query: Query) -> Result<String, LinkClosed> {
+    link.send(&Request::Search(query))?;
+    let until = Instant::now() + SEARCH;
+    while Instant::now() < until {
+        match link.event(PATIENCE)? {
+            Some(Event::Found(pages)) => return Ok(pages),
+            Some(Event::Trouble(reason)) => return Err(LinkClosed(reason)),
+            _ => {}
+        }
+    }
+    Err(LinkClosed("Riggy does not answer".into()))
+}
+
 /// Has the core open the settings.
 pub fn open_settings(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
     link.send(&Request::OpenSettings)?;
@@ -334,6 +374,7 @@ mod tests {
                 Some("riggy-browser"),
                 "riggy mcp browser",
             ),
+            (McpServer::Searching, None, "riggy mcp search"),
             (McpServer::Library, None, "riggy mcp library"),
             (McpServer::Delegating, None, "riggy mcp agents"),
         ] {
@@ -368,6 +409,24 @@ mod tests {
         ] {
             assert!(parsed(wrong).is_err());
         }
+    }
+
+    #[test]
+    fn search_takes_words_and_a_language() {
+        let searched = |line: &str| match parsed(line) {
+            Ok(Invocation::Search(query)) => (query.words, query.language),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            searched("riggy search heat pump"),
+            ("heat pump".into(), None)
+        );
+        assert_eq!(
+            searched("riggy search Wärmepumpe in German"),
+            ("Wärmepumpe".into(), Some("de".into()))
+        );
+        assert!(parsed("riggy search").is_err());
+        assert!(parsed("riggy search in German").is_err());
     }
 
     #[test]

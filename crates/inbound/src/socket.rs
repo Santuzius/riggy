@@ -13,14 +13,16 @@ use std::time::Duration;
 
 use riggy_domain::agent::AgentId;
 use riggy_domain::messages::{Client, Event, McpServer, PROTOCOL, Request};
-use riggy_domain::ports::AgentEvents;
+use riggy_domain::ports::{AgentEvents, SearchEngines};
 use riggy_services::employees::Employees;
+use riggy_services::search::search;
 use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
 use crate::mcp::delegating::{self, Delegating};
 use crate::mcp::library::Library;
+use crate::mcp::searching::{self, Searching};
 use crate::mcp::speaking::Speaking;
 use crate::mcp::{self, Agent, Changes};
 
@@ -58,6 +60,7 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 /// The agents that are connected, and the programs behind their tools.
 pub struct Agents {
     programs: Programs,
+    search_engines: Box<dyn SearchEngines>,
     employees: Employees,
     connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
@@ -69,9 +72,10 @@ struct Connected {
 }
 
 impl Agents {
-    pub fn new(programs: Programs) -> Self {
+    pub fn new(programs: Programs, search_engines: Box<dyn SearchEngines>) -> Self {
         Self {
             programs,
+            search_engines,
             employees: Employees::default(),
             connected: Mutex::default(),
             one_left: Condvar::new(),
@@ -165,7 +169,7 @@ fn serve_client(
             result
         }
         Client::Settings => serve_view(stream, reader.lines(), riggy, riggy.settings_joined()),
-        Client::Terminal => serve_terminal(stream, reader.lines(), riggy, &agents.employees),
+        Client::Terminal => serve_terminal(stream, reader.lines(), riggy, agents),
     }
 }
 
@@ -189,6 +193,10 @@ fn serve_agent(
             let browsing = Browsing::new(agent, &settings, &agents.programs);
             mcp::serve(&browsing, changes, requests, stream)
         }
+        McpServer::Searching => {
+            let searching = Searching::new(agent, &settings, &*agents.search_engines);
+            mcp::serve(&searching, changes, requests, stream)
+        }
         McpServer::Library => {
             let skills = || riggy.skills();
             let library = Library::new(agent, &settings, &skills);
@@ -205,10 +213,20 @@ fn serve_terminal(
     stream: &UnixStream,
     mut requests: Lines<BufReader<UnixStream>>,
     riggy: &Riggy,
-    employees: &Employees,
+    agents: &Agents,
 ) -> io::Result<()> {
+    let employees = &agents.employees;
     while let Some(request) = next_request(&mut requests)? {
         match request {
+            Request::Search(query) => {
+                let settings = riggy.settings().search;
+                let found = search(&*agents.search_engines, &settings, &query);
+                let answer = match found {
+                    Ok(found) => Event::Found(searching::listed(&found, &query)),
+                    Err(reason) => Event::Trouble(reason),
+                };
+                send(stream, &answer)?;
+            }
             Request::WaitForReports(employer) => {
                 delegating::wait_for(employees, &employer, |news| {
                     send(stream, &Event::News(news)).is_ok()
