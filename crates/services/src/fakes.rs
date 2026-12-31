@@ -106,19 +106,27 @@ pub struct FakeSound {
 }
 
 impl SoundOutput for FakeSound {
-    fn playback(&self, _: Delivery, _: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
+    fn playback(&self, _: Delivery, heard: Sender<Loudness>) -> Result<Box<dyn Playback>, String> {
         Ok(Box::new(FakePlayback {
+            heard,
             endless: self.endless,
         }))
     }
 }
 
 struct FakePlayback {
+    heard: Sender<Loudness>,
     endless: bool,
 }
 
 impl Playback for FakePlayback {
-    fn push(&mut self, _: &[f32]) {}
+    fn push(&mut self, samples: &[f32]) {
+        let _ = self.heard.send(Loudness {
+            at: 0,
+            level: samples[0],
+            bands: [0.0; riggy_domain::speech::BANDS],
+        });
+    }
 
     fn finish(&mut self) {}
 

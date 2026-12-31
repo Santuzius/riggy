@@ -183,7 +183,7 @@ impl Riggy {
             Event::Asleep(self.sleep.lock().unwrap().is_deep()),
             Event::Words(self.store.words(settings.speech.model)),
             Event::Offer(Box::new(self.offer.lock().unwrap().clone())),
-            Event::Shown(sessions.present()),
+            Event::Shown(sessions.programs()),
             Event::Monitors(sessions.contents()),
         ];
         present.extend(more);
@@ -572,26 +572,23 @@ impl Riggy {
         if self.is_asleep() {
             return Err(Silence::Asleep);
         }
-        let (mut last, mut unchanged) = (None, None);
-        self.change_sessions(|sessions| {
-            let before = sessions.present();
-            last = sessions.repeat();
-            unchanged = before.filter(|before| Some(before) == sessions.present().as_ref());
-        });
+        let mut last = None;
+        self.change_sessions(|sessions| last = sessions.repeat());
         let Last { session, language } = last.ok_or(Silence::NothingYet)?;
-        // It is shown already, but its bubble may be gone.
-        if unchanged.is_some() {
-            self.audience.tell(&Event::Shown(unchanged));
-        }
         let (waiting, played) = mpsc::channel();
-        match self.speak(Some(session.id), &session.text, language, Some(waiting)) {
+        match self.speak(
+            Some((session.id, &session.name)),
+            &session.text,
+            language,
+            Some(waiting),
+        ) {
             Err(silence) if !self.can_be_read() => Err(silence),
             _ => Ok(played),
         }
     }
 
     /// Speaks what an agent says, and tells whether the user gets it, in whatever way.
-    fn deliver(&self, agent: AgentId, text: &str, language: Language) -> Answer {
+    fn deliver(&self, agent: (AgentId, &str), text: &str, language: Language) -> Answer {
         let silence = match self.speak(Some(agent), text, language, None) {
             Ok(()) => return Answer::Delivered,
             Err(silence) => silence,
@@ -613,7 +610,7 @@ impl Riggy {
 
     fn speak(
         &self,
-        agent: Option<AgentId>,
+        agent: Option<(AgentId, &str)>,
         text: &str,
         language: Language,
         waiting: Option<mpsc::Sender<()>>,
@@ -640,8 +637,9 @@ impl Riggy {
             return Err(Silence::NoWord);
         }
         self.speech.add(Speech {
+            program: agent.map(|(_, name)| name.to_owned()),
             spoken: Spoken {
-                agent,
+                agent: agent.map(|(id, _)| id),
                 text: text.into(),
             },
             utterance: Utterance {
@@ -658,12 +656,12 @@ impl Riggy {
     fn change_sessions(&self, change: impl FnOnce(&mut Sessions)) {
         let is_in_sight = self.is_in_sight();
         let mut sessions = self.sessions.lock().unwrap();
-        let before = (sessions.present(), sessions.contents());
+        let before = (sessions.programs(), sessions.contents());
         change(&mut sessions);
         if is_in_sight {
             sessions.see();
         }
-        let (present, contents) = (sessions.present(), sessions.contents());
+        let (present, contents) = (sessions.programs(), sessions.contents());
         if present != before.0 {
             self.audience.tell(&Event::Shown(present));
         }
@@ -721,7 +719,7 @@ impl AgentEvents for Riggy {
     fn spoke(&self, agent: &Caller, message: Message) -> Answer {
         self.heed(agent.id, message.state, message.user);
         self.change_sessions(|sessions| sessions.spoke(agent, &message));
-        self.deliver(agent.id, &message.text, message.language)
+        self.deliver((agent.id, &agent.name), &message.text, message.language)
     }
 
     fn shows(&self, agent: &Caller, page: Page) -> Result<Answer, String> {
@@ -735,7 +733,7 @@ impl AgentEvents for Riggy {
         let mut id = agent.id;
         self.heed(id, state, None);
         self.change_sessions(|sessions| id = sessions.showed(agent, &page));
-        Ok(self.deliver(id, &page.text, page.language))
+        Ok(self.deliver((id, &agent.name), &page.text, page.language))
     }
 
     fn last_said(&self, agent: &Caller) -> Option<Said> {
@@ -992,7 +990,9 @@ mod tests {
     /// The next event about speech.
     fn speaking(events: &Receiver<Event>) -> Option<Spoken> {
         loop {
-            if let Event::Speaking(spoken) = events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            if let Event::Speaking { spoken, .. } =
+                events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
                 return spoken;
             }
         }
@@ -1024,6 +1024,82 @@ mod tests {
             .map(|u| u.text.clone())
             .collect();
         assert_eq!(said, ["jiff version one point zero.", "Second."]);
+    }
+
+    #[test]
+    fn speech_keeps_its_program_even_when_the_agent_leaves() {
+        let Scene { riggy, .. } = scene(true);
+        let events = riggy.view_joined();
+        let claude = Caller {
+            id: AgentId(2),
+            name: "Claude Code".into(),
+            ancestors: vec![200],
+        };
+        let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+        riggy.spoke(&codex(), message("First"));
+        riggy.spoke(&claude, message("Second"));
+        let start = |name: &str| loop {
+            match next() {
+                Event::Speaking {
+                    program,
+                    spoken,
+                    already_playing: false,
+                } => {
+                    assert_eq!(program.as_deref(), Some(name));
+                    return spoken.unwrap();
+                }
+                Event::Loudness { .. } => panic!("a measurement came outside its text"),
+                _ => {}
+            }
+        };
+        let end = |name: &str, text: &Spoken| {
+            riggy.dismiss(text);
+            let mut heard = false;
+            loop {
+                match next() {
+                    Event::Loudness { program, moment } => {
+                        assert_eq!(program.as_deref(), Some(name));
+                        assert_eq!(moment.level, 0.5);
+                        heard = true;
+                    }
+                    Event::Speaking {
+                        program,
+                        spoken,
+                        already_playing: false,
+                    } => {
+                        assert!(heard && spoken.is_none());
+                        assert_eq!(program.as_deref(), Some(name));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        };
+        let first = start("Codex");
+        assert_eq!(first.text, "First");
+        // Another watcher joins while the second text is still waiting.
+        let late = riggy.settings_joined();
+        let shown = late
+            .try_iter()
+            .find_map(|event| match event {
+                Event::Shown(programs) => Some(programs),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].session.text, "Second");
+        assert_eq!(shown[1].session.text, "First");
+        assert!(
+            late.try_iter()
+                .any(|event| matches!(event, Event::Speaking {
+            already_playing: true, spoken: Some(ref spoken), ..
+        } if spoken == &first))
+        );
+        riggy.left(codex().id);
+        end("Codex", &first);
+        let second = start("Claude Code");
+        assert_eq!(second.text, "Second");
+        end("Claude Code", &second);
     }
 
     #[test]
@@ -1068,7 +1144,7 @@ mod tests {
         };
         riggy.dismiss(&third);
         let shown = events.try_iter().filter_map(|event| match event {
-            Event::Shown(present) => present,
+            Event::Shown(present) => present.into_iter().next(),
             _ => None,
         });
         let last = shown.last().unwrap();
@@ -1121,7 +1197,9 @@ mod tests {
         );
         let shown = |events: &Receiver<Event>| {
             let shown = events.try_iter().filter_map(|event| match event {
-                Event::Shown(Some(present)) => Some((present.session.state, present.known)),
+                Event::Shown(programs) => programs
+                    .first()
+                    .map(|present| (present.session.state, present.known)),
                 _ => None,
             });
             shown.last()
@@ -1289,7 +1367,7 @@ mod tests {
         let Scene { riggy, .. } = scene(false);
         let is_known = |events: Receiver<Event>| {
             let mut shown = events.try_iter().filter_map(|event| match event {
-                Event::Shown(present) => present.map(|present| present.known),
+                Event::Shown(present) => present.first().map(|present| present.known),
                 _ => None,
             });
             shown.next()

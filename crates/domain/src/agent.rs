@@ -94,6 +94,8 @@ pub struct AgentSession {
 /// The agent Riggy works for now, or worked for last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Present {
+    /// Changes when the message comes again, even with the same words. Other programs keep their bubbles as they were.
+    pub message: u64,
     pub session: AgentSession,
     /// The user has seen its message long enough, or saw it before Riggy moved to another place. Riggy does not show it large again and only hints at it.
     pub known: bool,

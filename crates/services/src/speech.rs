@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::messages::Event;
 use riggy_domain::ports::{OtherSounds, SoundOutput, SpeechServer};
 use riggy_domain::settings::Settings;
-use riggy_domain::speech::{Loudness, ServerState, Spoken, Utterance};
+use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
 use crate::audience::Audience;
 
@@ -18,6 +18,8 @@ const LOOK: Duration = Duration::from_millis(20);
 
 /// A text on its way to the loudspeakers.
 pub struct Speech {
+    /// Kept with the text even if its agent disconnects before it is heard.
+    pub program: Option<String>,
     pub spoken: Spoken,
     pub utterance: Utterance,
     /// Dropped when the text has been played, or will not be.
@@ -62,13 +64,6 @@ impl SpeechQueue {
         settings: Arc<Mutex<Settings>>,
     ) -> Self {
         let wanted = Arc::new(Mutex::default());
-        let (heard, loudness) = mpsc::channel();
-        let watchers = audience.clone();
-        std::thread::spawn(move || {
-            for moment in loudness {
-                watchers.tell(&Event::Loudness(moment));
-            }
-        });
         let speaker = Speaker {
             server,
             sound,
@@ -76,7 +71,6 @@ impl SpeechQueue {
             audience,
             settings,
             wanted: wanted.clone(),
-            heard,
         };
         let (queue, speeches) = mpsc::channel();
         std::thread::spawn(move || speaker.run(speeches));
@@ -113,7 +107,6 @@ struct Speaker {
     audience: Arc<Audience>,
     settings: Arc<Mutex<Settings>>,
     wanted: Arc<Mutex<Wanted>>,
-    heard: Sender<Loudness>,
 }
 
 impl Speaker {
@@ -160,17 +153,40 @@ impl Speaker {
             let speech = &self.settings.lock().unwrap().speech;
             (speech.delivery(), speech.dimming())
         };
-        let mut playback = self.sound.playback(delivery, self.heard.clone())?;
+        // A stream belongs to one text. Drain its last measurements before announcing silence, even if it was cut short.
+        let (heard, loudness) = mpsc::channel();
+        let mut playback = self.sound.playback(delivery, heard)?;
+        let program = speech.program.clone();
         self.others.dim(dimming);
-        self.audience
-            .tell(&Event::Speaking(Some(speech.spoken.clone())));
-        let result = self.server.speech(&speech.utterance, &mut |samples| {
-            playback.push(samples);
-            wanted()
+        self.audience.tell(&Event::Speaking {
+            already_playing: false,
+            program: program.clone(),
+            spoken: Some(speech.spoken.clone()),
         });
-        playback.finish();
-        wait_until(|| playback.played(), wanted);
-        self.audience.tell(&Event::Speaking(None));
+        let result = std::thread::scope(|scope| {
+            let program = &program;
+            scope.spawn(move || {
+                for moment in loudness {
+                    self.audience.tell(&Event::Loudness {
+                        program: program.clone(),
+                        moment,
+                    });
+                }
+            });
+            let result = self.server.speech(&speech.utterance, &mut |samples| {
+                playback.push(samples);
+                wanted()
+            });
+            playback.finish();
+            wait_until(|| playback.played(), wanted);
+            drop(playback);
+            result
+        });
+        self.audience.tell(&Event::Speaking {
+            already_playing: false,
+            program,
+            spoken: None,
+        });
         result
     }
 }

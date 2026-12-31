@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use godot::classes::{INode, INode3D, Node, Node3D, PackedScene};
 use godot::obj::DynGd;
 use godot::prelude::*;
+use riggy_domain::agent::Present;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::CoreLink;
 use riggy_domain::settings::ViewSettings;
@@ -27,6 +28,7 @@ struct Stage {
     /// How loud the voice will be; the core knows it a little before it is heard.
     voice: VecDeque<Loudness>,
     speaking: bool,
+    present: Option<Present>,
     /// None until the core has told them.
     settings: Option<ViewSettings>,
     /// Riggy sleeps, so it is not shown whatever the settings say.
@@ -83,9 +85,16 @@ impl INode3D for Stage {
 
 impl Stage {
     fn show(&mut self, event: Event) {
+        // Changes to another program must not restart this avatar's mood or bubble.
+        if let Event::Shown(programs) = &event {
+            if self.present.as_ref() == programs.first() {
+                return;
+            }
+            self.present = programs.first().cloned();
+        }
         self.habitat.dyn_bind_mut().hear(&event);
         match event {
-            Event::Shown(present) => self.avatar.dyn_bind_mut().work_for(present.as_ref()),
+            Event::Shown(present) => self.avatar.dyn_bind_mut().work_for(present.first()),
             Event::Settings(settings) => {
                 let mut settings = settings.view;
                 if self.still {
@@ -99,7 +108,7 @@ impl Stage {
                 self.settle();
             }
             Event::Monitors(contents) => self.habitat.dyn_bind_mut().fill_monitors(&contents),
-            Event::Speaking(spoken) => {
+            Event::Speaking { spoken, .. } => {
                 self.speaking = spoken.is_some();
                 let mut avatar = self.avatar.dyn_bind_mut();
                 avatar.speak(self.speaking);
@@ -108,7 +117,7 @@ impl Stage {
                     avatar.hear_voice(0.0);
                 }
             }
-            Event::Loudness(loudness) => self.voice.push_back(loudness),
+            Event::Loudness { moment, .. } => self.voice.push_back(moment),
             _ => {}
         }
     }

@@ -91,7 +91,14 @@ mod tests {
             state,
             text: String::new(),
         };
-        Mood::of(Some(&Present { session, known }), &mut Rng::with_seed(1))
+        Mood::of(
+            Some(&Present {
+                message: 1,
+                session,
+                known,
+            }),
+            &mut Rng::with_seed(1),
+        )
     }
 
     #[test]

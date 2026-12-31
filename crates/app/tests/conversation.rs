@@ -166,10 +166,18 @@ fn an_agent_works_asks_and_finishes() {
     while (said.len() < 4 || shown.len() < 5) && Instant::now() < deadline {
         match view.event(Duration::from_millis(100)).unwrap() {
             Some(Event::Shown(present)) => {
-                let session = present.map(|present| present.session);
+                let session = present.into_iter().next().map(|present| present.session);
                 shown.push(session.map(|s| format!("{}: {}", s.name, s.state)));
             }
-            Some(Event::Speaking(Some(spoken))) => said.push(spoken.text),
+            Some(Event::Speaking {
+                program,
+                spoken: Some(spoken),
+                ..
+            }) => {
+                let agent = spoken.agent.map(|_| "Claude Code");
+                assert_eq!(program.as_deref(), agent);
+                said.push(spoken.text);
+            }
             _ => {}
         }
     }

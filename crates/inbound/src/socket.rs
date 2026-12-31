@@ -280,6 +280,15 @@ fn hello(line: &str) -> Result<(Client, Vec<u32>), String> {
         .ok()
         .and_then(|request| request["hello"]["protocol"].as_u64());
     match (version, serde_json::from_str(line)) {
+        // A running 0.14 relay only passes MCP lines. It never reads the changed events.
+        (
+            Some(4),
+            Ok(Request::Hello {
+                client: client @ Client::Agent(_),
+                ancestors,
+                ..
+            }),
+        ) => Ok((client, ancestors)),
         (Some(version), _) if version != u64::from(PROTOCOL) => Err(format!(
             "This Riggy speaks version {PROTOCOL} of its protocol, not {version}; restart Riggy and your agent after an update"
         )),
@@ -303,12 +312,16 @@ mod tests {
 
     #[test]
     fn clients_of_another_version_learn_why_they_are_refused() {
-        let browsing = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
+        let browsing = r#"{"hello":{"protocol":5,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
         let known = (Client::Agent(McpServer::Browsing), vec![7]);
-        assert_eq!(hello(browsing), Ok(known));
+        assert_eq!(hello(browsing), Ok(known.clone()));
+        let relay = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
+        assert_eq!(hello(relay), Ok(known));
+        let view = r#"{"hello":{"protocol":4,"client":"view"}}"#;
+        assert!(hello(view).unwrap_err().contains("version 5"));
         // As Riggy 0.13 says it, with a client that no longer exists.
         let old = r#"{"hello":{"protocol":3,"client":{"browser":"Codex"}}}"#;
-        assert!(hello(old).unwrap_err().contains("version 4"));
+        assert!(hello(old).unwrap_err().contains("version 5"));
         assert!(hello("\"sleep\"").unwrap_err().contains("hello"));
         assert!(hello("").is_err());
     }

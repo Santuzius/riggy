@@ -11,8 +11,8 @@ use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
-/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. The core refuses clients of another version.
-pub const PROTOCOL: u32 = 4;
+/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 relays still use the same MCP messages.
+pub const PROTOCOL: u32 = 5;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,8 +109,8 @@ pub enum Event {
     Played,
     /// The state of [`Request::Try`] is shown.
     Trying,
-    /// The agent Riggy shows, if there is one.
-    Shown(Option<Present>),
+    /// One session per program, the one for a shared avatar first. An empty list means idle.
+    Shown(Vec<Present>),
     /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
     Monitors(Vec<Content>),
     /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
@@ -130,9 +130,17 @@ pub enum Event {
         outcome: String,
     },
     /// Riggy starts to say this; none when it falls silent.
-    Speaking(Option<Spoken>),
+    Speaking {
+        program: Option<String>,
+        spoken: Option<Spoken>,
+        /// A view joining mid-sentence needs the voice, but its bubbles already came with Shown.
+        already_playing: bool,
+    },
     /// Comes about fifty times a second while Riggy speaks.
-    Loudness(Loudness),
+    Loudness {
+        program: Option<String>,
+        moment: Loudness,
+    },
 }
 
 /// What there is on this computer, for the settings.

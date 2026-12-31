@@ -1,4 +1,4 @@
-//! The connected agents. Riggy shows the one that spoke last and does not rest.
+//! The connected agents. Each program shows its latest session that does not rest.
 
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ pub struct Sessions {
     /// Ordered by their latest message, the newest last.
     agents: Vec<Connected>,
     trial: Option<Trial>,
+    messages: u64,
     /// The latest message of all, also if its agent has left.
     last: Option<Last>,
 }
@@ -34,6 +35,7 @@ pub struct Last {
 }
 
 struct Connected {
+    message: u64,
     session: AgentSession,
     ancestors: Vec<u32>,
     /// Its server with the browser tools has started the session, since the agent has not spoken yet.
@@ -48,8 +50,9 @@ struct Connected {
 
 impl Connected {
     /// An agent whose latest message comes now.
-    fn new(session: AgentSession, said: Instant) -> Self {
+    fn new(session: AgentSession, said: Instant, message: u64) -> Self {
         Self {
+            message,
             session,
             ancestors: Vec::new(),
             only_browses: false,
@@ -61,6 +64,7 @@ impl Connected {
 
     fn present(&self) -> Present {
         Present {
+            message: self.message,
             session: self.session.clone(),
             known: self.known,
         }
@@ -194,22 +198,25 @@ impl Sessions {
             session: session.clone(),
             language,
         });
+        self.messages += 1;
         self.agents.push(Connected {
             ancestors: agent.ancestors.clone(),
             only_browses,
-            ..Connected::new(session, said)
+            ..Connected::new(session, said, self.messages)
         });
     }
 
     /// Shows the latest message of all as if it were new, and returns it; none if no agent has said anything yet. When the agent said it does not change.
     pub fn repeat(&mut self) -> Option<Last> {
         let last = self.last.clone()?;
+        self.messages += 1;
         let mut agents = self.agents.iter();
         let connected = agents.position(|known| known.session.id == last.session.id);
         self.trial = match connected {
             Some(place) => {
                 let agent = self.agents.remove(place);
                 self.agents.push(Connected {
+                    message: self.messages,
                     seen: None,
                     known: false,
                     ..agent
@@ -217,7 +224,7 @@ impl Sessions {
                 None
             }
             None => {
-                let again = Connected::new(last.session.clone(), Instant::now());
+                let again = Connected::new(last.session.clone(), Instant::now(), self.messages);
                 Some(Trial::State(again))
             }
         };
@@ -280,6 +287,7 @@ impl Sessions {
 
     /// Shows a state, or idleness, that comes from no agent.
     pub fn try_out(&mut self, state: Option<AgentState>) {
+        self.messages += 1;
         self.trial = Some(state.map_or(Trial::Idle, |state| {
             let session = AgentSession {
                 id: AgentId::NOBODY,
@@ -287,7 +295,7 @@ impl Sessions {
                 state,
                 text: String::new(),
             };
-            Trial::State(Connected::new(session, Instant::now()))
+            Trial::State(Connected::new(session, Instant::now(), self.messages))
         }));
     }
 
@@ -306,15 +314,33 @@ impl Sessions {
             .collect()
     }
 
-    /// The agent Riggy works for now: the newest one that does not rest, or else the newest of all.
+    /// Newest first, giving priority to sessions that have not come to rest.
+    fn priority(&self) -> impl Iterator<Item = &Connected> {
+        let newest = self.agents.iter().rev();
+        newest
+            .clone()
+            .filter(|agent| !agent.rests())
+            .chain(newest.filter(|agent| agent.rests()))
+    }
+
+    /// One state and bubble per program. The shared avatar uses the first entry.
+    pub fn programs(&self) -> Vec<Present> {
+        if self.trial.is_some() {
+            return self.present().into_iter().collect();
+        }
+        let mut names = std::collections::HashSet::new();
+        self.priority()
+            .filter(|agent| names.insert(&agent.session.name))
+            .map(Connected::present)
+            .collect()
+    }
+
+    /// The shared avatar, tray and large monitor.
     pub fn present(&self) -> Option<Present> {
         match &self.trial {
             Some(Trial::Idle) => None,
             Some(Trial::State(known)) => Some(known.present()),
-            None => {
-                let active = self.agents.iter().rev().find(|known| !known.rests());
-                active.or(self.agents.last()).map(Connected::present)
-            }
+            None => self.priority().next().map(Connected::present),
         }
     }
 }
@@ -435,6 +461,43 @@ mod tests {
         assert_eq!(sessions.shown().unwrap().state, AgentState::Question);
         sessions.left(AgentId(1));
         assert_eq!(sessions.shown().unwrap().name, "Codex");
+    }
+
+    #[test]
+    fn programs_keep_their_own_state_and_bubble() {
+        let mut sessions = Sessions::default();
+        let claude = agent(1, "Claude Code");
+        let codex = agent(2, "Codex");
+        sessions.spoke(&claude, &message(AgentState::Working));
+        let first = sessions.present().unwrap();
+        sessions.spoke(&codex, &message(AgentState::Working));
+        let second = sessions.present().unwrap();
+        assert_eq!(sessions.programs(), [second.clone(), first.clone()]);
+        sessions.dismiss(&Spoken {
+            agent: Some(claude.id),
+            text: first.session.text.clone(),
+        });
+        let known = Present {
+            known: true,
+            ..first
+        };
+        assert_eq!(sessions.programs(), [second.clone(), known.clone()]);
+        // Repeating even identical words renews only that program's bubble.
+        sessions.repeat().unwrap();
+        let repeated = sessions.present().unwrap();
+        assert_ne!(second.message, repeated.message);
+        assert_eq!(sessions.programs(), [repeated.clone(), known.clone()]);
+        sessions.spoke(&agent(3, "Codex"), &message(AgentState::Plan));
+        assert_eq!(
+            sessions.programs(),
+            [sessions.present().unwrap(), known.clone()]
+        );
+        sessions.left(AgentId(3));
+        assert_eq!(sessions.programs(), [repeated.clone(), known]);
+        sessions.left(claude.id);
+        assert_eq!(sessions.programs(), [repeated]);
+        sessions.left(codex.id);
+        assert!(sessions.programs().is_empty());
     }
 
     #[test]

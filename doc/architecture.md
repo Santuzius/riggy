@@ -80,7 +80,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Gap | Now | Later |
 |---|---|---|
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
-| Agent sessions with an ID and a name | one Riggy shows the latest session | one Riggy per agent program, later per session, with role, avatar and monitor |
+| Agent sessions with an ID and a name | the core sends one state per program, the shared avatar shows the first | one Riggy per agent program, later per session, with role, avatar and monitor |
 | `AgentEvents` | `speak` and `show_page` of the MCP servers | ACP proxy, hooks |
 | Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
 | `ScreenSource` (picture out, input in) | not built | any program on a monitor |

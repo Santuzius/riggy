@@ -188,10 +188,14 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, as in the servers that Codex starts, `/run/user/UID` takes its place. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
-{"hello":{"protocol":4,"client":"view"}}
+{"hello":{"protocol":5,"client":"view"}}
 ```
 
 A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}` or `{"agent":"browsing"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which two servers belong to the same agent.
+
+In version 5, `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone.
+
+Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For speech from the command line the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 agent relays can reconnect after an update because they exchange only MCP messages after the hello. Views and settings windows need version 5.
 
 ## Environment variables
 | Variable | Effect |

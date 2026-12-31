@@ -341,13 +341,19 @@ impl Habitat for MascotWindow {
         }
         let mut bubble = self.bubble.bind_mut();
         match event {
-            Event::Shown(Some(present)) if !present.known => bubble.say(Spoken {
-                agent: Some(present.session.id),
-                text: present.session.text.clone(),
-            }),
-            Event::Shown(_) => bubble.fall_silent(),
+            Event::Shown(programs) => match programs.first() {
+                Some(present) if !present.known => bubble.say(Spoken {
+                    agent: Some(present.session.id),
+                    text: present.session.text.clone(),
+                }),
+                _ => bubble.fall_silent(),
+            },
             // Several texts may wait for the voice, and some come from no agent.
-            Event::Speaking(Some(spoken)) => bubble.say(spoken.clone()),
+            Event::Speaking {
+                spoken: Some(spoken),
+                already_playing: false,
+                ..
+            } => bubble.say(spoken.clone()),
             _ => {}
         }
     }
