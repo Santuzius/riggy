@@ -42,7 +42,33 @@ pub(super) fn server_voices(address: &str) -> Vec<String> {
         .collect()
 }
 
+/// With the same seed the same text always sounds the same, so the next one is only for a text of which nothing was heard.
+const SEEDS: [u32; 3] = [2, 3, 4];
+/// Samples below this are silence. What the model returns instead of a text it has skipped is much quieter.
+const AUDIBLE: f32 = 0.01;
+
+/// Speaks the text. Now and then the model returns only silence for a short one; then it is asked again.
 pub(super) fn speech(
+    address: &str,
+    utterance: &Utterance,
+    samples: &mut dyn FnMut(&[f32]) -> bool,
+) -> Result<(), String> {
+    for seed in SEEDS {
+        let mut is_done = false;
+        spoken_with(seed, address, utterance, &mut |piece| {
+            let is_wanted = samples(piece);
+            is_done |= !is_wanted || piece.iter().any(|sample| sample.abs() > AUDIBLE);
+            is_wanted
+        })?;
+        if is_done {
+            return Ok(());
+        }
+    }
+    Err("the speech server returns only silence".into())
+}
+
+fn spoken_with(
+    seed: u32,
     address: &str,
     utterance: &Utterance,
     samples: &mut dyn FnMut(&[f32]) -> bool,
@@ -53,7 +79,7 @@ pub(super) fn speech(
         "instructions": "Speak in a calm, neutral, matter-of-fact tone. Do not laugh.",
         "temperature": 0.6,
         "subtalker_temperature": 0.6,
-        "seed": 2,
+        "seed": seed,
         "response_format": "pcm",
     });
     if !utterance.voice.is_empty() {

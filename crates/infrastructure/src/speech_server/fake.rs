@@ -15,6 +15,8 @@ pub struct FakeServer {
 impl FakeServer {
     /// The length of every answer.
     pub const SAMPLES: usize = 2400;
+    /// The first answer to this text is silence.
+    pub const SKIPPED: &str = "Skipped.";
 
     pub fn started() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -57,11 +59,12 @@ fn answer(mut client: TcpStream, asked: &Mutex<Vec<Value>>) {
     let mut body = vec![0; length];
     request.read_exact(&mut body).unwrap();
     let answer = if first.contains("/v1/audio/speech") {
-        asked
-            .lock()
-            .unwrap()
-            .push(serde_json::from_slice(&body).unwrap());
-        8192i16.to_le_bytes().repeat(FakeServer::SAMPLES)
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        // The real model skips a text now and then, always with the same seed.
+        let is_skipped = body["input"] == FakeServer::SKIPPED && body["seed"] == 2;
+        asked.lock().unwrap().push(body);
+        let sample = if is_skipped { 3i16 } else { 8192 };
+        sample.to_le_bytes().repeat(FakeServer::SAMPLES)
     } else if first.contains("/v1/audio/voices") {
         br#"{"voices":[{"name":"serena"},{"name":"ryan"}]}"#.to_vec()
     } else {

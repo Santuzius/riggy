@@ -5,6 +5,9 @@ use std::sync::LazyLock;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use regex::Regex;
 
+/// An apostrophe inside or at the end of a word, as Codex writes it. With it, the voice leaves out the end of some sentences, and some whole ones.
+static CURLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\p{L})’").unwrap());
+
 /// The text a reader of the rendered Markdown sees, except code blocks. Every paragraph, heading and list item ends like a sentence.
 pub fn plain_text(text: &str) -> String {
     static ADDRESS: LazyLock<Regex> =
@@ -16,6 +19,7 @@ pub fn plain_text(text: &str) -> String {
     let text = without_markdown(text);
     let text = ADDRESS.replace_all(&text, "$1");
     let text = PICTURES.replace_all(&text, " ");
+    let text = CURLY.replace_all(&text, "$1'");
     let lines = text
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "));
@@ -117,6 +121,10 @@ mod tests {
             ),
             ("Ready 🚀 👍🏽 👨‍👩‍👧 🇩🇪 ✅", "Ready."),
             ("She said \"yes.\"", "She said \"yes.\""),
+            (
+                "I’ll read the agents’ notes.",
+                "I'll read the agents' notes.",
+            ),
             ("🎉", ""),
         ];
         for (written, plain) in table {

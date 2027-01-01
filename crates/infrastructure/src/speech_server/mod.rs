@@ -121,6 +121,19 @@ mod tests {
             (&"Guten Tag.".into(), &"ryan".into(), &"German".into())
         );
 
+        heard.clear();
+        let utterance = Utterance {
+            text: FakeServer::SKIPPED.into(),
+            ..utterance
+        };
+        let mut keep = |samples: &[f32]| {
+            heard.extend_from_slice(samples);
+            true
+        };
+        server.speech(&utterance, &mut keep).unwrap();
+        assert_eq!(heard.last(), Some(&0.25));
+        assert_eq!(fake.asked().len(), 3);
+
         server.adapt(&SpeechSettings {
             on: false,
             ..Default::default()
