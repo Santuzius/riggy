@@ -21,6 +21,7 @@ use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
+use riggy_infrastructure::vpn::Vpns;
 use riggy_infrastructure::web_pages::{self, PageReader};
 use riggy_infrastructure::window_manager::Backstage;
 use riggy_services::reading::Reader;
@@ -97,9 +98,10 @@ fn an_agent_works_asks_and_finishes() {
     let listener = socket::listener(&path).unwrap();
     let search_pack = search_engines::pack(None, folder.join("pack"), folder.join("trial"));
     let search_pack = Arc::new(search_pack);
+    let vpns = Arc::new(Vpns::new(folder.join("wireproxy"), folder.join("vpn")));
     let search_engines = Arc::new(SearxNg::new(
         search_pack.clone(),
-        folder.join("wireproxy"),
+        vpns.clone(),
         folder.join("search"),
         folder.join("log"),
     ));
@@ -119,6 +121,7 @@ fn an_agent_works_asks_and_finishes() {
             plugins: Arc::new(web_pages::pack(folder.join("plugins"))),
             reader: page_browser.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
+            vpns,
             browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),

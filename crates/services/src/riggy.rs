@@ -14,7 +14,7 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, McpServer, Offer, Servers};
 use riggy_domain::ports::{
     AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload,
-    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload, Vpns,
 };
 use riggy_domain::rules;
 use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
@@ -48,6 +48,7 @@ pub struct Ports {
     /// The browser that reads pages.
     pub reader: Arc<dyn PackDownload>,
     pub search_page: Box<dyn SearchPage>,
+    pub vpns: Arc<dyn Vpns>,
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
     pub agent_files: Box<dyn AgentFiles>,
@@ -64,6 +65,7 @@ pub struct Riggy {
     plugins: Arc<dyn PackDownload>,
     reader: Arc<dyn PackDownload>,
     search_page: Box<dyn SearchPage>,
+    vpns: Arc<dyn Vpns>,
     browser: Box<dyn AgentBrowser>,
     agents: Box<dyn AgentPrograms>,
     agent_files: Box<dyn AgentFiles>,
@@ -124,7 +126,7 @@ impl Riggy {
             reader: ports.reader.state(),
             search_page: ports.search_page.keep(settings.search.page()),
             // Looked up with the first round.
-            vpn_fault: None,
+            vpn_faults: Vec::new(),
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
@@ -154,6 +156,7 @@ impl Riggy {
             plugins: ports.plugins,
             reader: ports.reader,
             search_page: ports.search_page,
+            vpns: ports.vpns,
             browser: ports.browser,
             agents: ports.agents,
             agent_files: ports.agent_files,
@@ -547,25 +550,25 @@ impl Riggy {
             offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
         });
-        self.keep_search_page(&self.settings.lock().unwrap());
+        let settings = self.settings.lock().unwrap();
+        self.keep_search_page(&settings);
+        self.keep_vpns(&settings);
     }
 
     /// Opens or closes the page on which the user can search. The settings stay locked, so that an older choice cannot win.
     fn keep_search_page(&self, settings: &Settings) {
         let state = self.search_page.keep(settings.search.page());
-        let vpn_fault = self.vpn_fault(settings);
-        self.change_offer(|offer| {
-            offer.search_page = state;
-            offer.vpn_fault = vpn_fault;
-        });
+        self.change_offer(|offer| offer.search_page = state);
     }
 
-    fn vpn_fault(&self, settings: &Settings) -> Option<String> {
-        let file = settings.search.vpn.file.trim();
-        if file.is_empty() {
-            return None;
-        }
-        self.search_page.vpn_fault(file)
+    /// Lets the connections to VPNs end that the user has taken out, and tells what is wrong with the others.
+    fn keep_vpns(&self, settings: &Settings) {
+        let files = settings.vpn.files();
+        let faults = self.vpns.keep(&files);
+        let faults = files.iter().zip(faults);
+        let faults = faults.filter_map(|(&file, fault)| Some((file.to_owned(), fault?)));
+        let faults = faults.collect();
+        self.change_offer(|offer| offer.vpn_faults = faults);
     }
 
     /// The user's skills as they are now.
@@ -747,9 +750,11 @@ impl Riggy {
         {
             self.complain(err);
         }
-        let (new, old) = (&settings.search, &before.search);
-        if new.page() != old.page() || new.vpn.file != old.vpn.file {
+        if settings.search.page() != before.search.page() {
             self.keep_search_page(settings);
+        }
+        if settings.vpn.files != before.vpn.files {
+            self.keep_vpns(settings);
         }
     }
 
@@ -1058,7 +1063,7 @@ mod tests {
     use super::*;
     use crate::fakes::{
         FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakePackDownload,
-        FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch,
+        FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch, FakeVpns,
     };
 
     struct Scene {
@@ -1121,6 +1126,7 @@ mod tests {
                 plugins: plugins.clone(),
                 reader: reader.clone(),
                 search_page: Box::new(FakeSearchPage),
+                vpns: Arc::new(FakeVpns),
                 browser: Box::new(browser.clone()),
                 agents: Box::new(FakeAgents),
                 agent_files: Box::new(files.clone()),
@@ -2208,14 +2214,16 @@ mod tests {
     #[test]
     fn a_vpn_that_cannot_be_used_is_named() {
         let Scene { riggy, .. } = scene(false);
-        for (file, fault) in [
-            ("missing.conf", Some("it is missing")),
-            ("vpn.conf", None),
-            ("missing.conf", Some("it is missing")),
-            ("", None),
+        let missing = ("missing.conf".to_owned(), "it is missing".to_owned());
+        for (files, faults) in [
+            (vec!["missing.conf"], vec![missing.clone()]),
+            (vec!["vpn.conf", "", " missing.conf"], vec![missing]),
+            (vec!["vpn.conf"], vec![]),
+            (vec![], vec![]),
         ] {
-            riggy.change_settings(|settings| settings.search.vpn.file = file.into());
-            assert_eq!(riggy.offer.lock().unwrap().vpn_fault.as_deref(), fault);
+            let files = files.into_iter().map(Into::into).collect();
+            riggy.change_settings(|settings| settings.vpn.files = files);
+            assert_eq!(riggy.offer.lock().unwrap().vpn_faults, faults);
         }
     }
 

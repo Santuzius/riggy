@@ -25,7 +25,7 @@ type Refresher = Box<dyn FnMut(&Desk)>;
 pub type Part<T> = fn(&mut Settings) -> &mut T;
 
 /// How wide the controls on the right are.
-const CONTROL_WIDTH: f32 = 300.0;
+pub const CONTROL_WIDTH: f32 = 300.0;
 
 pub struct Page {
     desk: SharedDesk,

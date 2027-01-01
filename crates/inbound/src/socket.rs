@@ -220,8 +220,9 @@ fn serve_terminal(
     while let Some(request) = next_request(&mut requests)? {
         match request {
             Request::Search(query) => {
-                let settings = riggy.settings().search;
-                let found = search(&*agents.search_engines, &settings, &query);
+                let settings = riggy.settings();
+                let (engines, vpn) = (&*agents.search_engines, &settings.vpn);
+                let found = search(engines, &settings.search, vpn, &query);
                 let answer = match found {
                     Ok(found) => Event::Found(searching::listed(&found, &query)),
                     Err(Fault::NeedsVpn(reason)) => Event::Trouble(format!(

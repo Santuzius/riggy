@@ -97,7 +97,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `language` | only pages in this language, as a code such as `de`; without it all |
 | `website` | only pages of this website, with or without a path, such as `github.com`; `site:` among the words does the same |
 | `period` | only pages from the last `day`, `week`, `month` or `year` |
-| `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPN |
+| `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
 It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Mojeek, Startpage, Qwant and Yahoo are off from the start; those that the user switches on are asked too if the first two find fewer than 5 pages. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
@@ -114,17 +114,32 @@ without = ["Mojeek", "Qwant", "Startpage", "Yahoo"]
 updates = true
 in_browser = true
 port = 8888
-
-[search.vpn]
-file = "~/Downloads/vpn.conf"
-by_itself = false
 ```
 
 With `in_browser`, off by default, the user can search too: SearXNG's own page is then at `http://localhost:8888`. Only programs on this computer reach it, but all of them, also those of other users. Riggy keeps the port itself and passes everything on to the same SearXNG that the agents use, so it starts with the first visit and ends after 10 minutes without one. It then knows all its usual search engines except Yandex. The user chooses among them on that page, which keeps the choice in the browser; agents still ask only those named on Riggy's page "Search". If another program uses the port, Riggy tries again every few seconds; another `port` can be set in the file. The page works also while `searching` is off.
 
-With a WireGuard file under `vpn`, search engines that block this computer are asked through that VPN, each group of them only if it has found fewer than 5 pages without it. Any provider with such files will do; [Proton VPN](https://protonvpn.com/support/wireguard-configurations) has them too. With `by_itself` off, the default, the agent first names the engines that do not answer and [asks the user](../crates/inbound/src/mcp/needs_vpn.md), then searches again with `through_vpn`; nothing but its word keeps it to that. Behind it is [wireproxy](https://github.com/windtf/wireproxy), a program that comes with Riggy and needs no rights. It gets only what SearXNG sends, looks up names through the VPN as well, and runs from the first such search until SearXNG ends. The system and its other programs notice nothing of it. It listens on a free port of this computer, with a password that is new each time. Riggy hands it the file by its path and keeps no copy. The user's own searches in the browser do not use the VPN.
+Search engines that block this computer can be asked through the user's VPN, see below. The user's own searches in the browser do not use it.
 
 SearXNG has to follow the search engines when they change their pages, so it is a part of its own with updates apart from Riggy's. It comes from the release [`searxng`](https://github.com/Santuzius/riggy/releases/tag/searxng) of Riggy's repository, brings its own Python, and lies in `~/.local/share/riggy/search`, in a folder named after its day. Riggy looks for a new version when the user presses "Download" or "Update", or once a day with `updates`, which is off by default. It takes only a pack with Riggy's signature, never an older one, and only one that has started on this computer; until then the present one stays. A search that runs meanwhile keeps the old one, the next takes the new one.
+
+## The user's VPN
+Riggy's search can go through a VPN. The system and its other programs notice nothing of it. The user names one or more WireGuard files on the page "VPN"; any provider that has such files will do, such as [Proton VPN](https://protonvpn.com/support/wireguard-configurations).
+
+```toml
+[vpn]
+files = ["~/Downloads/proton-us.conf", "~/Downloads/proton-nl.conf"]
+use = "ask"
+```
+
+| `use` | |
+|---|---|
+| `ask` | the default: if search engines block this computer, the agent names them and [asks the user](../crates/inbound/src/mcp/needs_vpn.md), then searches again with `through_vpn`; nothing but its word keeps it to that |
+| `when-blocked` | Riggy uses the VPN by itself as soon as search engines block this computer |
+| `always` | nothing is searched without a VPN, even if none of them works |
+
+The files are tried in their order. Riggy goes on to the next as long as a search engine stays silent and fewer than 5 pages have been found. If a server does not answer within 7 seconds, for example because the file has expired, its VPN is left out for 2 minutes, or until the file changes, and the page "VPN" says so. Only when no VPN helps does the agent hear that the search engines do not answer, with the reason for each VPN, and [asks](../crates/inbound/src/mcp/unanswered.md) before it uses its own search.
+
+Behind it is [wireproxy](https://github.com/windtf/wireproxy), a program that comes with Riggy and needs no rights. Each VPN that is in use has one of its own, which ends after 5 minutes without use. It gets only what Riggy's tools send and looks up names through the VPN as well. It listens on a free port of this computer, with a password that is new with each start of Riggy. Riggy hands it the file by its path and keeps no copy.
 
 ## For agents: skills and rules
 A skill is a folder with a `SKILL.md`: a header with `name` and `description`, then instructions for one kind of task ([specification](https://agentskills.io/specification)). The user names one folder that holds them all, by default `~/.config/riggy/skills`, which no agent reads by itself, so that none lists them twice, and chooses for each skill when agents get it: `off`, `when-needed`, `always`, `always-claude-code` or `always-codex`; the last two are "when needed" for the other agents. They get them in two ways:

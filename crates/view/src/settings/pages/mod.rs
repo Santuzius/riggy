@@ -11,6 +11,7 @@ mod skills;
 mod speech;
 mod start;
 mod view;
+mod vpn;
 mod words;
 
 use super::rows::{Page, SharedDesk};
@@ -19,7 +20,7 @@ use super::rows::{Page, SharedDesk};
 type Builder = fn(SharedDesk) -> Page;
 
 /// The pages in the order of the menu. The one with Riggy's colours also shows Riggy itself.
-pub const PAGES: [(&str, Builder); 11] = [
+pub const PAGES: [(&str, Builder); 12] = [
     ("Setup", setup::page),
     ("Speech", speech::page),
     ("Word list", words::page),
@@ -29,6 +30,7 @@ pub const PAGES: [(&str, Builder); 11] = [
     ("Skills", skills::page),
     ("Search", search::page),
     ("Browser", browser::page),
+    ("VPN", vpn::page),
     ("Start", start::page),
     ("About", about::page),
 ];

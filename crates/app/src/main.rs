@@ -35,6 +35,7 @@ use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
+use riggy_infrastructure::vpn::Vpns;
 use riggy_infrastructure::web_pages::{self, HandsInBrowser, PageReader};
 use riggy_infrastructure::window_manager::Backstage;
 use riggy_services::reading::{Reader, is_check_title};
@@ -129,7 +130,11 @@ fn core(asleep: bool) -> Outcome {
     let models = folders::data().join("qwentts/models");
     let app_image = std::env::var_os("APPIMAGE");
     let search_pack = Arc::new(search_pack());
-    let search_engines = Arc::new(search_engines(search_pack.clone()));
+    let vpns = Arc::new(Vpns::new(
+        child::own_program("wireproxy"),
+        folders::runtime().join("vpn"),
+    ));
+    let search_engines = Arc::new(search_engines(search_pack.clone(), vpns.clone()));
     let plugins = Arc::new(web_pages::pack(folders::data().join("riggy/plugins")));
     let reader = Arc::new(web_pages::browser_pack(
         folders::data().join("riggy/browser"),
@@ -158,6 +163,7 @@ fn core(asleep: bool) -> Outcome {
             plugins: plugins.clone(),
             reader: reader.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
+            vpns,
             browser: Box::new(agents_browser()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -295,10 +301,10 @@ fn search_pack() -> Pack {
     )
 }
 
-fn search_engines(pack: Arc<Pack>) -> SearxNg {
+fn search_engines(pack: Arc<Pack>, vpns: Arc<Vpns>) -> SearxNg {
     SearxNg::new(
         pack,
-        child::own_program("wireproxy"),
+        vpns,
         folders::runtime().join("search"),
         folders::state().join("search.log"),
     )

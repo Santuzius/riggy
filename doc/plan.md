@@ -451,7 +451,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	8. [ ] When search engines block (user, 2027-01-01), in this order:
 		- [x] Agents use Riggy's search in the first place. The instructions, the tool and the rules say so.
 		- [ ] Seen in use: Claude Code and Codex keep to it
-		- [x] The search through a VPN: [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider and names on the page "Search". Only the search goes through it, not the whole computer as with Proton's own programs. With the switch on by itself when engines are blocked; with it off, the default, the agent asks the user first.
+		- [x] The search through a VPN, see step 19
 			- [x] Measured on 2027-01-01 with a free server of Proton in the USA: Google, DuckDuckGo, Mojeek and Yahoo answer there as without it. Brave, which blocked the user's address at that time, answered 10 searches in a row. Qwant and Startpage answer neither way.
 			- [ ] Seen in use: an agent asks first, and then searches through it
 			- [ ] From the AppImage on another distribution
@@ -530,6 +530,18 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	6. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 		- [x] `doc/release.md` and release script, as in Syncative
 	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
+19. [ ] **The user's VPN for every tool of Riggy** (user, 2027-01-01), before 0.17.0
+	1. [x] [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider. Only Riggy's tools go through it, not the whole computer as with Proton's own programs.
+	2. [x] Page "VPN": "Ask me" (default), "When blocked" or "Always". With "Always" nothing falls back to the usual connection.
+	3. [x] Several files: if one is blocked, broken or expired, the next is tried. Only when none helps does the agent say so and ask for its own search.
+	4. [ ] Reading pages, for each website on its own. Riggy remembers for a while which way has worked. A website that only asks to slow down is waited for.
+		- [ ] Order: directly, then through each VPN, then in the agent browser. With "Always" only the VPNs, and the agent browser only for websites that are allowed there.
+		- [ ] Each page is already in a context of its own, and [such a context can have its own proxy](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createBrowserContext). Chromium [knows no password for SOCKS 5](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md), so wireproxy has to open its HTTP proxy too, and Riggy answers the question for the password over the DevTools. That proxy takes only `CONNECT` and `GET`, so forms on pages without encryption do not work through it.
+		- [ ] What Riggy fetches itself, such as PDF files and a website's own Markdown, goes the same way as the page.
+	5. [ ] The agent browser with the user's sign-ins only for websites that the user names, never by itself: a sign-in from another country can look like a stolen account.
+		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website; how it gets the password and changes while the browser runs is open.
+	6. [ ] Later tools too, such as papers from arXiv
+	7. [ ] Seen in use: whether Proton's free plan allows several connections at once
 
 ## Late game
 
@@ -577,8 +589,6 @@ In descending priority:
 
 Priority still open:
 
-- [ ] Own IP for all agent traffic, browser included: Proton VPN through a local proxy such as [wireproxy](https://github.com/windtf/wireproxy), without root rights
-	- [ ] Perhaps by itself, when search engines block the user's own address (user, 2027-01-01)
 - [ ] Any program on a monitor of the room, for example from the virtual desktop of step 17
 - [ ] Reduced Android version
 	- [ ] with remote control of the desktop Riggy

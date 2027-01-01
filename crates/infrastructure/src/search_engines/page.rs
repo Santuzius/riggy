@@ -10,7 +10,7 @@ use std::time::Duration;
 use riggy_domain::ports::SearchPage as Port;
 use riggy_domain::search::PageState;
 
-use super::{SearxNg, vpn};
+use super::SearxNg;
 
 /// How long a connection may be silent. Browsers open some that they never use.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -60,10 +60,6 @@ impl SearchPage {
 }
 
 impl Port for SearchPage {
-    fn vpn_fault(&self, file: &str) -> Option<String> {
-        vpn::fault(file)
-    }
-
     fn keep(&self, port: Option<u16>) -> PageState {
         let mut door = self.door.lock().unwrap();
         if door.as_ref().map(|door| door.port) != port {

@@ -13,6 +13,7 @@ use crate::screens::Scheme;
 use crate::search::SearchSettings;
 use crate::skills::SkillSettings;
 use crate::speech::{Delivery, ServerState, VoiceEffect};
+use crate::vpn::VpnSettings;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,6 +32,7 @@ pub struct Settings {
     pub search: SearchSettings,
     pub reading: ReadingSettings,
     pub browser: BrowserSettings,
+    pub vpn: VpnSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
 }
@@ -156,6 +158,7 @@ pub enum Change {
     Search(SearchSettings),
     Reading(ReadingSettings),
     Browser(BrowserSettings),
+    Vpn(VpnSettings),
 }
 
 impl Change {
@@ -183,6 +186,7 @@ impl Change {
             Self::Search(search) => settings.search = search,
             Self::Reading(reading) => settings.reading = reading,
             Self::Browser(browser) => settings.browser = browser,
+            Self::Vpn(vpn) => settings.vpn = vpn,
         }
     }
 }
@@ -260,6 +264,7 @@ impl Settings {
             part(&self.search, &before.search, Change::Search),
             part(&self.reading, &before.reading, Change::Reading),
             part(&self.browser, &before.browser, Change::Browser),
+            part(&self.vpn, &before.vpn, Change::Vpn),
         ];
         let own = AgentProgram::ALL.into_iter().flat_map(|agent| {
             let voice = self.agent_voices.get(&agent);
@@ -1037,7 +1042,7 @@ mod tests {
     #[test]
     fn every_part_of_the_settings_can_be_changed() {
         let before = Settings::default();
-        let changed: [fn(&mut Settings); 13] = [
+        let changed: [fn(&mut Settings); 14] = [
             |s| s.set_up = !s.set_up,
             |s| s.speech.on = !s.speech.on,
             |s| {
@@ -1049,6 +1054,7 @@ mod tests {
             |s| s.search.updates = !s.search.updates,
             |s| s.reading.pause += 1,
             |s| s.browser.use_browser_mcp = !s.browser.use_browser_mcp,
+            |s| s.vpn.files.push("vpn.conf".into()),
             |s| s.view.click_through = !s.view.click_through,
             |s| s.view.shown = View::Off,
             |s| s.view.mascot.size += 1,

@@ -214,9 +214,9 @@ pub struct Offer {
     pub reader: PackState,
     #[serde(default)]
     pub search_page: PageState,
-    /// Why the search cannot use the VPN that the user has chosen.
+    /// The VPNs that cannot be used, by their files, and why.
     #[serde(default)]
-    pub vpn_fault: Option<String>,
+    pub vpn_faults: Vec<(String, String)>,
     /// Builds for developers may have none.
     pub has_room: bool,
     /// Riggy can make quieter what other programs play.

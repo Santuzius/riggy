@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{Fault, Found, Hit, Query, SearchSettings, Silent, Way, known_name};
+use riggy_domain::search::{Fault, Found, Hit, Query, SearchSettings, Silent, known_name};
+use riggy_domain::vpn::{VpnSettings, VpnUse, Way, vpn_name};
 
 /// With fewer results the other engines are asked too.
 const FEW: usize = 5;
@@ -17,10 +18,11 @@ const BLOCKED: [(&str, u32); 4] = [
     ("suspended", 3),
 ];
 
-/// Asks the engines that these settings allow. An error is made of sentences for whoever has asked.
+/// Asks the engines that these settings allow, in the ways that the user allows, until enough is found. An error is made of sentences for whoever has asked.
 pub fn search(
     engines: &dyn SearchEngines,
     settings: &SearchSettings,
+    vpn: &VpnSettings,
     query: &Query,
 ) -> Result<Found, Fault> {
     let (words, website) = without_operator(query);
@@ -35,13 +37,13 @@ pub fn search(
             "All search engines are switched off in Riggy's settings.".into(),
         ));
     }
-    let vpn = settings.vpn.file.trim();
-    if query.through_vpn && vpn.is_empty() {
+    let files = vpn.files();
+    if query.through_vpn && files.is_empty() {
         return Err(Fault::Asked(
-            "The user has chosen no VPN for the search in Riggy's settings.".into(),
+            "The user has named no VPN in Riggy's settings.".into(),
         ));
     }
-    let may_use_vpn = !vpn.is_empty() && (settings.vpn.by_itself || query.through_vpn);
+    let ways = vpn.ways(query.through_vpn);
     let asked = Query {
         language: query.language.as_deref().map(language).transpose()?,
         words: match &website {
@@ -53,63 +55,91 @@ pub fn search(
     };
     let host = website.as_deref().map(host);
     let mut found = Found::default();
-    // Why the VPN has not helped, if it was used.
-    let mut vpn_fault = None;
+    // The VPNs that do not work, and why.
+    let mut broken: Vec<(&str, String)> = Vec::new();
     for keys in [first, others] {
-        if keys.is_empty() || found.hits.len() >= FEW {
-            continue;
-        }
-        match engines.ask(&asked, &keys, Way::Direct) {
-            Ok(more) => add(&mut found, more, host.as_deref()),
-            // The second try must not cost the results of the first one.
-            Err(_) if !found.hits.is_empty() => {}
-            Err(reason) => {
-                return Err(Fault::Unanswered(format!(
-                    "The search does not work: {reason}."
-                )));
+        let mut left = keys;
+        for &way in &ways {
+            if left.is_empty() || found.hits.len() >= FEW {
+                break;
             }
-        }
-        let is_blocked = |key: &&&str| {
-            let mut silent = found.silent.iter();
-            silent.any(|engine| engine.engine == ***key && blocked_for(engine).is_some())
-        };
-        let blocked: Vec<_> = keys.iter().filter(is_blocked).copied().collect();
-        // A VPN that does not work is not tried a second time.
-        let is_broken = matches!(vpn_fault, Some(Some(_)));
-        if !may_use_vpn || is_broken || blocked.is_empty() || found.hits.len() >= FEW {
-            continue;
-        }
-        match engines.ask(&asked, &blocked, Way::Vpn(vpn)) {
-            Ok(more) => {
-                let is_silent = |key: &str| more.silent.iter().any(|engine| engine.engine == key);
-                // The reasons that the others gave at first still hold.
-                let answered = |key: &str| blocked.contains(&key) && !is_silent(key);
-                found.silent.retain(|engine| !answered(&engine.engine));
-                vpn_fault = Some(None);
-                let hits = more.hits;
-                let silent = Vec::new();
-                add(&mut found, Found { hits, silent }, host.as_deref());
+            if let Way::Vpn(file) = way
+                && broken.iter().any(|(known, _)| *known == file)
+            {
+                continue;
             }
-            Err(reason) => vpn_fault = Some(Some(reason)),
+            match (engines.ask(&asked, &left, way), way) {
+                (Ok(mut more), _) => {
+                    let silent = std::mem::take(&mut more.silent);
+                    add(&mut found, more.hits, host.as_deref());
+                    note(&mut found.silent, &left, &silent);
+                    left.retain(|&key| {
+                        let mut silent = silent.iter();
+                        silent.any(|engine| engine.engine == key && may_help(way, engine))
+                    });
+                }
+                (Err(reason), Way::Vpn(file)) => broken.push((file, reason)),
+                // The second try must not cost the results of the first one.
+                (Err(_), Way::Direct) if !found.hits.is_empty() => break,
+                (Err(reason), Way::Direct) => {
+                    return Err(Fault::Unanswered(format!(
+                        "The search does not work: {reason}."
+                    )));
+                }
+            }
         }
     }
     found.hits.truncate(MOST);
-    let Some((names, minutes)) = wait(&found.silent).filter(|_| found.hits.is_empty()) else {
+    if !found.hits.is_empty() {
+        return Ok(found);
+    }
+    let is_always = ways.first() != Some(&Way::Direct);
+    let Some(mut reason) = trouble(&found.silent, is_always, broken.len() == ways.len()) else {
         return Ok(found);
     };
-    let vpn_result = match vpn_fault {
-        Some(Some(reason)) => format!(" The user's VPN does not work: {reason}."),
-        Some(None) => " They do not answer through the user's VPN either.".into(),
-        None => String::new(),
-    };
-    let reason = format!(
-        "No results, and these search engines do not answer at the moment: {names}.{vpn_result} The same search may work again in about {minutes} minutes."
-    );
-    Err(if vpn.is_empty() || may_use_vpn {
-        Fault::Unanswered(reason)
-    } else {
-        Fault::NeedsVpn(reason)
+    for (file, fault) in &broken {
+        reason += &format!(
+            " The user's VPN \"{}\" does not work: {fault}.",
+            vpn_name(file)
+        );
+    }
+    let has_asked = broken.len() < files.len();
+    if is_always {
+        reason += " The user wants Riggy to search only through a VPN.";
+    } else if ways.len() > 1 && has_asked {
+        reason += " They do not answer through the user's VPN either.";
+    }
+    if let Some(minutes) = wait(&found.silent) {
+        reason += &format!(" The same search may work again in about {minutes} minutes.");
+    }
+    let can_ask = vpn.usage == VpnUse::Ask && !query.through_vpn && !files.is_empty();
+    Err(match can_ask {
+        true => Fault::NeedsVpn(reason),
+        false => Fault::Unanswered(reason),
     })
+}
+
+/// Whether the next VPN may bring an answer from an engine that has been silent for this reason.
+fn may_help(way: Way<'_>, engine: &Silent) -> bool {
+    match way {
+        Way::Direct => blocked_for(engine).is_some(),
+        // The server of the VPN can be the reason as well, but not for a page that SearXNG does not understand.
+        Way::Vpn(_) => !engine.reason.to_lowercase().contains("pars"),
+    }
+}
+
+/// Keeps why each engine was silent the last time, until it answers. That it blocks matters more than any other reason.
+fn note(known: &mut Vec<Silent>, asked: &[&str], silent: &[Silent]) {
+    known.retain(|engine| {
+        let new = silent.iter().find(|new| new.engine == engine.engine);
+        let is_kept = |new: &Silent| blocked_for(new).is_none() && blocked_for(engine).is_some();
+        new.map_or(!asked.contains(&engine.engine.as_str()), is_kept)
+    });
+    for engine in silent {
+        if !known.iter().any(|known| known.engine == engine.engine) {
+            known.push(engine.clone());
+        }
+    }
 }
 
 /// The words without a website that is written among them, and the website.
@@ -169,7 +199,7 @@ fn host(address: &str) -> String {
 }
 
 /// Adds what is new, and only from this website if there is one: not every engine keeps to it.
-fn add(found: &mut Found, more: Found, website: Option<&str>) {
+fn add(found: &mut Found, more: Vec<Hit>, website: Option<&str>) {
     let is_right = |hit: &Hit| {
         website.is_none_or(|website| {
             let host = host(&hit.url);
@@ -178,10 +208,10 @@ fn add(found: &mut Found, more: Found, website: Option<&str>) {
         })
     };
     let mut known: HashSet<String> = found.hits.iter().map(|hit| hit.url.clone()).collect();
-    let hits = more.hits.into_iter().filter(is_right);
-    let new = hits.filter(|hit| known.insert(hit.url.clone()));
-    found.hits.extend(new);
-    found.silent.extend(more.silent);
+    let hits = more.into_iter().filter(is_right);
+    found
+        .hits
+        .extend(hits.filter(|hit| known.insert(hit.url.clone())));
 }
 
 /// How many minutes this engine stays blocked, if it is that.
@@ -191,21 +221,29 @@ fn blocked_for(engine: &Silent) -> Option<u32> {
     known.map(|(_, minutes)| *minutes)
 }
 
-/// The engines that are blocked, with their reasons, and when to ask the first of them again.
-fn wait(silent: &[Silent]) -> Option<(String, u32)> {
-    let blocked = silent.iter().filter_map(|engine| {
-        let minutes = blocked_for(engine)?;
-        Some((known_name(&engine.engine), &engine.reason, minutes))
-    });
-    let blocked: Vec<_> = blocked.collect();
-    let minutes = blocked.iter().map(|(_, _, minutes)| *minutes).min()?;
+/// When to ask the first of the blocked engines again, in minutes.
+fn wait(silent: &[Silent]) -> Option<u32> {
+    silent.iter().filter_map(blocked_for).min()
+}
+
+/// Which engines do not answer, and why, if that is the reason for finding nothing. Through a VPN alone, every reason counts, and also that no VPN works.
+fn trouble(silent: &[Silent], is_always: bool, has_no_way: bool) -> Option<String> {
+    if has_no_way {
+        return Some("The search does not work.".into());
+    }
+    let counts = |engine: &&Silent| is_always || blocked_for(engine).is_some();
     // Some are asked in two ways.
     let mut known = HashSet::new();
-    let names = blocked.iter().filter(|(name, ..)| known.insert(*name));
-    let names: Vec<_> = names
-        .map(|(name, reason, _)| format!("{name} ({reason})"))
-        .collect();
-    Some((names.join(", "), minutes))
+    let names = silent.iter().filter(counts).filter_map(|engine| {
+        let name = known_name(&engine.engine);
+        let is_new = known.insert(name);
+        is_new.then(|| format!("{name} ({})", engine.reason))
+    });
+    let names: Vec<_> = names.collect();
+    (!names.is_empty()).then(|| {
+        let names = names.join(", ");
+        format!("No results, and these search engines do not answer at the moment: {names}.")
+    })
 }
 
 #[cfg(test)]
@@ -236,7 +274,7 @@ mod tests {
         fn searched(&self, query: Query) -> Result<Found, Fault> {
             let mut settings = SearchSettings::default();
             settings.set("Mojeek", true);
-            search(self, &settings, &query)
+            search(self, &settings, &VpnSettings::default(), &query)
         }
 
         fn times(&self) -> usize {
@@ -370,16 +408,15 @@ mod tests {
 
     #[test]
     fn blocked_engines_are_a_reason_to_wait() {
-        let fake = Fake::with([
-            Ok(blocked("CAPTCHA")),
-            Ok(blocked("Suspended: too many requests")),
-        ]);
+        let mut other = blocked("Suspended: too many requests");
+        other.silent[0].engine = "mojeek".into();
+        let fake = Fake::with([Ok(blocked("CAPTCHA")), Ok(other)]);
         let Err(Fault::Unanswered(reason)) = fake.searched(words("riggy")) else {
             panic!("it is the fault of the engines");
         };
         assert!(reason.contains("about 3 minutes"));
         assert!(
-            reason.contains("moment: DuckDuckGo (CAPTCHA). "),
+            reason.contains("moment: DuckDuckGo (CAPTCHA), Mojeek ("),
             "{reason}"
         );
         // Nothing found is an answer too.
@@ -387,25 +424,33 @@ mod tests {
         assert_eq!(fake.searched(words("riggy")).unwrap().hits, []);
     }
 
+    fn vpn(usage: VpnUse) -> VpnSettings {
+        VpnSettings {
+            files: vec!["~/a.conf".into(), "~/b.conf".into()],
+            usage,
+        }
+    }
+
+    fn searched(fake: &Fake, vpn: &VpnSettings, query: &Query) -> Result<Found, Fault> {
+        search(fake, &SearchSettings::default(), vpn, query)
+    }
+
     #[test]
     fn a_vpn_reaches_engines_that_block() {
-        let vpn = |by_itself| {
-            let mut settings = SearchSettings::default();
-            settings.vpn.file = "proton.conf".into();
-            settings.vpn.by_itself = by_itself;
-            settings
-        };
         let agreed = Query {
             through_vpn: true,
             ..words("riggy")
         };
-        for (settings, query) in [(vpn(true), words("riggy")), (vpn(false), agreed.clone())] {
+        for (usage, query) in [
+            (VpnUse::WhenBlocked, words("riggy")),
+            (VpnUse::Ask, agreed.clone()),
+        ] {
             let fake = Fake::with([Ok(blocked("CAPTCHA")), Ok(pages(&FIVE))]);
-            let found = search(&fake, &settings, &query).unwrap();
+            let found = searched(&fake, &vpn(usage), &query).unwrap();
             assert_eq!(found, pages(&FIVE));
-            // Only the one that blocks is asked again, and the others are not needed.
+            // Only the one that blocks is asked again, and the other VPN is not needed.
             assert_eq!(fake.asked.lock().unwrap()[1].1, ["duckduckgo"]);
-            assert_eq!(*fake.vpns.lock().unwrap(), ["proton.conf"]);
+            assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf"]);
         }
         // Enough has been found without it.
         let enough = Found {
@@ -413,7 +458,7 @@ mod tests {
             ..pages(&FIVE)
         };
         let fake = Fake::with([Ok(enough)]);
-        search(&fake, &vpn(true), &words("riggy")).unwrap();
+        searched(&fake, &vpn(VpnUse::WhenBlocked), &words("riggy")).unwrap();
         assert_eq!(fake.times(), 1);
         // The user has not chosen any.
         let reason = Fake::default().searched(agreed).unwrap_err();
@@ -421,29 +466,66 @@ mod tests {
     }
 
     #[test]
+    fn the_next_vpn_is_tried_when_one_does_not_help() {
+        for first in [
+            Ok(blocked("CAPTCHA")),
+            Ok(blocked("timeout")),
+            Err("expired".into()),
+        ] {
+            let fake = Fake::with([Ok(blocked("CAPTCHA")), first, Ok(pages(&FIVE))]);
+            let found = searched(&fake, &vpn(VpnUse::WhenBlocked), &words("riggy")).unwrap();
+            assert_eq!(found, pages(&FIVE));
+            assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf", "~/b.conf"]);
+        }
+    }
+
+    #[test]
+    fn with_a_vpn_for_everything_nothing_is_asked_without_it() {
+        let always = vpn(VpnUse::Always);
+        let fake = Fake::with([Ok(pages(&FIVE))]);
+        searched(&fake, &always, &words("riggy")).unwrap();
+        assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf"]);
+        let told = |answers: [Result<Found, String>; 2]| {
+            let fake = Fake::with(answers);
+            let Err(Fault::Unanswered(reason)) = searched(&fake, &always, &words("riggy")) else {
+                panic!("nothing works");
+            };
+            assert_eq!(fake.vpns.lock().unwrap().len(), fake.times());
+            reason
+        };
+        let reason = told([Err("expired".into()), Err("gone".into())]);
+        assert!(reason.contains("\"a\" does not work: expired."), "{reason}");
+        assert!(reason.contains("\"b\" does not work: gone."), "{reason}");
+        let reason = told([Ok(blocked("timeout")), Err("gone".into())]);
+        assert!(reason.contains("DuckDuckGo (timeout)"), "{reason}");
+        assert!(!reason.contains("minutes"), "{reason}");
+    }
+
+    #[test]
     fn the_user_is_asked_before_the_vpn_is_used() {
-        let mut settings = SearchSettings::default();
-        settings.vpn.file = "proton.conf".into();
-        let fake = Fake::with([Ok(blocked("CAPTCHA")), Ok(Found::default())]);
-        let reason = search(&fake, &settings, &words("riggy")).unwrap_err();
+        let fake = Fake::with([Ok(blocked("CAPTCHA"))]);
+        let reason = searched(&fake, &vpn(VpnUse::Ask), &words("riggy")).unwrap_err();
         assert!(matches!(reason, Fault::NeedsVpn(why) if why.contains("DuckDuckGo (CAPTCHA)")));
         assert!(fake.vpns.lock().unwrap().is_empty());
     }
 
     #[test]
     fn a_vpn_that_does_not_help_is_named() {
-        let mut settings = SearchSettings::default();
-        settings.vpn.file = "proton.conf".into();
-        settings.vpn.by_itself = true;
-        for (answer, told) in [
-            (Ok(blocked("timeout")), "through the user's VPN either."),
-            (Err("no file".into()), "VPN does not work: no file."),
+        let fake = Fake::with([
+            Ok(blocked("CAPTCHA")),
+            Ok(blocked("timeout")),
+            Err("no file".into()),
+        ]);
+        let vpn = vpn(VpnUse::WhenBlocked);
+        let Err(Fault::Unanswered(reason)) = searched(&fake, &vpn, &words("riggy")) else {
+            panic!("it is the fault of the engines");
+        };
+        for told in [
+            "DuckDuckGo (CAPTCHA)",
+            "through the user's VPN either.",
+            "\"b\" does not work: no file.",
+            "about 10 minutes",
         ] {
-            let fake = Fake::with([Ok(blocked("CAPTCHA")), answer]);
-            let Err(Fault::Unanswered(reason)) = search(&fake, &settings, &words("riggy")) else {
-                panic!("it is the fault of the engines");
-            };
-            assert!(reason.contains("DuckDuckGo (CAPTCHA)"), "{reason}");
             assert!(reason.contains(told), "{reason}");
         }
     }
@@ -462,7 +544,8 @@ mod tests {
         for engine in riggy_domain::search::ENGINES {
             settings.set(engine.name, false);
         }
-        let reason = search(&fake, &settings, &words("riggy")).unwrap_err();
+        let reason =
+            search(&fake, &settings, &VpnSettings::default(), &words("riggy")).unwrap_err();
         assert!(matches!(reason, Fault::Asked(why) if why.contains("switched off")));
         assert_eq!(fake.times(), 1);
     }

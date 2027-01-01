@@ -16,12 +16,13 @@ use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
 use crate::reading::{Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, PageState, Query, Way};
+use crate::search::{Found, PageState, Query};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
 use crate::skills::Skill;
 use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
+use crate::vpn::Way;
 
 /// What Riggy learns from an agent, whatever way it takes.
 pub trait AgentEvents: Send + Sync {
@@ -143,8 +144,12 @@ pub trait PackDownload: Send + Sync {
 pub trait SearchPage: Send + Sync {
     /// Keeps it at this port, or closes it without one. Tries again if the port could not be had before.
     fn keep(&self, port: Option<u16>) -> PageState;
-    /// What is wrong with this WireGuard file, without a full stop; nothing if the search can use it.
-    fn vpn_fault(&self, file: &str) -> Option<String>;
+}
+
+/// The user's VPNs. Each connects when something needs it, and ends when nothing does any more.
+pub trait Vpns: Send + Sync {
+    /// From now on there are only those of these WireGuard files. Returns for each what is wrong with it, without a full stop, if that is known.
+    fn keep(&self, files: &[&str]) -> Vec<Option<String>>;
 }
 
 /// The browser the agents use, with a profile of its own.

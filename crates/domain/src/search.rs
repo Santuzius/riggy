@@ -51,17 +51,6 @@ pub struct SearchSettings {
     pub in_browser: bool,
     /// Where that page is on this computer.
     pub port: u16,
-    pub vpn: VpnSettings,
-}
-
-/// The VPN through which the search asks engines that block this computer. Nothing else goes through it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct VpnSettings {
-    /// The WireGuard file of a provider; empty without a VPN.
-    pub file: String,
-    /// Riggy uses it without the user's yes for each task.
-    pub by_itself: bool,
 }
 
 impl Default for SearchSettings {
@@ -75,7 +64,6 @@ impl Default for SearchSettings {
             updates: false,
             in_browser: false,
             port: 8888,
-            vpn: VpnSettings::default(),
         }
     }
 }
@@ -134,17 +122,9 @@ pub struct Query {
     pub website: Option<String>,
     /// Only pages from this time until now.
     pub period: Option<Period>,
-    /// The user has agreed that engines which block this computer are asked through the VPN.
+    /// The user has agreed that engines which block this computer are asked through their VPNs.
     #[serde(default)]
     pub through_vpn: bool,
-}
-
-/// How the search engines are asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way<'a> {
-    Direct,
-    /// Through the VPN of this WireGuard file.
-    Vpn(&'a str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,7 +179,7 @@ pub enum Fault {
     Asked(String),
     /// The search engines do not answer, or the program that asks them does not run.
     Unanswered(String),
-    /// The search engines do not answer. The user has a VPN for this, but wants to be asked before it is used.
+    /// The search engines do not answer. The user has VPNs for this, but wants to be asked before they are used.
     NeedsVpn(String),
 }
 

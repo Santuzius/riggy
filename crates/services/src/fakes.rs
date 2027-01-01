@@ -11,7 +11,7 @@ use riggy_domain::messages::McpServer;
 use riggy_domain::packs::{PackState, Present, Update};
 use riggy_domain::ports::{
     AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload, Playback,
-    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload, Vpns,
 };
 use riggy_domain::search::PageState;
 use riggy_domain::settings::{
@@ -245,14 +245,19 @@ impl PackDownload for FakePackDownload {
     }
 }
 
+pub struct FakeVpns;
+
+impl Vpns for FakeVpns {
+    fn keep(&self, files: &[&str]) -> Vec<Option<String>> {
+        let fault = |file: &&str| file.contains("missing").then(|| "it is missing".into());
+        files.iter().map(fault).collect()
+    }
+}
+
 /// A page that gets every port but the low ones.
 pub struct FakeSearchPage;
 
 impl SearchPage for FakeSearchPage {
-    fn vpn_fault(&self, file: &str) -> Option<String> {
-        file.contains("missing").then(|| "it is missing".into())
-    }
-
     fn keep(&self, port: Option<u16>) -> PageState {
         match port {
             None => PageState::Closed,

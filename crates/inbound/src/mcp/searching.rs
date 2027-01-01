@@ -46,9 +46,12 @@ impl<'a> Searching<'a> {
         if !settings.servers.searching {
             return failed("The user has switched searching off in Riggy's settings.");
         }
-        let found = query(arguments)
-            .map_err(Fault::Asked)
-            .and_then(|query| Ok((search(self.engines, &settings.search, &query)?, query)));
+        let found = query(arguments).map_err(Fault::Asked).and_then(|query| {
+            Ok((
+                search(self.engines, &settings.search, &settings.vpn, &query)?,
+                query,
+            ))
+        });
         match found {
             Ok((found, query)) => text(listed(&found, &query)),
             Err(Fault::Asked(reason)) => failed(reason),
@@ -167,8 +170,9 @@ mod tests {
     use std::sync::Mutex;
 
     use riggy_domain::agent::AgentId;
-    use riggy_domain::search::{Hit, Silent, Way};
+    use riggy_domain::search::{Hit, Silent};
     use riggy_domain::settings::Settings;
+    use riggy_domain::vpn::Way;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST, conversation};
     use super::super::{Changes, serve};
@@ -299,7 +303,7 @@ mod tests {
         let settings = || {
             let mut settings = Settings::default();
             settings.servers.searching = true;
-            settings.search.vpn.file = "proton.conf".into();
+            settings.vpn.files = vec!["proton.conf".into()];
             settings
         };
         let agent = Agent::new(&events, AgentId(1), Vec::new());

@@ -2,7 +2,6 @@
 
 mod client;
 mod page;
-mod vpn;
 
 use std::fs::File;
 use std::os::unix::net::UnixStream;
@@ -13,16 +12,16 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aws_lc_rs::rand;
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{ENGINES, Found, Query, Way};
+use riggy_domain::search::{ENGINES, Found, Query};
+use riggy_domain::vpn::Way;
 use serde_json::json;
 
 pub use self::page::SearchPage;
-use self::vpn::{Door, Vpn};
-use crate::files::replace;
+use crate::files::{folders, replace};
 use crate::packs::{Origin, Pack, Release, Source};
 use crate::processes::child::bound_child;
+use crate::vpn::{Vpns, secret};
 
 /// Whose signature counts on a SearXNG that Riggy fetches.
 const KEY: &str = include_str!("pack.pub");
@@ -57,8 +56,7 @@ type Program = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
 pub struct SearxNg {
     program: Program,
-    /// The program that connects with the VPN.
-    wireproxy: PathBuf,
+    vpns: Arc<Vpns>,
     /// Called while it does not run.
     tidy: Box<dyn Fn() + Send + Sync>,
     /// For its settings and its socket.
@@ -75,8 +73,8 @@ pub struct SearxNg {
 struct Running {
     program: PathBuf,
     in_browser: bool,
-    door: Door,
-    vpn: Option<Vpn>,
+    /// The VPNs that it knows, by their files, and where it finds them.
+    vpns: Vec<(PathBuf, String)>,
     last_used: Instant,
     /// How many searches wait for an answer.
     open: usize,
@@ -88,7 +86,7 @@ struct Running {
 const MISSING: &str = "The program for it is not on this computer yet. The user can download it in Riggy's settings, on the page \"Search\"";
 
 impl SearxNg {
-    pub fn new(pack: Arc<Pack>, wireproxy: PathBuf, folder: PathBuf, log: PathBuf) -> Self {
+    pub fn new(pack: Arc<Pack>, vpns: Arc<Vpns>, folder: PathBuf, log: PathBuf) -> Self {
         let tidied = pack.clone();
         Self {
             program: Box::new(move || {
@@ -96,7 +94,7 @@ impl SearxNg {
                 let fetched = pack.present().map(|folder| folder.join(PROGRAM));
                 fetched.or_else(of_system)
             }),
-            wireproxy,
+            vpns,
             tidy: Box::new(move || tidied.tidy()),
             folder,
             log,
@@ -115,14 +113,18 @@ impl SearxNg {
         let mut running = self.running.lock().unwrap();
         let program = (self.program)().ok_or(MISSING)?;
         let in_browser = self.in_browser.load(Ordering::Relaxed);
+        let vpns = self.vpns.addresses();
         // A new version, or other settings, wait until no search needs the old ones any more.
         let is_old = |running: &Running| {
-            (running.program != program || running.in_browser != in_browser) && running.open == 0
+            let is_same = running.program == program
+                && running.in_browser == in_browser
+                && running.vpns == vpns;
+            !is_same && running.open == 0
         };
         // Nothing listens any more if it has crashed.
         if running.as_ref().is_none_or(is_old) || UnixStream::connect(self.socket()).is_err() {
             *running = None;
-            *running = Some(self.started(program, in_browser)?);
+            *running = Some(self.started(program, in_browser, vpns)?);
         }
         if let Some(running) = running.as_mut() {
             running.open += 1;
@@ -130,23 +132,22 @@ impl SearxNg {
         Ok(Use(&self.running))
     }
 
-    /// Sees to it that the VPN of this file runs. It ends together with SearXNG.
-    fn connect(&self, file: &str) -> Result<(), String> {
-        let mut running = self.running.lock().unwrap();
-        let running = running.as_mut().ok_or("SearXNG has ended")?;
-        let serves = |vpn: &Vpn| vpn.serves(file, &running.door);
-        if !running.vpn.as_ref().is_some_and(serves) {
-            running.vpn = None;
-            let vpn = Vpn::started(&self.wireproxy, file, &running.door, &self.folder)?;
-            running.vpn = Some(vpn);
-        }
-        Ok(())
+    /// The number that SearXNG knows the VPN of this file by.
+    fn number(&self, file: &str) -> Option<usize> {
+        let file = folders::in_home(file.trim());
+        let running = self.running.lock().unwrap();
+        let mut vpns = running.as_ref()?.vpns.iter();
+        vpns.position(|(known, _)| *known == file)
     }
 
-    fn started(&self, program: PathBuf, in_browser: bool) -> Result<Running, String> {
+    fn started(
+        &self,
+        program: PathBuf,
+        in_browser: bool,
+        vpns: Vec<(PathBuf, String)>,
+    ) -> Result<Running, String> {
         (self.tidy)();
-        let door = Door::new()?;
-        let mut command = command(&program, in_browser, &door, &self.folder, &self.log)?;
+        let mut command = command(&program, in_browser, &vpns, &self.folder, &self.log)?;
         let (sender, ready) = mpsc::channel();
         let (end, ended) = mpsc::channel::<()>();
         let (socket, running, idle) = (self.socket(), self.running.clone(), self.idle);
@@ -175,8 +176,7 @@ impl SearxNg {
         Ok(Running {
             program,
             in_browser,
-            door,
-            vpn: None,
+            vpns,
             last_used: Instant::now(),
             open: 0,
             _end: end,
@@ -186,16 +186,20 @@ impl SearxNg {
 
 impl SearchEngines for SearxNg {
     fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, String> {
-        let _use = self.used()?;
         let Way::Vpn(file) = way else {
+            let _use = self.used()?;
             return client::ask(&self.socket(), query, engines);
         };
-        self.connect(file)?;
-        let engines: Vec<_> = engines.iter().map(|key| through_vpn(key)).collect();
+        // First the VPN, since SearXNG has to know where it is.
+        let _vpn = self.vpns.used(file)?;
+        let _use = self.used()?;
+        let vpn = self.number(file);
+        let vpn = vpn.ok_or("other searches are still running without it")?;
+        let engines: Vec<_> = engines.iter().map(|key| through_vpn(key, vpn)).collect();
         let engines: Vec<_> = engines.iter().map(String::as_str).collect();
         let mut found = client::ask(&self.socket(), query, &engines)?;
         for engine in &mut found.silent {
-            if let Some(key) = engine.engine.strip_suffix(THROUGH_VPN) {
+            if let Some((key, _)) = engine.engine.split_once(THROUGH_VPN) {
                 engine.engine = key.into();
             }
         }
@@ -221,7 +225,7 @@ fn socket(folder: &Path) -> PathBuf {
 
 /// Whether this SearXNG starts and listens; `folder` is only for that.
 fn trial(program: &Path, folder: &Path) -> Result<(), String> {
-    let mut command = command(program, false, &Door::new()?, folder, &folder.join("log"))?;
+    let mut command = command(program, false, &[], folder, &folder.join("log"))?;
     let mut child = start(&mut command, &socket(folder))?;
     let _ = child.kill();
     let _ = child.wait();
@@ -233,7 +237,7 @@ fn trial(program: &Path, folder: &Path) -> Result<(), String> {
 fn command(
     program: &Path,
     in_browser: bool,
-    door: &Door,
+    vpns: &[(PathBuf, String)],
     folder: &Path,
     log: &Path,
 ) -> Result<Command, String> {
@@ -244,7 +248,7 @@ fn command(
         std::fs::create_dir_all(folder).map_err(fault)?;
     }
     // JSON is YAML too.
-    replace(&settings, &settings_text(in_browser, door)?).map_err(fault)?;
+    replace(&settings, &settings_text(in_browser, vpns)?).map_err(fault)?;
     let _ = std::fs::remove_file(socket(folder));
     let log = File::create(log).map_err(fault)?;
     let mut command = Command::new(program);
@@ -285,25 +289,25 @@ fn start(command: &mut Command, socket: &Path) -> Result<Child, String> {
 /// Asks nobody and finds nothing. Agents' searches name it along with the others: if SearXNG knew none of the engines they name, it would ask its usual ones instead, among them those that the user has switched off.
 const NOBODY: &str = "riggy nobody";
 
-/// Each engine is there a second time under this name, which asks through the VPN. SearXNG remembers for each of the two on its own whether it is blocked.
-const THROUGH_VPN: &str = " through vpn";
+/// Each engine is there once more for every VPN, under this name and the number of the VPN. SearXNG remembers for each of them on its own whether it is blocked.
+const THROUGH_VPN: &str = " through vpn ";
 /// The first connection takes longer than SearXNG waits otherwise, in seconds.
 const VPN_PATIENCE: u32 = 8;
 
-fn through_vpn(key: &str) -> String {
-    format!("{key}{THROUGH_VPN}")
+fn through_vpn(key: &str, vpn: usize) -> String {
+    format!("{key}{THROUGH_VPN}{vpn}")
 }
 
-/// SearXNG's settings for the engine `key` when it is asked through the VPN. Its own list, from which they come, knows each engine only once.
-fn engine_through_vpn(key: &str, number: usize, door: &Door) -> serde_json::Value {
+/// SearXNG's settings for the engine `key` when it is asked through this VPN. Its own list, from which they come, knows each engine only once.
+fn engine_through_vpn(key: &str, vpn: usize, address: &str) -> serde_json::Value {
     let mut engine = json!({
-        "name": through_vpn(key),
+        "name": through_vpn(key, vpn),
         "engine": key.replace(' ', "_"),
-        "shortcut": format!("riggyvpn{number}"),
+        "shortcut": format!("riggyvpn{vpn}{}", key.replace(' ', "")),
         "categories": ["general", "web"],
         "disabled": true,
         "timeout": VPN_PATIENCE,
-        "proxies": { "all://": door.address() },
+        "proxies": { "all://": address },
     });
     match key {
         "qwant" => engine["qwant_categ"] = "web".into(),
@@ -314,7 +318,7 @@ fn engine_through_vpn(key: &str, number: usize, door: &Door) -> serde_json::Valu
 }
 
 /// SearXNG's settings. Agents name the engines that they ask, so none of them has to be on. It knows others only if the user searches with it too; then the usual ones are on, and the user chooses on SearXNG's own page, which keeps the choice in the browser.
-fn settings_text(in_browser: bool, door: &Door) -> Result<String, String> {
+fn settings_text(in_browser: bool, vpns: &[(PathBuf, String)]) -> Result<String, String> {
     let keys = ENGINES.iter().flat_map(|engine| engine.keys);
     let keys: Vec<_> = keys.collect();
     let mut engines: Vec<_> = keys
@@ -328,8 +332,9 @@ fn settings_text(in_browser: bool, door: &Door) -> Result<String, String> {
     engines.push(
         json!({ "name": NOBODY, "engine": "dummy", "shortcut": "riggynobody", "disabled": true }),
     );
-    let through_vpn = keys.iter().enumerate();
-    engines.extend(through_vpn.map(|(number, key)| engine_through_vpn(key, number, door)));
+    for (vpn, (_, address)) in vpns.iter().enumerate() {
+        engines.extend(keys.iter().map(|key| engine_through_vpn(key, vpn, address)));
+    }
     let (known, formats) = if in_browser {
         let never = ["yandex", "yandex api", "yandex images", "yandex music"];
         (json!({ "remove": never }), json!(["html", "json"]))
@@ -352,18 +357,12 @@ fn settings_text(in_browser: bool, door: &Door) -> Result<String, String> {
     Ok(settings.to_string())
 }
 
-/// With it SearXNG signs addresses that it may fetch for its page.
-fn secret() -> Result<String, String> {
-    let mut bytes = [0; 32];
-    rand::fill(&mut bytes).map_err(|_| "the system has no random numbers")?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::vpn::tests::{WHOLE, vpns};
 
     /// Answers every request with one result, and says in it which engines it was asked for.
     const FAKE: &str = r#"
@@ -397,7 +396,9 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         });
         SearxNg {
             program: Box::new(move || program.clone()),
-            wireproxy: folder.join("wireproxy"),
+            vpns: Arc::new(
+                vpns(&folder).unwrap_or_else(|| Vpns::new("none".into(), "none".into())),
+            ),
             tidy: Box::new(|| {}),
             log: folder.join("logs/searxng.log"),
             folder,
@@ -445,57 +446,30 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         std::fs::remove_dir_all(searxng.folder).unwrap();
     }
 
-    /// Listens where its settings say, like wireproxy.
-    const FAKE_WIREPROXY: &str = r#"#!/usr/bin/env python3
-import re, socketserver, sys
-text = open(sys.argv[-1]).read()
-assert "WGConfig" in text
-socketserver.TCPServer(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])), socketserver.BaseRequestHandler).serve_forever()
-"#;
-
     #[test]
-    fn the_vpn_runs_only_for_what_needs_it() {
-        let searxng = searxng("vpn", Some("exec python3 \"${0%/*}/fake.py\""));
+    fn engines_are_asked_through_each_vpn() {
+        let searxng = searxng("search-vpn", Some("exec python3 \"${0%/*}/fake.py\""));
         if Command::new("python3").arg("--version").output().is_err() {
             eprintln!("Without Python this is not tested.");
             return;
         }
-        let file = searxng.folder.join("proton # 1.conf");
-        let program = |text: &str| {
-            std::fs::write(&searxng.wireproxy, text).unwrap();
-            let rights = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(&searxng.wireproxy, rights).unwrap();
+        let ask = |file: &Path| {
+            let way = Way::Vpn(file.to_str().unwrap());
+            searxng.ask(&query(), &["duckduckgo"], way)
         };
-        let ask = |way| searxng.ask(&query(), &["duckduckgo"], way);
-        let vpn = || ask(Way::Vpn(file.to_str().unwrap()));
-        let has_vpn = || {
-            let running = searxng.running.lock().unwrap();
-            running
-                .as_ref()
-                .is_some_and(|running| running.vpn.is_some())
-        };
-        program(FAKE_WIREPROXY);
-        ask(Way::Direct).unwrap();
-        assert!(!has_vpn());
-        assert!(vpn().unwrap_err().contains("does not exist"));
-        std::fs::write(&file, "[Interface]\n").unwrap();
-        assert!(vpn().unwrap_err().contains("no WireGuard file"));
-        let whole = "[Interface]\nPrivateKey = a\n[Peer]\nEndpoint = b\n";
-        std::fs::write(&file, whole).unwrap();
-        let found = vpn().unwrap();
-        assert_eq!(found.hits[0].excerpt, "duckduckgo through vpn,riggy nobody");
-        assert!(has_vpn());
-        // Another file needs another connection, and this one cannot be made.
-        program("#!/bin/sh\nexit 1\n");
-        vpn().unwrap();
-        std::fs::remove_file(&file).unwrap();
-        let other = searxng.folder.join("other.conf");
-        std::fs::write(&other, whole).unwrap();
-        let reason = ask(Way::Vpn(other.to_str().unwrap())).unwrap_err();
-        assert!(reason.contains("refused"), "{reason}");
-        assert!(!has_vpn());
+        searxng.ask(&query(), &["duckduckgo"], Way::Direct).unwrap();
+        for (number, name) in ["a.conf", "b.conf"].into_iter().enumerate() {
+            let file = searxng.folder.join(name);
+            std::fs::write(&file, WHOLE).unwrap();
+            let found = ask(&file).unwrap();
+            let asked = format!("duckduckgo through vpn {number},riggy nobody");
+            assert_eq!(found.hits[0].excerpt, asked);
+        }
+        let missing = searxng.folder.join("missing.conf");
+        let reason = ask(&missing).unwrap_err();
+        assert!(reason.contains("does not exist"), "{reason}");
         *searxng.running.lock().unwrap() = None;
-        std::fs::remove_dir_all(searxng.folder).unwrap();
+        std::fs::remove_dir_all(&searxng.folder).unwrap();
     }
 
     #[test]
@@ -516,15 +490,23 @@ socketserver.TCPServer(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])
 
     #[test]
     fn searxng_knows_only_the_engines_of_riggy_unless_the_user_searches_too() {
+        let vpns = [
+            ("a.conf".into(), "socks5h://a".into()),
+            ("b.conf".into(), "socks5h://b".into()),
+        ];
         let settings = |in_browser| -> serde_json::Value {
-            serde_json::from_str(&settings_text(in_browser, &Door::new().unwrap()).unwrap())
-                .unwrap()
+            serde_json::from_str(&settings_text(in_browser, &vpns).unwrap()).unwrap()
         };
         let for_agents = settings(false);
         let kept = &for_agents["use_default_settings"]["engines"]["keep_only"];
         assert_eq!(kept[0], "google cse");
         let engines = for_agents["engines"].as_array().unwrap();
-        assert_eq!(engines.len(), 2 * kept.as_array().unwrap().len() + 1);
+        assert_eq!(engines.len(), 3 * kept.as_array().unwrap().len() + 1);
+        let shortcuts = engines
+            .iter()
+            .filter_map(|engine| engine["shortcut"].as_str());
+        let different: std::collections::HashSet<_> = shortcuts.clone().collect();
+        assert_eq!(different.len(), shortcuts.count());
         assert!(engines.iter().all(|engine| engine["disabled"] == true));
         let for_both = settings(true);
         let removed = &for_both["use_default_settings"]["engines"]["remove"];
