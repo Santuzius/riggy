@@ -455,7 +455,8 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [x] Measured on 2027-01-01 with a free server of Proton in the USA: Google, DuckDuckGo, Mojeek and Yahoo answer there as without it. Brave, which blocked the user's address at that time, answered 10 searches in a row. Qwant and Startpage answer neither way.
 			- [ ] Seen in use: an agent asks first, and then searches through it
 			- [ ] From the AppImage on another distribution
-		- [ ] Brave hides most of its addresses from programs ([report](https://github.com/searxng/searxng/issues/6967)): only 6 of 26 could be opened. Riggy leaves the others out and does not undo the hiding itself. SearXNG [works on an answer](https://github.com/searxng/searxng/pull/7035), for Google too, which would come with the weekly pack.
+		- [x] Brave is no longer a choice (user, 2027-01-01): it hides most of its addresses from programs ([report](https://github.com/searxng/searxng/issues/6967)), and only 6 of 26 could be opened. SearXNG [works on an answer](https://github.com/searxng/searxng/pull/7035); if it comes, Brave can come back.
+		- [x] Only Google and DuckDuckGo are on from the start; Mojeek, Startpage, Qwant and Yahoo are there for users who want them (user, 2027-01-01).
 		- [x] If nothing helps, the agent tells the user which search engines do not answer, and asks whether it may use its own search, unless that is switched off.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [x] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.

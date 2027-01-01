@@ -234,7 +234,9 @@ mod tests {
         }
 
         fn searched(&self, query: Query) -> Result<Found, Fault> {
-            search(self, &SearchSettings::default(), &query)
+            let mut settings = SearchSettings::default();
+            settings.set("Mojeek", true);
+            search(self, &settings, &query)
         }
 
         fn times(&self) -> usize {
@@ -267,7 +269,7 @@ mod tests {
     fn blocked(reason: &str) -> Found {
         Found {
             silent: vec![Silent {
-                engine: "brave".into(),
+                engine: "duckduckgo".into(),
                 reason: reason.into(),
             }],
             ..Found::default()
@@ -376,7 +378,10 @@ mod tests {
             panic!("it is the fault of the engines");
         };
         assert!(reason.contains("about 3 minutes"));
-        assert!(reason.contains("moment: Brave (CAPTCHA). "), "{reason}");
+        assert!(
+            reason.contains("moment: DuckDuckGo (CAPTCHA). "),
+            "{reason}"
+        );
         // Nothing found is an answer too.
         let fake = Fake::with([Ok(blocked("parsing error")), Ok(Found::default())]);
         assert_eq!(fake.searched(words("riggy")).unwrap().hits, []);
@@ -399,7 +404,7 @@ mod tests {
             let found = search(&fake, &settings, &query).unwrap();
             assert_eq!(found, pages(&FIVE));
             // Only the one that blocks is asked again, and the others are not needed.
-            assert_eq!(fake.asked.lock().unwrap()[1].1, ["brave"]);
+            assert_eq!(fake.asked.lock().unwrap()[1].1, ["duckduckgo"]);
             assert_eq!(*fake.vpns.lock().unwrap(), ["proton.conf"]);
         }
         // Enough has been found without it.
@@ -421,7 +426,7 @@ mod tests {
         settings.vpn.file = "proton.conf".into();
         let fake = Fake::with([Ok(blocked("CAPTCHA")), Ok(Found::default())]);
         let reason = search(&fake, &settings, &words("riggy")).unwrap_err();
-        assert!(matches!(reason, Fault::NeedsVpn(why) if why.contains("Brave (CAPTCHA)")));
+        assert!(matches!(reason, Fault::NeedsVpn(why) if why.contains("DuckDuckGo (CAPTCHA)")));
         assert!(fake.vpns.lock().unwrap().is_empty());
     }
 
@@ -434,12 +439,11 @@ mod tests {
             (Ok(blocked("timeout")), "through the user's VPN either."),
             (Err("no file".into()), "VPN does not work: no file."),
         ] {
-            let fake = Fake::with([Ok(blocked("CAPTCHA")), answer, Ok(blocked("CAPTCHA"))]);
-            // Of the second engines none is blocked here.
+            let fake = Fake::with([Ok(blocked("CAPTCHA")), answer]);
             let Err(Fault::Unanswered(reason)) = search(&fake, &settings, &words("riggy")) else {
                 panic!("it is the fault of the engines");
             };
-            assert!(reason.contains("Brave (CAPTCHA)"), "{reason}");
+            assert!(reason.contains("DuckDuckGo (CAPTCHA)"), "{reason}");
             assert!(reason.contains(told), "{reason}");
         }
     }

@@ -306,11 +306,6 @@ fn engine_through_vpn(key: &str, number: usize, door: &Door) -> serde_json::Valu
         "proxies": { "all://": door.address() },
     });
     match key {
-        "brave" => {
-            engine["brave_category"] = "search".into();
-            engine["time_range_support"] = true.into();
-            engine["paging"] = true.into();
-        }
         "qwant" => engine["qwant_categ"] = "web".into(),
         "startpage" => engine["startpage_categ"] = "web".into(),
         _ => {}
@@ -379,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         asked = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
         hit = {"title": asked["q"], "url": "https://example.org", "content": asked["engines"], "publishedDate": "2026-12-31T08:00:00"}
-        body = json.dumps({"results": [hit], "unresponsive_engines": [["brave", "CAPTCHA"]]}).encode()
+        body = json.dumps({"results": [hit], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
@@ -430,13 +425,13 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         for _ in 0..2 {
             let found = std::thread::scope(|scope| {
                 let searches = [0; 3].map(|_| {
-                    scope.spawn(|| searxng.ask(&query(), &["brave", "mojeek"], Way::Direct))
+                    scope.spawn(|| searxng.ask(&query(), &["duckduckgo", "mojeek"], Way::Direct))
                 });
                 searches.map(|search| search.join().unwrap().unwrap())
             });
             for Found { hits, silent } in found {
                 assert_eq!(hits[0].title, "Größe & mehr");
-                assert_eq!(hits[0].excerpt, "brave,mojeek,riggy nobody");
+                assert_eq!(hits[0].excerpt, "duckduckgo,mojeek,riggy nobody");
                 assert_eq!(hits[0].date.as_deref(), Some("2026-12-31"));
                 assert_eq!(silent[0].reason, "CAPTCHA");
             }
@@ -471,7 +466,7 @@ socketserver.TCPServer(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])
             let rights = std::fs::Permissions::from_mode(0o755);
             std::fs::set_permissions(&searxng.wireproxy, rights).unwrap();
         };
-        let ask = |way| searxng.ask(&query(), &["brave"], way);
+        let ask = |way| searxng.ask(&query(), &["duckduckgo"], way);
         let vpn = || ask(Way::Vpn(file.to_str().unwrap()));
         let has_vpn = || {
             let running = searxng.running.lock().unwrap();
@@ -488,7 +483,7 @@ socketserver.TCPServer(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])
         let whole = "[Interface]\nPrivateKey = a\n[Peer]\nEndpoint = b\n";
         std::fs::write(&file, whole).unwrap();
         let found = vpn().unwrap();
-        assert_eq!(found.hits[0].excerpt, "brave through vpn,riggy nobody");
+        assert_eq!(found.hits[0].excerpt, "duckduckgo through vpn,riggy nobody");
         assert!(has_vpn());
         // Another file needs another connection, and this one cannot be made.
         program("#!/bin/sh\nexit 1\n");
@@ -506,11 +501,15 @@ socketserver.TCPServer(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])
     #[test]
     fn a_missing_or_broken_program_is_named() {
         let missing = searxng("no-search", None);
-        let reason = missing.ask(&query(), &["brave"], Way::Direct).unwrap_err();
+        let reason = missing
+            .ask(&query(), &["duckduckgo"], Way::Direct)
+            .unwrap_err();
         assert!(reason.contains("can download it"));
         std::fs::remove_dir_all(missing.folder).unwrap();
         let broken = searxng("broken-search", Some("exit 1"));
-        let reason = broken.ask(&query(), &["brave"], Way::Direct).unwrap_err();
+        let reason = broken
+            .ask(&query(), &["duckduckgo"], Way::Direct)
+            .unwrap_err();
         assert!(reason.contains("has ended"));
         std::fs::remove_dir_all(broken.folder).unwrap();
     }

@@ -45,7 +45,7 @@ pub fn page(desk: SharedDesk) -> Page {
         let hint = if engine.is_first {
             "Asked every time"
         } else {
-            "Asked when the others find little"
+            "Asked when the ones above find little"
         };
         page.switch_for(
             engine.name,

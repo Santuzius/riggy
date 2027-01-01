@@ -11,14 +11,13 @@ pub struct Engine {
     pub name: &'static str,
     /// As SearXNG calls the ways to ask it.
     pub keys: &'static [&'static str],
-    /// It is asked every time, not only when the others find little.
+    /// It is asked every time and on from the start. The others are only for users who want them, and are asked when the first find little.
     pub is_first: bool,
 }
 
-/// Every search engine there is a choice of, those first that are asked first.
-pub const ENGINES: [Engine; 7] = [
+/// Every search engine there is a choice of, those first that are asked first. Brave is none of them: since November 2026 it hides most addresses from programs.
+pub const ENGINES: [Engine; 6] = [
     engine("Google", &["google cse"], true),
-    engine("Brave", &["brave"], true),
     engine("DuckDuckGo", &["duckduckgo web", "duckduckgo"], true),
     engine("Mojeek", &["mojeek"], false),
     engine("Startpage", &["startpage"], false),
@@ -68,7 +67,11 @@ pub struct VpnSettings {
 impl Default for SearchSettings {
     fn default() -> Self {
         Self {
-            without: BTreeSet::new(),
+            without: ENGINES
+                .iter()
+                .filter(|engine| !engine.is_first)
+                .map(|engine| engine.name.into())
+                .collect(),
             updates: false,
             in_browser: false,
             port: 8888,
@@ -227,9 +230,11 @@ mod tests {
     #[test]
     fn an_engine_that_is_switched_off_gets_nothing() {
         let mut settings = SearchSettings::default();
-        let (first, others) = settings.keys();
-        assert_eq!(first[0], "google cse");
-        assert!(others.contains(&"mojeek"));
+        let usual = ["google cse", "duckduckgo web", "duckduckgo"];
+        assert_eq!(settings.keys(), (usual.into(), Vec::new()));
+        settings.set("Mojeek", true);
+        let (_, others) = settings.keys();
+        assert_eq!(others, ["mojeek"]);
         settings.set("Google", false);
         assert!(!settings.uses("Google"));
         assert!(!settings.keys().0.contains(&"google cse"));

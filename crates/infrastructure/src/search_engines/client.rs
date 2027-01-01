@@ -106,7 +106,7 @@ fn found(answer: &Value) -> Found {
     }
 }
 
-/// Whether the address names a website. Brave and Google hide some from programs; SearXNG then makes `http:///go/v1/…` of them, which nobody can open.
+/// Whether the address names a website. Google hides some from programs; SearXNG then makes `http:///go/v1/…` of them, which nobody can open.
 fn leads_somewhere(address: &str) -> bool {
     let rest = address.split_once("://").map(|(_, rest)| rest);
     rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))

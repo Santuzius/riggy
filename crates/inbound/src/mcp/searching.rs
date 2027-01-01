@@ -282,12 +282,12 @@ mod tests {
             if way != Way::Direct {
                 return OnePage::default().ask(query, &[], way);
             }
-            let brave = Silent {
-                engine: "brave".into(),
+            let duckduckgo = Silent {
+                engine: "duckduckgo".into(),
                 reason: "CAPTCHA".into(),
             };
             Ok(Found {
-                silent: vec![brave],
+                silent: vec![duckduckgo],
                 ..Found::default()
             })
         }
@@ -309,7 +309,7 @@ mod tests {
             result["content"][0]["text"].as_str().unwrap().to_owned()
         };
         let asking = answer(json!({ "words": "riggy" }));
-        assert!(asking.contains("Brave (CAPTCHA)"));
+        assert!(asking.contains("DuckDuckGo (CAPTCHA)"));
         assert!(asking.ends_with(NEEDS_VPN.trim_end()));
         let found = answer(json!({ "words": "riggy", "through_vpn": true }));
         assert!(found.starts_with("1. Riggy"));
