@@ -4,13 +4,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{Found, Period, Query};
+use riggy_domain::search::{Fault, Found, Period, Query};
 use riggy_services::search::search;
 use serde_json::{Value, json};
 
 use super::{Agent, Effect, Present, Tools, annotations, failed, text};
 
 const SEARCHING: &str = include_str!("searching.md");
+/// What the agent is to do when the search engines do not answer.
+const UNANSWERED: &str = include_str!("unanswered.md");
 /// The longest excerpt of a page, in characters.
 const EXCERPT: usize = 400;
 
@@ -43,10 +45,14 @@ impl<'a> Searching<'a> {
             return failed("The user has switched searching off in Riggy's settings.");
         }
         let found = query(arguments)
+            .map_err(Fault::Asked)
             .and_then(|query| Ok((search(self.engines, &settings.search, &query)?, query)));
         match found {
             Ok((found, query)) => text(listed(&found, &query)),
-            Err(reason) => failed(reason),
+            Err(Fault::Asked(reason)) => failed(reason),
+            Err(Fault::Unanswered(reason)) => {
+                failed(format!("{reason}\n\n{}", UNANSWERED.trim_end()))
+            }
         }
     }
 }
@@ -88,7 +94,7 @@ impl Tools for Searching<'_> {
 fn tool() -> Value {
     json!({
         "name": "search",
-        "description": "Search the web with several search engines at once. Returns up to 20 pages, each with its title, address and a short excerpt.",
+        "description": "Search the web with several search engines at once. Use this and not your own web search. Returns up to 20 pages, each with its title, address and a short excerpt.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -231,6 +237,36 @@ mod tests {
         assert_eq!(asked[0].language.as_deref(), Some("de"));
         assert_eq!(asked[0].period, Some(Period::Week));
         assert_eq!(answers[3]["result"]["isError"], true);
+    }
+
+    /// Does not answer.
+    struct Silence;
+
+    impl SearchEngines for Silence {
+        fn ask(&self, _: &Query, _: &[&str]) -> Result<Found, String> {
+            Err("it does not start".into())
+        }
+    }
+
+    #[test]
+    fn an_agent_asks_the_user_before_it_searches_in_another_way() {
+        let events = FakeEvents::default();
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.searching = true;
+            settings
+        };
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let searching = Searching::new(agent, &settings, &Silence);
+        let told = |arguments: Value| {
+            let result = searching.search(&arguments);
+            assert_eq!(result["isError"], true);
+            result["content"][0]["text"].as_str().unwrap().to_owned()
+        };
+        let silent = told(json!({ "words": "riggy" }));
+        assert!(silent.contains("it does not start"));
+        assert!(silent.ends_with(UNANSWERED.trim_end()));
+        assert!(!told(json!({ "words": "" })).contains(UNANSWERED.trim_end()));
     }
 
     #[test]

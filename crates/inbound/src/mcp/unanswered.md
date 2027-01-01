@@ -1,0 +1,1 @@
+Other words do not help now. Tell the user openly which search engines do not answer and why, and ask whether you may use your own web search for this task, if you have one and the user has not switched it off. Until they agree, do not use it; go on with what needs no search, or search for the same again later. If you work for another agent, tell it instead of the user.

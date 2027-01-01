@@ -69,7 +69,7 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
     }
     if servers.searching {
         points.push(format!(
-            "- Use the MCP server `{}` to search the web and follow its instructions.",
+            "- Use the MCP server `{}` to search the web, not your own web search, and follow its instructions.",
             McpServer::Searching.name()
         ));
     }

@@ -34,6 +34,12 @@ const fn engine(name: &'static str, keys: &'static [&'static str], is_first: boo
     }
 }
 
+/// The name people know for what SearXNG calls `key`.
+pub fn known_name(key: &str) -> &str {
+    let engine = ENGINES.iter().find(|engine| engine.keys.contains(&key));
+    engine.map_or(key, |engine| engine.name)
+}
+
 /// Which search engines get what agents search for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -158,6 +164,28 @@ pub struct Found {
     /// The best first, each page once.
     pub hits: Vec<Hit>,
     pub silent: Vec<Silent>,
+}
+
+/// Why a search has brought nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Whoever has asked can do better, or the user wants it so.
+    Asked(String),
+    /// The search engines do not answer, or the program that asks them does not run.
+    Unanswered(String),
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Asked(reason) | Self::Unanswered(reason)) = self;
+        f.write_str(reason)
+    }
+}
+
+impl From<String> for Fault {
+    fn from(reason: String) -> Self {
+        Self::Asked(reason)
+    }
 }
 
 /// A search engine that has not answered.

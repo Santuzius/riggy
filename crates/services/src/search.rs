@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{Found, Hit, Query, SearchSettings, Silent};
+use riggy_domain::search::{Fault, Found, Hit, Query, SearchSettings, Silent, known_name};
 
 /// With fewer results the other engines are asked too.
 const FEW: usize = 5;
@@ -17,19 +17,23 @@ const BLOCKED: [(&str, u32); 4] = [
     ("suspended", 3),
 ];
 
-/// Asks the engines that these settings allow. An error is a sentence for whoever has asked.
+/// Asks the engines that these settings allow. An error is made of sentences for whoever has asked.
 pub fn search(
     engines: &dyn SearchEngines,
     settings: &SearchSettings,
     query: &Query,
-) -> Result<Found, String> {
+) -> Result<Found, Fault> {
     let (words, website) = without_operator(query);
     if words.is_empty() {
-        return Err("There is nothing to search for: `words` is empty.".into());
+        return Err(Fault::Asked(
+            "There is nothing to search for: `words` is empty.".into(),
+        ));
     }
     let (first, others) = settings.keys();
     if first.is_empty() {
-        return Err("All search engines are switched off in Riggy's settings.".into());
+        return Err(Fault::Asked(
+            "All search engines are switched off in Riggy's settings.".into(),
+        ));
     }
     let asked = Query {
         language: query.language.as_deref().map(language).transpose()?,
@@ -50,14 +54,18 @@ pub fn search(
             Ok(more) => add(&mut found, more, host.as_deref()),
             // The second try must not cost the results of the first one.
             Err(_) if !found.hits.is_empty() => {}
-            Err(reason) => return Err(format!("The search does not work: {reason}.")),
+            Err(reason) => {
+                return Err(Fault::Unanswered(format!(
+                    "The search does not work: {reason}."
+                )));
+            }
         }
     }
     found.hits.truncate(MOST);
     match (found.hits.is_empty(), wait(&found.silent)) {
-        (true, Some((names, minutes))) => Err(format!(
-            "No results, and some search engines are blocked for now ({names}). Wait about {minutes} minutes and search for the same again, before you try other words."
-        )),
+        (true, Some((names, minutes))) => Err(Fault::Unanswered(format!(
+            "No results, and these search engines do not answer at the moment: {names}. The same search may work again in about {minutes} minutes."
+        ))),
         _ => Ok(found),
     }
 }
@@ -139,10 +147,17 @@ fn wait(silent: &[Silent]) -> Option<(String, u32)> {
     let blocked = silent.iter().filter_map(|engine| {
         let reason = engine.reason.to_lowercase();
         let (_, minutes) = BLOCKED.iter().find(|(word, _)| reason.contains(word))?;
-        Some((format!("{}: {}", engine.engine, engine.reason), *minutes))
+        Some((known_name(&engine.engine), &engine.reason, *minutes))
     });
-    let (names, minutes): (Vec<_>, Vec<_>) = blocked.unzip();
-    Some((names.join(", "), minutes.into_iter().min()?))
+    let blocked: Vec<_> = blocked.collect();
+    let minutes = blocked.iter().map(|(_, _, minutes)| *minutes).min()?;
+    // Some are asked in two ways.
+    let mut known = HashSet::new();
+    let names = blocked.iter().filter(|(name, ..)| known.insert(*name));
+    let names: Vec<_> = names
+        .map(|(name, reason, _)| format!("{name} ({reason})"))
+        .collect();
+    Some((names.join(", "), minutes))
 }
 
 #[cfg(test)]
@@ -168,7 +183,7 @@ mod tests {
             }
         }
 
-        fn searched(&self, query: Query) -> Result<Found, String> {
+        fn searched(&self, query: Query) -> Result<Found, Fault> {
             search(self, &SearchSettings::default(), &query)
         }
 
@@ -304,9 +319,11 @@ mod tests {
             Ok(blocked("CAPTCHA")),
             Ok(blocked("Suspended: too many requests")),
         ]);
-        let reason = fake.searched(words("riggy")).unwrap_err();
+        let Err(Fault::Unanswered(reason)) = fake.searched(words("riggy")) else {
+            panic!("it is the fault of the engines");
+        };
         assert!(reason.contains("about 3 minutes"));
-        assert!(reason.contains("brave: CAPTCHA"));
+        assert!(reason.contains("moment: Brave (CAPTCHA). "), "{reason}");
         // Nothing found is an answer too.
         let fake = Fake::with([Ok(blocked("parsing error")), Ok(Found::default())]);
         assert_eq!(fake.searched(words("riggy")).unwrap().hits, []);
@@ -315,15 +332,19 @@ mod tests {
     #[test]
     fn a_search_that_cannot_work_says_why() {
         let fake = Fake::with([Err("SearXNG is not installed".into())]);
-        let reason = fake.searched(words("riggy")).unwrap_err();
-        assert!(reason.contains("SearXNG is not installed."));
-        assert!(fake.searched(words(" ")).unwrap_err().contains("empty"));
+        let reason = "The search does not work: SearXNG is not installed.";
+        assert_eq!(
+            fake.searched(words("riggy")),
+            Err(Fault::Unanswered(reason.into()))
+        );
+        let reason = fake.searched(words(" ")).unwrap_err();
+        assert!(reason.to_string().contains("empty"));
         let mut settings = SearchSettings::default();
         for engine in riggy_domain::search::ENGINES {
             settings.set(engine.name, false);
         }
         let reason = search(&fake, &settings, &words("riggy")).unwrap_err();
-        assert!(reason.contains("switched off"));
+        assert!(matches!(reason, Fault::Asked(why) if why.contains("switched off")));
         assert_eq!(fake.times(), 1);
     }
 }

@@ -448,6 +448,12 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	5. [x] Page "Search" in the settings: the switch, which search engines get the words, and the update, by click or once a day by itself (off by default)
 	6. [x] `riggy search "WORDS"` shows the results on the command line.
 	7. [x] The user can search with the same SearXNG in the browser, so no second one in Docker is needed. Off by default, at the same address as with Docker, `http://localhost:8888`. Both have settings of their own: the page keeps the user's in the browser, and agents name their search engines with each search.
+	8. [ ] When search engines block (user, 2027-01-01), in this order:
+		- [x] Agents use Riggy's search in the first place. The instructions, the tool and the rules say so.
+		- [ ] Seen in use: Claude Code and Codex keep to it
+		- [ ] The search through a VPN: [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider and names on the page "Search". Only the search goes through it, not the whole computer as with Proton's own programs. With the switch on by itself when engines are blocked; with it off, the default, the agent asks the user first.
+			- [ ] Measured first: do the search engines answer Proton's addresses at all?
+		- [x] If nothing helps, the agent tells the user which search engines do not answer, and asks whether it may use its own search, unless that is switched off.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [x] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
 	2. [ ] The same way for every page
@@ -488,7 +494,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [x] KDE Plasma does not draw minimised windows, which also stopped the pictures of `read_page` in the agent browser. Now the window is open outside the screen while an agent uses it, transparent and below all others.
 			- [x] Browser MCP can still be chosen in the settings file (`use_browser_mcp`).
 			- [ ] Used for a while by the user's agents in their real agent browser. Then Browser MCP goes, with its extension and everything that ties it to the agent browser.
-	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes only after `search` and `read_page`, since until then agents would be left without a search.
+	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Only if agents do not keep to the rule to use Riggy's (14.8); that is to be seen first (user, 2027-01-01).
 16. [ ] **Library of skills**: `riggy-library`
 	1. [ ] A trial first: do Claude Code and Codex load the skills that the instructions name, at the beginning and after compacting? Since 13.4 those that always apply stand in the rules, so it only concerns the others and agents without such a section.
 	2. [x] One tool, `load_skills`, returns the texts of one or more skills and says where their files lie. The instructions name the skills that are always needed and describe every other one in a line.

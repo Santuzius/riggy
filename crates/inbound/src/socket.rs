@@ -223,7 +223,7 @@ fn serve_terminal(
                 let found = search(&*agents.search_engines, &settings, &query);
                 let answer = match found {
                     Ok(found) => Event::Found(searching::listed(&found, &query)),
-                    Err(reason) => Event::Trouble(reason),
+                    Err(reason) => Event::Trouble(reason.to_string()),
                 };
                 send(stream, &answer)?;
             }
