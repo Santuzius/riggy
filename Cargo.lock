@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "riggy"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "riggy-domain",
  "riggy-inbound",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-domain"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-inbound"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "base64 0.22.1",
  "ksni",
@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-infrastructure"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-services"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "idna",
  "pulldown-cmark",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "riggy-view"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "fastrand",
  "godot",
