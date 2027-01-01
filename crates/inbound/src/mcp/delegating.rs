@@ -47,7 +47,11 @@ impl Waiting {
             // One that is given stops the command.
             Some(AgentProgram::OpenCode) => Self::InBackground("no `timeout`"),
             Some(AgentProgram::Codex) => Self::OnTheLine,
-            Some(AgentProgram::Antigravity) | None => Self::WithCalls,
+            // A command that takes long is sent to the background by itself, and its end wakes the agent. A `NotificationTimeoutSeconds` would wake it without news, and its [sandbox](https://antigravity.google/docs/sandbox/) hides Riggy's socket.
+            Some(AgentProgram::Antigravity) => {
+                Self::InBackground("`BypassSandbox` true and no `NotificationTimeoutSeconds`")
+            }
+            None => Self::WithCalls,
         }
     }
 
@@ -710,7 +714,11 @@ mod tests {
         for (id, program, way) in [
             (1, "OpenCode", "tasks as OpenCode` in the background"),
             (2, "Codex", "Call `wait_for_task` again now"),
-            (3, "Antigravity", "Call `wait_for_task` again now"),
+            (
+                3,
+                "Antigravity",
+                "tasks as Antigravity` in the background now, with `BypassSandbox` true",
+            ),
             (4, "Pi", "Call `wait_for_task` again now"),
         ] {
             let agent = Agent::new(&events, AgentId(id), Vec::new());

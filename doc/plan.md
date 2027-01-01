@@ -8,18 +8,15 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Try Google Antigravity in Zed and check whether it can wait for tasks**
-	- Try a signed-in ACP session with Riggy.
-	- Its [terms](https://antigravity.google/terms/) permit use through ACP, as a tool of another agent, and with hooks. Try whether a [`Stop` hook](https://antigravity.google/docs/hooks/) can hold the end of a turn and wake it. Try whether the end of a background shell command wakes it too.
-2. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-3. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+1. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
+2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-4. [ ] **Pre-release** with the window, after the user's approval
+3. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
@@ -33,6 +30,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 - [ ] The agent browser with Chrome, Edge and Brave
 - [ ] Claude Code and Codex load the skills that the instructions name, at the beginning and after compacting
 - [ ] The AppImage on another distribution: VPN, and the browser for reading on a Debian and an Ubuntu without any browser. Ubuntu lets only programs it knows lock web pages in; the page should say so then. Riggy never starts the browser without that protection.
+- [ ] Google Antigravity with Riggy in Zed: speaking, tools, and waiting for a task for hours
 - [ ] Programs with windows: whether agents use their own desktop and keep clicking for the end; with GTK, Electron and a browser, and on another distribution with KDE Plasma 6
 - [ ] Windows, macOS and GNOME
 
