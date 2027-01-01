@@ -8,23 +8,23 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-3. [ ] **Pre-release** with the window, after the user's approval
+2. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
 - [ ] Codex as an employee: answers the user first, asks for bot checks, and its texts are spoken to the end
 - [ ] Claude Code and Codex search with Riggy and not with their own search. Only if they do not: a switch in the setup that turns off `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions) and `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
+- [ ] Codex speaks only once when it waits for tasks, and writes how to let it wait again
 - [ ] Employees wait without asking their model, and suggest compacting between the parts of a task
 - [ ] How well DeepSeek in OpenCode does real tasks, and how much of the main agent's limit that saves
-- [ ] Scientific search, once the next pre-release is installed. Then the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead.
+- [ ] Scientific search, built into 0.18.0. Then the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead.
 - [ ] VPN: an agent asks first, then searches or reads a website that really blocks this computer; a real sign-in through a VPN
 - [ ] Clicking and typing by Riggy itself in the user's agent browser. Then Browser MCP goes, with its extension and everything that belongs to it.
 - [ ] The agent browser with Chrome, Edge and Brave
