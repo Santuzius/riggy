@@ -450,6 +450,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 		- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans); more by credits is only possible with a paid Google AI Pro or Ultra.
 	12. [ ] Bubbles and work notes (user, 2027-01-01), before 0.17.0
+		- [x] Every Riggy suggests compacting at a finished step once its context is about half full or holds about 200,000 tokens, whichever comes first, or if it cannot tell (user, 2027-01-01). Half of a context of 1M would be too late, since every call reads the whole conversation again. The user still decides.
 		- [ ] Tasks have a short name, which the employer gives; the user sees it instead of the number.
 		- [ ] What Riggy says keeps the bubble, with 🔊 before the text. What Riggy only shows about tasks is a small flat label without a pointer, with 🛠️ before the task's name; it goes after about 8 seconds and never replaces a bubble.
 		- [ ] No name on the bubble of an agent that has a Riggy of its own. It stays for agents that borrow the Riggy of Claude Code.
