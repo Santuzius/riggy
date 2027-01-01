@@ -51,6 +51,7 @@ Small points:
 
 - [ ] OpenCode 2.7.0 hung in the middle of a task, at "Run Command", while it answered in a new thread. The command had ended after 37 seconds without an error, and OpenCode then never asked its model again. Riggy only noticed the silence, after 20 minutes. To be investigated.
 - [ ] If no Riggy runs yet, the one that Codex starts lacks the variables of the desktop (`DISPLAY`, `WAYLAND_DISPLAY` …) and cannot show itself. No problem as long as Riggy starts at sign-in.
+- [ ] The waiting instructions for Google Antigravity name `BypassSandbox`, a parameter that its command tool lacks when its permissions allow every command. They have to fit both cases.
 - [ ] Codex as the employer waits within its turn; `riggy hold-codex` could hold it until a report comes. (suggestion)
 - [ ] [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer), for computers without Riggy: trial on Windows with Edge by the user, then the branch `installed-browser` into `main`. The branch stays, as released versions of Riggy link to it.
 - [ ] The old browser profile in `~/.config/agent-browser/` is deleted once the user has checked the sign-ins in the new one.
@@ -81,6 +82,7 @@ In descending priority; most of it appears in the common window.
 	- Tried out with Claude Code 2.1.355: a [hook](https://code.claude.com/docs/en/hooks) of the type `mcp_tool` on `UserPromptSubmit` calls a tool of the agent's own server about a second before the tool search. It needs an entry in `~/.claude/settings.json`. An agent that works or waits has to keep its state, since the hook also fires when a background agent reports.
 9. [ ] Tools of other MCP servers through `riggy-library`, so that they too are set up only once. It would save no context, since Claude Code and Codex load tool descriptions only when they need them.
 10. [ ] Humanoid avatars with proper base bodies and animations, behind `AvatarRig`
+11. [ ] A button on the page "Agents" that lets Google Antigravity use Riggy's tools without asking each time, as it does by default even on "Auto". It enters only rules for Riggy's own servers and its waiting command into [`permissions`](https://antigravity.google/docs/permissions/?tab=cli) of `~/.gemini/antigravity-cli/settings.json`, and takes them out again. Claude Code and Codex do not need it.
 
 Priority open: a reduced Android version, with remote control of the Riggy on the desktop.
 
