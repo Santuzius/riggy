@@ -561,7 +561,8 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] Seen in use: a website that really blocks this computer, and an agent that asks first
 	5. [ ] The agent browser with the user's sign-ins only for websites that the user names, never by itself: a sign-in from another country can look like a stolen account.
 		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. The browser can outlive Riggy, so the port is remembered. Another list counts from the browser's next start.
-		- [ ] Always the first VPN of the list, so that an account does not change its country by itself. If it does not work, the named websites do not load. (suggestion)
+		- [ ] Each named website has a VPN of its own, chosen by the user (user, 2027-01-01), and never another one: an account should not change its country by itself. If that VPN does not work, the website does not load.
+		- [ ] A second lock: if the script fails, Chromium goes directly (found by Codex, seen with Vivaldi 8.3). `--host-resolver-rules` hides the named websites from the direct way, then they do not load at all.
 	6. [ ] Later tools too, such as papers from arXiv
 	7. [x] Proton's free plan allows several connections at once: tried with three countries (2027-01-01).
 	8. [x] Review of 19.1 to 19.4 by Codex (user, 2027-01-01): 12 findings, one of them about something that was never released. Fixed by Codex as well:
