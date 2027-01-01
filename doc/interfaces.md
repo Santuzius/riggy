@@ -102,28 +102,45 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `scientific` | `true` for papers and books only, see below; goes with neither `website` nor `period` |
 | `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
-It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Mojeek, Startpage, Qwant and Yahoo are off from the start; those that the user switches on are asked too if the first two find fewer than 5 pages. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
+It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Qwant is off from the start; if the user switches it on, it is asked too if the first two find fewer than 5 pages. After that come the engines with a warning, see below. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
 **Scientific search:** OpenAlex, Crossref, arXiv and Open Library are asked at the same time, each on its own. The best result of each comes first, then the second of each, 20 at most. What they know about the same work, by its DOI, is put together: authors, year, journal, kind, DOI, a PDF file that is free to read, and the beginning of the abstract.
 
 - arXiv gets at most one request every three seconds, as [its terms](https://info.arxiv.org/help/api/tou.html) want it, and is asked for all the words instead of any of them. Data sets are left out, as are books of Open Library whose title and authors contain fewer than half of the words.
 - OpenAlex gives each network [$0.10 a day without a key](https://help.openalex.org/api/authentication/), and a search costs $0.001: about 100 searches a day. After that the other three answer alone. A VPN is never used to get around such a limit, only if a source blocks this computer.
-- Not among them: Google Scholar blocks SearXNG, Semantic Scholar's [`robots.txt`](https://www.semanticscholar.org/robots.txt) closes the address that SearXNG asks, and PubMed's results come sorted by date instead of by what fits.
+- Google Scholar, Semantic Scholar and PubMed have a warning, see below.
 - In the terminal: `riggy search scientific "WORDS"`.
+
+**Engines with a warning** are off from the start, and only the user can switch them on, on the page "Search":
+
+| Engine | What speaks against it |
+|---|---|
+| Mojeek | its [terms](https://www.mojeek.com/about/terms.html) allow programs only to users of its API or with its permission |
+| Startpage | its [terms](https://www.startpage.com/en/terms-of-service/) forbid automated access |
+| Yahoo | its [terms](https://legal.yahoo.com/ie/de/yahoo/terms/otos/index.html) want to be asked for permission first |
+| Google Scholar | its [`robots.txt`](https://scholar.google.com/robots.txt) closes the search to programs, and it mostly blocks them |
+| Semantic Scholar | its [`robots.txt`](https://www.semanticscholar.org/robots.txt) closes the address that SearXNG asks |
+| PubMed | [allows programs](https://www.ncbi.nlm.nih.gov/home/about/policies/), but knows only medicine and biology, and its newest papers come first instead of the best |
+
+The user chooses one way for each of them: directly, or through one of their VPNs. It is the only one: if the engine blocks it or the VPN does not work, Riggy tries no other, since that would be getting around the block. The engine is left out, and the others go on. `through_vpn` changes nothing for them. If VPNs are used "Always", an engine without a choice takes the first one.
 
 Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines and sources above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
 
-The user switches single search engines and scientific sources on and off on the page "Search"; `without` names those that are off:
+The user switches single search engines and scientific sources on and off on the page "Search"; `without` names those that are off, `despite_warning` those with a warning that are on, and `ways` the WireGuard file for each that is not asked directly:
 
 ```toml
 [servers]
 searching = true
 
 [search]
-without = ["Mojeek", "Qwant", "Startpage", "Yahoo"]
+without = ["Qwant"]
+despite_warning = ["PubMed", "Startpage"]
 updates = true
 in_browser = true
 port = 8888
+
+[search.ways]
+Startpage = "~/Downloads/proton-us.conf"
 ```
 
 With `in_browser`, off by default, the user can search too: SearXNG's own page is then at `http://localhost:8888`. Only programs on this computer reach it, but all of them, also those of other users. Riggy keeps the port itself and passes everything on to the same SearXNG that the agents use, so it starts with the first visit and ends after 10 minutes without one. It then knows all its usual search engines except Yandex. The user chooses among them on that page, which keeps the choice in the browser; agents still ask only those named on Riggy's page "Search". If another program uses the port, Riggy tries again every few seconds; another `port` can be set in the file. The page works also while `searching` is off.

@@ -1,9 +1,12 @@
 //! Searching for papers and books: every source is asked on its own, and what they know about the same work is put together.
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{ARXIV, AskFailure, Fault, Found, Hit, OPEN_LIBRARY, Query, Silent};
-use riggy_domain::vpn::{VpnSettings, VpnUse, Way, vpn_name};
+use riggy_domain::search::{
+    ARXIV, Engine, Fault, Found, Hit, OPEN_LIBRARY, Query, SearchSettings, Silent, is_warned,
+};
+use riggy_domain::vpn::{VpnSettings, VpnUse, Way};
 
+use super::chosen::{self, Answer};
 use super::{MOST, blocked_for, trouble, wait};
 
 /// Words that arXiv does not count, so that nothing contains them.
@@ -12,25 +15,29 @@ const SMALL_WORDS: [&str; 24] = [
     "not", "of", "on", "or", "the", "to", "what", "with", "you",
 ];
 
-/// What one source has answered, or why it has not.
-#[derive(Default)]
-struct Answer {
-    hits: Vec<Hit>,
-    silent: Option<Silent>,
-}
-
-/// Asks these sources at the same time, each in the ways that the user allows until it answers.
+/// Asks these sources at the same time, each in the ways that the user allows until it answers, and those with a warning in the one way chosen for them.
 pub(super) fn search(
     engines: &dyn SearchEngines,
-    sources: &[&str],
+    settings: &SearchSettings,
     vpn: &VpnSettings,
     ways: &[Way<'_>],
     query: &Query,
 ) -> Result<Found, Fault> {
+    let sources = settings.sources();
     let answers: Vec<_> = std::thread::scope(|scope| {
-        let asked = sources.iter().map(|source| {
-            scope.spawn(move || answer(engines, source, ways, &words_for(source, query)))
-        });
+        let ask = |source: &Engine| {
+            let key = source.keys[0];
+            let query = words_for(key, query);
+            let mut answer = match source.warning {
+                Some(_) => chosen::ask(engines, source, settings, vpn, &query),
+                None => answer(engines, key, ways, &query),
+            };
+            answer.hits.retain(|hit| is_right(key, hit, &query));
+            answer
+        };
+        let asked = sources
+            .iter()
+            .map(|source| scope.spawn(move || ask(source)));
         // All are started before the first is waited for.
         let asked: Vec<_> = asked.collect();
         asked
@@ -63,23 +70,10 @@ fn answer(engines: &dyn SearchEngines, source: &str, ways: &[Way<'_>], query: &Q
         match engines.ask(query, &[source], way) {
             Ok(mut found) => {
                 answer.silent = found.silent.pop();
-                if answer.silent.is_none() {
-                    found.hits.retain(|hit| is_right(source, hit, query));
-                    answer.hits = found.hits;
-                }
+                answer.hits = found.hits;
             }
             Err(failure) => {
-                let reason = match (failure, way) {
-                    (AskFailure::Busy, _) => "the VPN is busy with other searches".into(),
-                    (failure, Way::Vpn(file)) => {
-                        format!("the VPN \"{}\" does not work: {failure}", vpn_name(file))
-                    }
-                    (failure, Way::Direct) => failure.to_string(),
-                };
-                answer.silent = Some(Silent {
-                    engine: source.into(),
-                    reason,
-                });
+                answer = Answer::silent(source, chosen::told(failure, way));
                 if matches!(way, Way::Vpn(_)) {
                     continue;
                 }
@@ -92,10 +86,12 @@ fn answer(engines: &dyn SearchEngines, source: &str, ways: &[Way<'_>], query: &Q
     answer
 }
 
-/// Whether the source may be asked through another VPN. These are free interfaces with a limit for everyone, and a VPN is no way around that.
+/// Whether the source may be asked through another VPN. Those without a warning are free interfaces with a limit for everyone, and a VPN is no way around that.
 fn may_go_elsewhere(silent: &Silent) -> bool {
     let reason = silent.reason.to_lowercase();
-    blocked_for(silent).is_some() && !reason.contains("too many requests")
+    !is_warned(&silent.engine)
+        && blocked_for(silent).is_some()
+        && !reason.contains("too many requests")
 }
 
 /// The search as this source understands it best.
@@ -206,7 +202,7 @@ fn complete(known: &mut Hit, other: Hit) {
 mod tests {
     use std::sync::Mutex;
 
-    use riggy_domain::search::{SearchSettings, Work};
+    use riggy_domain::search::{AskFailure, Work};
 
     use super::*;
 
@@ -227,7 +223,10 @@ mod tests {
 
     impl<F: Fn(&str) -> Result<Found, AskFailure> + Send + Sync> SearchEngines for Fake<F> {
         fn ask(&self, _: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, AskFailure> {
-            let way = if way == Way::Direct { "direct" } else { "vpn" };
+            let way = match way {
+                Way::Direct => "direct",
+                Way::Vpn(file) => file,
+            };
             let asked = format!("{} {way}", engines[0]);
             self.1.lock().unwrap().push(asked);
             self.0(engines[0])
@@ -238,8 +237,16 @@ mod tests {
         fake: &Fake<F>,
         query: Query,
     ) -> Result<Found, Fault> {
+        searched_with(fake, &SearchSettings::default(), query)
+    }
+
+    fn searched_with<F: Fn(&str) -> Result<Found, AskFailure> + Send + Sync>(
+        fake: &Fake<F>,
+        settings: &SearchSettings,
+        query: Query,
+    ) -> Result<Found, Fault> {
         let vpn = VpnSettings {
-            files: vec!["proton.conf".into()],
+            files: vec!["vpn".into(), "other".into()],
             usage: VpnUse::WhenBlocked,
             ..VpnSettings::default()
         };
@@ -247,7 +254,7 @@ mod tests {
             scientific: true,
             ..query
         };
-        super::super::search(fake, &SearchSettings::default(), &vpn, &query)
+        super::super::search(fake, settings, &vpn, &query)
     }
 
     fn words(words: &str) -> Query {
@@ -317,11 +324,36 @@ mod tests {
         let all = [
             "arxiv direct",
             "crossref direct",
+            "crossref other",
             "crossref vpn",
             "openalex direct",
             "openlibrary direct",
         ];
         assert_eq!(asked, all);
+    }
+
+    #[test]
+    fn a_source_with_a_warning_has_only_its_own_way() {
+        let mut settings = SearchSettings::default();
+        for source in riggy_domain::search::SOURCES {
+            settings.set(source.name, source.warning.is_some());
+        }
+        settings
+            .ways
+            .insert("Semantic Scholar".into(), "other".into());
+        settings.ways.insert("PubMed".into(), "gone".into());
+        let fake = Fake(
+            |source: &str| Ok(silence(source, "access denied")),
+            Mutex::default(),
+        );
+        let fault = searched_with(&fake, &settings, words("load")).unwrap_err();
+        assert!(
+            matches!(&fault, Fault::Unanswered(reason) if reason.contains("PubMed (the VPN chosen")),
+            "{fault}"
+        );
+        let mut asked = fake.1.into_inner().unwrap();
+        asked.sort();
+        assert_eq!(asked, ["google scholar direct", "semantic scholar other"]);
     }
 
     #[test]

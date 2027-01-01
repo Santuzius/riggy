@@ -1,8 +1,10 @@
 //! Searching the web: what an agent asks for, which search engines get it, and what comes back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+
+use crate::vpn::{VpnSettings, VpnUse, Way};
 
 /// A search engine that Riggy can ask.
 #[derive(Debug, PartialEq, Eq)]
@@ -13,24 +15,53 @@ pub struct Engine {
     pub keys: &'static [&'static str],
     /// It is asked every time and on from the start. The others are only for users who want them, and are asked when the first find little.
     pub is_first: bool,
+    /// What speaks against asking it, for the user to decide. Such an engine is off from the start, and asked only in the one way that the user has chosen for it.
+    pub warning: Option<&'static str>,
 }
 
 /// Every search engine there is a choice of, those first that are asked first. Brave is none of them: since November 2026 it hides most addresses from programs.
 pub const ENGINES: [Engine; 6] = [
     engine("Google", &["google cse"], true),
     engine("DuckDuckGo", &["duckduckgo web", "duckduckgo"], true),
-    engine("Mojeek", &["mojeek"], false),
-    engine("Startpage", &["startpage"], false),
     engine("Qwant", &["qwant"], false),
-    engine("Yahoo", &["yahoo"], false),
+    warned(
+        "Mojeek",
+        &["mojeek"],
+        "Its terms allow programs only with its permission or its API. Riggy has neither",
+    ),
+    warned(
+        "Startpage",
+        &["startpage"],
+        "Its terms forbid automated searches",
+    ),
+    warned(
+        "Yahoo",
+        &["yahoo"],
+        "Its terms allow programs only with its permission. Riggy has none",
+    ),
 ];
 
-/// The sources of a scientific search, which are all asked every time. Google Scholar blocks programs, Semantic Scholar's `robots.txt` keeps them out, and PubMed sorts by date instead of by what fits.
-pub const SOURCES: [Engine; 4] = [
+/// The sources of a scientific search, which are all asked every time.
+pub const SOURCES: [Engine; 7] = [
     engine("OpenAlex", &["openalex"], true),
     engine("Crossref", &["crossref"], true),
     engine("arXiv", &[ARXIV], true),
     engine("Open Library", &[OPEN_LIBRARY], true),
+    warned(
+        "Google Scholar",
+        &["google scholar"],
+        "Its robots.txt keeps programs out, and it mostly blocks them",
+    ),
+    warned(
+        "Semantic Scholar",
+        &["semantic scholar"],
+        "Its robots.txt keeps programs away from the address that Riggy asks",
+    ),
+    warned(
+        "PubMed",
+        &["pubmed"],
+        "Allows programs, but knows only medicine and biology, and its newest papers come first instead of the best",
+    ),
 ];
 
 /// As SearXNG calls the two sources that need more care than the others.
@@ -42,13 +73,35 @@ const fn engine(name: &'static str, keys: &'static [&'static str], is_first: boo
         name,
         keys,
         is_first,
+        warning: None,
     }
+}
+
+const fn warned(
+    name: &'static str,
+    keys: &'static [&'static str],
+    warning: &'static str,
+) -> Engine {
+    Engine {
+        name,
+        keys,
+        is_first: false,
+        warning: Some(warning),
+    }
+}
+
+fn all_engines() -> impl Iterator<Item = &'static Engine> {
+    ENGINES.iter().chain(&SOURCES)
+}
+
+/// Whether what SearXNG calls `key` belongs to an engine with a warning.
+pub fn is_warned(key: &str) -> bool {
+    all_engines().any(|engine| engine.warning.is_some() && engine.keys.contains(&key))
 }
 
 /// The name people know for what SearXNG calls `key`.
 pub fn known_name(key: &str) -> &str {
-    let mut engines = ENGINES.iter().chain(&SOURCES);
-    let engine = engines.find(|engine| engine.keys.contains(&key));
+    let engine = all_engines().find(|engine| engine.keys.contains(&key));
     engine.map_or(key, |engine| engine.name)
 }
 
@@ -56,14 +109,18 @@ pub fn known_name(key: &str) -> &str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
-    /// The names of those that get nothing.
+    /// The names of those that get nothing. Engines with a warning are not among them.
     pub without: BTreeSet<String>,
+    /// The names of the engines with a warning that the user has switched on all the same.
+    pub despite_warning: BTreeSet<String>,
     /// Riggy looks for a new version of the program behind it by itself.
     pub updates: bool,
     /// The user can search too, on SearXNG's own page in the browser.
     pub in_browser: bool,
     /// Where that page is on this computer.
     pub port: u16,
+    /// Through which VPN an engine with a warning is asked, by its WireGuard file. Those that are not named are asked directly.
+    pub ways: BTreeMap<String, String>,
 }
 
 impl Default for SearchSettings {
@@ -71,12 +128,14 @@ impl Default for SearchSettings {
         Self {
             without: ENGINES
                 .iter()
-                .filter(|engine| !engine.is_first)
+                .filter(|engine| !engine.is_first && engine.warning.is_none())
                 .map(|engine| engine.name.into())
                 .collect(),
+            despite_warning: BTreeSet::new(),
             updates: false,
             in_browser: false,
             port: 8888,
+            ways: BTreeMap::new(),
         }
     }
 }
@@ -88,26 +147,51 @@ impl SearchSettings {
     }
 
     pub fn uses(&self, engine: &str) -> bool {
-        !self.without.contains(engine)
-    }
-
-    pub fn set(&mut self, engine: &str, on: bool) {
-        if on {
-            self.without.remove(engine);
-        } else {
-            self.without.insert(engine.into());
+        match has_warning(engine) {
+            true => self.despite_warning.contains(engine),
+            false => !self.without.contains(engine),
         }
     }
 
-    /// The keys of the sources for a scientific search.
-    pub fn sources(&self) -> Vec<&'static str> {
-        let used = SOURCES.iter().filter(|source| self.uses(source.name));
-        used.flat_map(|source| source.keys).copied().collect()
+    pub fn set(&mut self, engine: &str, on: bool) {
+        let (names, is_in) = match has_warning(engine) {
+            true => (&mut self.despite_warning, on),
+            false => (&mut self.without, !on),
+        };
+        if is_in {
+            names.insert(engine.into());
+        } else {
+            names.remove(engine);
+        }
     }
 
-    /// The keys of the engines to ask first, and of those to ask when these find little.
+    /// The only way in which this engine with a warning is asked. None if the user has taken out the VPN they had chosen for it: nothing else takes its place.
+    pub fn way<'a>(&'a self, engine: &str, vpn: &'a VpnSettings) -> Option<Way<'a>> {
+        let files = vpn.files();
+        let chosen = self.ways.get(engine).map(|file| file.trim());
+        match chosen {
+            Some(file) => files.contains(&file).then_some(Way::Vpn(file)),
+            None if vpn.usage == VpnUse::Always => files.first().map(|file| Way::Vpn(file)),
+            None => Some(Way::Direct),
+        }
+    }
+
+    /// The sources for a scientific search.
+    pub fn sources(&self) -> Vec<&'static Engine> {
+        let used = SOURCES.iter().filter(|source| self.uses(source.name));
+        used.collect()
+    }
+
+    /// The engines with a warning that the user has switched on.
+    pub fn warned(&self) -> Vec<&'static Engine> {
+        let warned = ENGINES.iter().filter(|engine| engine.warning.is_some());
+        warned.filter(|engine| self.uses(engine.name)).collect()
+    }
+
+    /// The keys of the engines without a warning: of those to ask first, and of those to ask when these find little.
     pub fn keys(&self) -> (Vec<&'static str>, Vec<&'static str>) {
-        let used = ENGINES.iter().filter(|engine| self.uses(engine.name));
+        let used = ENGINES.iter().filter(|engine| engine.warning.is_none());
+        let used = used.filter(|engine| self.uses(engine.name));
         let (first, others): (Vec<_>, Vec<_>) = used.partition(|engine| engine.is_first);
         let keys = |engines: Vec<&Engine>| {
             let keys = engines.iter().flat_map(|engine| engine.keys);
@@ -118,6 +202,10 @@ impl SearchSettings {
             both => both,
         }
     }
+}
+
+fn has_warning(name: &str) -> bool {
+    all_engines().any(|engine| engine.name == name && engine.warning.is_some())
 }
 
 /// Whether the page on which the user can search is there.
@@ -278,9 +366,9 @@ mod tests {
         let mut settings = SearchSettings::default();
         let usual = ["google cse", "duckduckgo web", "duckduckgo"];
         assert_eq!(settings.keys(), (usual.into(), Vec::new()));
-        settings.set("Mojeek", true);
+        settings.set("Qwant", true);
         let (_, others) = settings.keys();
-        assert_eq!(others, ["mojeek"]);
+        assert_eq!(others, ["qwant"]);
         settings.set("Google", false);
         assert!(!settings.uses("Google"));
         assert!(!settings.keys().0.contains(&"google cse"));
@@ -291,5 +379,41 @@ mod tests {
         assert_eq!(settings.keys(), (others, Vec::new()));
         settings.set("Google", true);
         assert_eq!(settings.keys().0, ["google cse"]);
+    }
+
+    #[test]
+    fn an_engine_with_a_warning_is_on_only_if_the_user_wants_it() {
+        let mut settings = SearchSettings {
+            without: BTreeSet::new(),
+            ..SearchSettings::default()
+        };
+        for engine in all_engines() {
+            assert_eq!(settings.uses(engine.name), engine.warning.is_none());
+        }
+        settings.set("Startpage", true);
+        settings.set("PubMed", true);
+        assert_eq!(settings.warned(), [&ENGINES[4]]);
+        assert!(!settings.keys().1.contains(&"startpage"));
+        assert_eq!(settings.sources().last().unwrap().name, "PubMed");
+        settings.set("Startpage", false);
+        assert!(settings.warned().is_empty());
+    }
+
+    #[test]
+    fn an_engine_with_a_warning_has_one_way() {
+        let mut settings = SearchSettings::default();
+        let mut vpn = VpnSettings {
+            files: vec!["a.conf".into(), " b.conf ".into()],
+            usage: VpnUse::WhenBlocked,
+            ..VpnSettings::default()
+        };
+        assert_eq!(settings.way("Yahoo", &vpn), Some(Way::Direct));
+        settings.ways.insert("Yahoo".into(), "b.conf".into());
+        assert_eq!(settings.way("Yahoo", &vpn), Some(Way::Vpn("b.conf")));
+        vpn.usage = VpnUse::Always;
+        assert_eq!(settings.way("Yahoo", &vpn), Some(Way::Vpn("b.conf")));
+        assert_eq!(settings.way("Mojeek", &vpn), Some(Way::Vpn("a.conf")));
+        vpn.files.pop();
+        assert_eq!(settings.way("Yahoo", &vpn), None);
     }
 }

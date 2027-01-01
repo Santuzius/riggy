@@ -1,5 +1,6 @@
 //! Searching the web with several search engines at once.
 
+mod chosen;
 mod scientific;
 
 use std::collections::HashSet;
@@ -35,12 +36,15 @@ pub fn search(
             "There is nothing to search for: `words` is empty.".into(),
         ));
     }
-    let sources = settings.sources();
-    let (first, others) = match query.scientific {
-        true => (sources, Vec::new()),
-        false => settings.keys(),
+    let (first, others) = settings.keys();
+    let warned = settings.warned();
+    // Without these only engines are left that have a way of their own.
+    let has_usual = !first.is_empty();
+    let is_off = match query.scientific {
+        true => settings.sources().is_empty(),
+        false => !has_usual && warned.is_empty(),
     };
-    if first.is_empty() {
+    if is_off {
         return Err(Fault::Asked(
             "All search engines are switched off in Riggy's settings.".into(),
         ));
@@ -71,7 +75,7 @@ pub fn search(
                 "A scientific search goes with neither `website` nor `period`.".into(),
             ));
         }
-        return scientific::search(engines, &first, vpn, &ways, &asked);
+        return scientific::search(engines, settings, vpn, &ways, &asked);
     }
     let host = website.as_deref().map(host);
     let mut found = Found::default();
@@ -113,12 +117,18 @@ pub fn search(
             }
         }
     }
+    if found.hits.len() < FEW {
+        for answer in chosen::ask_all(engines, &warned, settings, vpn, &asked) {
+            add(&mut found, answer.hits, host.as_deref());
+            found.silent.extend(answer.silent);
+        }
+    }
     found.hits.truncate(MOST);
     if !found.hits.is_empty() {
         return Ok(found);
     }
     let no_way = broken.len() + busy.len() == ways.len();
-    let Some(mut reason) = trouble(&found.silent, is_always, no_way) else {
+    let Some(mut reason) = trouble(&found.silent, is_always || !has_usual, no_way) else {
         return Ok(found);
     };
     for (file, fault) in &broken {
@@ -133,13 +143,13 @@ pub fn search(
     let has_asked = broken.len() + busy.len() < files.len();
     if is_always {
         reason += " The user wants Riggy to search only through a VPN.";
-    } else if ways.len() > 1 && has_asked {
+    } else if has_usual && ways.len() > 1 && has_asked {
         reason += " They do not answer through the user's VPN either.";
     }
     if let Some(minutes) = wait(&found.silent) {
         reason += &format!(" The same search may work again in about {minutes} minutes.");
     }
-    let can_ask = vpn.usage == VpnUse::Ask && !query.through_vpn && !files.is_empty();
+    let can_ask = has_usual && vpn.usage == VpnUse::Ask && !query.through_vpn && !files.is_empty();
     Err(match can_ask {
         true => Fault::NeedsVpn(reason),
         false => Fault::Unanswered(reason),
@@ -253,12 +263,12 @@ fn wait(silent: &[Silent]) -> Option<u32> {
     silent.iter().filter_map(blocked_for).min()
 }
 
-/// Which engines do not answer, and why, if that is the reason for finding nothing. Through a VPN alone, every reason counts, and also that no VPN works.
-fn trouble(silent: &[Silent], is_always: bool, has_no_way: bool) -> Option<String> {
+/// Which engines do not answer, and why, if that is the reason for finding nothing. Where there is only one kind of way, every reason counts, and also that no VPN works.
+fn trouble(silent: &[Silent], every_counts: bool, has_no_way: bool) -> Option<String> {
     if has_no_way {
         return Some("The search does not work.".into());
     }
-    let counts = |engine: &&Silent| is_always || blocked_for(engine).is_some();
+    let counts = |engine: &&Silent| every_counts || blocked_for(engine).is_some();
     // Some are asked in two ways.
     let mut known = HashSet::new();
     let names = silent.iter().filter(counts).filter_map(|engine| {
@@ -406,10 +416,9 @@ mod tests {
             Ok(pages(&["https://a"])),
             Err(AskFailure::Other("gone".into())),
         ]);
-        assert_eq!(
-            half.searched(words("riggy")).unwrap(),
-            pages(&["https://a"])
-        );
+        let found = half.searched(words("riggy")).unwrap();
+        assert_eq!(found.hits, pages(&["https://a"]).hits);
+        assert_eq!(found.silent[0].reason, "gone");
     }
 
     #[test]
@@ -484,6 +493,46 @@ mod tests {
         // Nothing found is an answer too.
         let fake = Fake::with([Ok(blocked("parsing error")), Ok(Found::default())]);
         assert_eq!(fake.searched(words("riggy")).unwrap().hits, []);
+    }
+
+    #[test]
+    fn an_engine_with_a_warning_is_asked_only_in_its_own_way() {
+        let mut settings = SearchSettings::default();
+        for engine in riggy_domain::search::ENGINES {
+            settings.set(engine.name, engine.name == "Startpage");
+        }
+        let agreed = Query {
+            through_vpn: true,
+            ..words("riggy")
+        };
+        // After a block no other way is tried, whatever the user allows for the other engines.
+        let mut silent = blocked("CAPTCHA");
+        silent.silent[0].engine = "startpage".into();
+        for (usage, query) in [
+            (VpnUse::Ask, words("riggy")),
+            (VpnUse::Ask, agreed),
+            (VpnUse::WhenBlocked, words("riggy")),
+        ] {
+            let fake = Fake::with([Ok(silent.clone())]);
+            let fault = search(&fake, &settings, &vpn(usage), &query).unwrap_err();
+            let Fault::Unanswered(reason) = fault else {
+                panic!("a VPN is not offered for it");
+            };
+            assert!(reason.contains("Startpage (CAPTCHA)"), "{reason}");
+            assert!(!reason.contains("either"), "{reason}");
+            assert!(fake.vpns.lock().unwrap().is_empty());
+        }
+        settings.ways.insert("Startpage".into(), "~/b.conf".into());
+        let vpn = vpn(VpnUse::WhenBlocked);
+        // It waits for its own VPN, and takes no other.
+        let fake = Fake::with([Err(AskFailure::Busy), Ok(pages(&FIVE))]);
+        let found = search(&fake, &settings, &vpn, &words("riggy")).unwrap();
+        assert_eq!(found, pages(&FIVE));
+        assert_eq!(*fake.vpns.lock().unwrap(), ["~/b.conf", "~/b.conf"]);
+        let fake = Fake::with([Err("expired".into())]);
+        let fault = search(&fake, &settings, &vpn, &words("riggy")).unwrap_err();
+        assert!(fault.to_string().contains("\"b\" does not work: expired"));
+        assert_eq!(fake.times(), 1);
     }
 
     fn vpn(usage: VpnUse) -> VpnSettings {
