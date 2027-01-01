@@ -4,7 +4,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, Os};
 use godot::obj::{NewAlloc, Singleton};
 use riggy_domain::messages::{McpServer, Request};
-use riggy_domain::search::{ENGINES, PageState};
+use riggy_domain::search::{ENGINES, PageState, SOURCES};
 
 use super::fetching::{Part, fetching};
 use super::setup::{agents, finding};
@@ -52,6 +52,17 @@ pub fn page(desk: SharedDesk) -> Page {
             hint,
             |settings| settings.search.uses(engine.name),
             |settings, on| settings.search.set(engine.name, on),
+        );
+    }
+
+    page.group("Papers and books for your AI agents");
+    page.group_while(is_on);
+    for source in &SOURCES {
+        page.switch_for(
+            source.name,
+            "Asked when an agent searches for something scientific",
+            |settings| settings.search.uses(source.name),
+            |settings, on| settings.search.set(source.name, on),
         );
     }
 

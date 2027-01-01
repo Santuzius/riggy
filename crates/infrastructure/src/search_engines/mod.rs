@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{AskFailure, ENGINES, Found, Query};
+use riggy_domain::search::{ARXIV, AskFailure, ENGINES, Found, Query, SOURCES};
 use riggy_domain::vpn::Way;
 use serde_json::json;
 
@@ -33,6 +33,8 @@ const START_LIMIT: Duration = Duration::from_secs(30);
 const START_WATCH: Duration = Duration::from_millis(50);
 /// How long a search waits for other searches to finish before it tries another VPN.
 const CHANGE_WAIT: Duration = Duration::from_secs(2);
+/// arXiv wants at most one request in this time, over one connection, from all programs of a user together: <https://info.arxiv.org/help/api/tou.html>.
+const ARXIV_PAUSE: Duration = Duration::from_secs(3);
 /// It ends when nobody has searched for this long.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
@@ -70,6 +72,8 @@ pub struct SearxNg {
     /// Whether the user searches with it too.
     in_browser: AtomicBool,
     shared: Arc<Shared>,
+    /// When arXiv has answered last. Whoever asks it holds this meanwhile, so the others wait.
+    arxiv: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -110,7 +114,17 @@ impl SearxNg {
             idle: IDLE,
             in_browser: AtomicBool::new(false),
             shared: Arc::default(),
+            arxiv: Mutex::default(),
         }
+    }
+
+    /// Waits until arXiv may be asked again, and keeps others from it until the answer is there.
+    fn turn_at_arxiv(&self) -> Turn<'_> {
+        let last = self.arxiv.lock().unwrap();
+        if let Some(last) = *last {
+            std::thread::sleep(ARXIV_PAUSE.saturating_sub(last.elapsed()));
+        }
+        Turn(last)
     }
 
     fn socket(&self) -> PathBuf {
@@ -227,8 +241,18 @@ impl SearxNg {
     }
 }
 
+/// The right to ask arXiv, until this is gone.
+struct Turn<'a>(MutexGuard<'a, Option<Instant>>);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0 = Some(Instant::now());
+    }
+}
+
 impl SearchEngines for SearxNg {
     fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, AskFailure> {
+        let _turn = engines.contains(&ARXIV).then(|| self.turn_at_arxiv());
         let Way::Vpn(file) = way else {
             let _use = self.used()?;
             return Ok(client::ask(&self.socket(), query, engines)?);
@@ -356,9 +380,15 @@ const NOBODY: &str = "riggy nobody";
 const THROUGH_VPN: &str = " through vpn ";
 /// The first connection takes longer than SearXNG waits otherwise, in seconds.
 const VPN_PATIENCE: u32 = 8;
+/// The same for the scientific sources, some of which are slow at times.
+const SOURCE_PATIENCE: u32 = 12;
 
 fn through_vpn(key: &str, vpn: usize) -> String {
     format!("{key}{THROUGH_VPN}{vpn}")
+}
+
+fn is_source(key: &str) -> bool {
+    SOURCES.iter().any(|source| source.keys.contains(&key))
 }
 
 /// SearXNG's settings for the engine `key` when it is asked through this VPN. Its own list, from which they come, knows each engine only once.
@@ -369,7 +399,7 @@ fn engine_through_vpn(key: &str, vpn: usize, address: &str) -> serde_json::Value
         "shortcut": format!("riggyvpn{vpn}{}", key.replace(' ', "")),
         "categories": ["general", "web"],
         "disabled": true,
-        "timeout": VPN_PATIENCE,
+        "timeout": if is_source(key) { SOURCE_PATIENCE } else { VPN_PATIENCE },
         "proxies": { "all://": address },
     });
     match key {
@@ -382,14 +412,21 @@ fn engine_through_vpn(key: &str, vpn: usize, address: &str) -> serde_json::Value
 
 /// SearXNG's settings. Agents name the engines that they ask, so none of them has to be on. It knows others only if the user searches with it too; then the usual ones are on, and the user chooses on SearXNG's own page, which keeps the choice in the browser.
 fn settings_text(in_browser: bool, vpns: &[(PathBuf, String)]) -> Result<String, String> {
-    let keys = ENGINES.iter().flat_map(|engine| engine.keys);
+    let keys = ENGINES.iter().chain(&SOURCES);
+    let keys = keys.flat_map(|engine| engine.keys);
     let keys: Vec<_> = keys.collect();
     let mut engines: Vec<_> = keys
         .iter()
-        .map(|key| match in_browser {
+        .map(|key| {
             // Some have been taken out by SearXNG itself.
-            true => json!({ "name": key, "inactive": false }),
-            false => json!({ "name": key, "disabled": true, "inactive": false }),
+            let mut engine = json!({ "name": key, "inactive": false });
+            if !in_browser {
+                engine["disabled"] = true.into();
+            }
+            if is_source(key) {
+                engine["timeout"] = SOURCE_PATIENCE.into();
+            }
+            engine
         })
         .collect();
     engines.push(
@@ -468,6 +505,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
             idle: IDLE,
             in_browser: AtomicBool::new(false),
             shared: Arc::default(),
+            arxiv: Mutex::default(),
         }
     }
 
@@ -506,6 +544,19 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
+        std::fs::remove_dir_all(searxng.folder).unwrap();
+    }
+
+    #[test]
+    fn arxiv_gets_its_pause() {
+        let searxng = searxng("search-arxiv", None);
+        let since = Instant::now();
+        drop(searxng.turn_at_arxiv());
+        assert!(since.elapsed() < ARXIV_PAUSE);
+        *searxng.arxiv.lock().unwrap() = Instant::now().checked_sub(ARXIV_PAUSE * 9 / 10);
+        let since = Instant::now();
+        drop(searxng.turn_at_arxiv());
+        assert!(since.elapsed() >= ARXIV_PAUSE / 20);
         std::fs::remove_dir_all(searxng.folder).unwrap();
     }
 

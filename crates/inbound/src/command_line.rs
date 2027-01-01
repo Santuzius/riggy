@@ -20,6 +20,7 @@ pub const USAGE: &str = r#"Usage:
   riggy settings                       open the settings
   riggy browse [URL]                   bring the browser of the agents to the front, with URL in a new tab if given
   riggy search "WORDS" [in LANGUAGE]   search the web and print what was found, for example: riggy search "Wärmepumpe" in German
+  riggy search scientific "WORDS"      search for papers and books only
   riggy search "WORDS" through VPN     ask search engines that block this computer through the VPN from the settings
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
   riggy "AGENT" appear                 wake and show the Riggy of Claude Code, Codex or OpenCode
@@ -182,6 +183,11 @@ fn browse(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> 
 
 fn search(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut words: Vec<_> = args.collect();
+    // Alone it is a word like any other.
+    let scientific = words.len() > 1 && words[0] == "scientific";
+    if scientific {
+        words.remove(0);
+    }
     let through_vpn = matches!(words.as_slice(), [.., through, vpn] if through == "through" && vpn.eq_ignore_ascii_case("vpn"));
     if through_vpn {
         words.truncate(words.len() - 2);
@@ -196,6 +202,7 @@ fn search(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     Ok(Invocation::Search(Query {
         words: words.join(" "),
         language: language.map(|language| language.code().into()),
+        scientific,
         through_vpn,
         ..Query::default()
     }))
@@ -476,6 +483,12 @@ mod tests {
             (query.words.as_str(), query.language.as_deref()),
             ("heat pump", Some("de"))
         );
+        let Ok(Invocation::Search(query)) = parsed("riggy search scientific heat pump in German")
+        else {
+            panic!("it is a search");
+        };
+        assert!(query.scientific);
+        assert_eq!(query.words, "heat pump");
         assert!(parsed("riggy search through VPN").is_err());
         assert!(parsed("riggy search").is_err());
         assert!(parsed("riggy search in German").is_err());

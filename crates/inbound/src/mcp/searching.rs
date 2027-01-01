@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{Fault, Found, Period, Query};
+use riggy_domain::search::{Fault, Found, Period, Query, Work};
 use riggy_services::search::search;
 use serde_json::{Value, json};
 
@@ -17,6 +17,10 @@ const UNANSWERED: &str = include_str!("unanswered.md");
 const NEEDS_VPN: &str = include_str!("needs_vpn.md");
 /// The longest excerpt of a page, in characters.
 const EXCERPT: usize = 400;
+/// The most authors that are named of a paper.
+const AUTHORS: usize = 4;
+/// The longest name of a journal, in characters: some authors write a whole reference there.
+const JOURNAL: usize = 120;
 
 pub struct Searching<'a> {
     agent: Agent<'a>,
@@ -108,6 +112,7 @@ fn tool() -> Value {
                 "language": { "type": "string", "description": "Only pages in this language, as a code such as `de`. Without it, all languages." },
                 "website": { "type": "string", "description": "Only pages of this website, for example `github.com`." },
                 "period": { "type": "string", "enum": Period::ALL.map(Period::name), "description": "Only pages from the last day, week, month or year." },
+                "scientific": { "type": "boolean", "description": "Only scientific papers and books, with authors, year, journal and DOI. Not together with `website` or `period`." },
                 "through_vpn": { "type": "boolean", "description": "Ask search engines that block this computer through the user's VPN. Only after this tool has told you to ask the user for it and they have agreed." },
             },
             "required": ["words"],
@@ -135,6 +140,7 @@ fn query(arguments: &Value) -> Result<Query, String> {
         language: given("language").map(Into::into),
         website: given("website").map(Into::into),
         period: period.transpose()?,
+        scientific: arguments["scientific"] == true,
         through_vpn: arguments["through_vpn"] == true,
     })
 }
@@ -146,8 +152,16 @@ pub fn listed(found: &Found, query: &Query) -> String {
     }
     let hits = found.hits.iter().enumerate().map(|(number, hit)| {
         let mut lines = vec![format!("{}. {}", number + 1, hit.title), hit.url.clone()];
+        let date = match &hit.work {
+            Some(work) => {
+                lines.extend(described(work, hit.date.as_deref()));
+                lines.extend(work.pdf.iter().map(|pdf| format!("PDF: {pdf}")));
+                &None
+            }
+            None => &hit.date,
+        };
         let excerpt: String = hit.excerpt.chars().take(EXCERPT).collect();
-        match (&hit.date, excerpt.is_empty()) {
+        match (date, excerpt.is_empty()) {
             (Some(date), true) => lines.push(date.clone()),
             (Some(date), false) => lines.push(format!("{date}: {excerpt}")),
             (None, false) => lines.push(excerpt),
@@ -158,10 +172,26 @@ pub fn listed(found: &Found, query: &Query) -> String {
     hits.collect::<Vec<_>>().join("\n\n")
 }
 
+/// Who has written a paper or a book, when and where, in one line.
+fn described(work: &Work, date: Option<&str>) -> Option<String> {
+    let mut parts = Vec::new();
+    match work.authors.as_slice() {
+        [] => {}
+        few if few.len() <= AUTHORS => parts.push(few.join(", ")),
+        many => parts.push(format!("{} and others", many[..AUTHORS].join(", "))),
+    }
+    parts.extend(date.and_then(|date| date.get(..4)).map(Into::into));
+    let journal = work.journal.as_ref();
+    parts.extend(journal.map(|journal| journal.chars().take(JOURNAL).collect()));
+    parts.extend(work.kind.clone());
+    parts.extend(work.doi.as_ref().map(|doi| format!("DOI {doi}")));
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
 /// The help of `riggy mcp search`.
 pub fn help() -> String {
     format!(
-        "riggy mcp search: MCP server (stdio) with the tool `search(words, language?, website?, period?, through_vpn?)`, which finds web pages with several search engines.\n\nUsage: riggy mcp search [--help]\n\n# Instructions for the agent\n\n{SEARCHING}"
+        "riggy mcp search: MCP server (stdio) with the tool `search(words, language?, website?, period?, scientific?, through_vpn?)`, which finds web pages with several search engines.\n\nUsage: riggy mcp search [--help]\n\n# Instructions for the agent\n\n{SEARCHING}"
     )
 }
 
@@ -190,6 +220,7 @@ mod tests {
                 url: "https://example.org/riggy".into(),
                 excerpt: "A small drone.".into(),
                 date: Some("2026-12-31".into()),
+                work: None,
             };
             Ok(Found {
                 hits: vec![hit],
@@ -246,6 +277,32 @@ mod tests {
         assert_eq!(asked[0].language.as_deref(), Some("de"));
         assert_eq!(asked[0].period, Some(Period::Week));
         assert_eq!(answers[3]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn a_paper_is_listed_with_its_authors_and_doi() {
+        let work = Work {
+            authors: ["A", "B", "C", "D", "E"].map(Into::into).into(),
+            journal: Some("Statistics".into()),
+            doi: Some("10.1/x".into()),
+            pdf: Some("https://example.org/x.pdf".into()),
+            ..Work::default()
+        };
+        let hit = Hit {
+            title: "MMCTest".into(),
+            url: "https://doi.org/10.1/x".into(),
+            excerpt: "Tests.".into(),
+            date: Some("2014-04-01".into()),
+            work: Some(work),
+        };
+        let found = Found {
+            hits: vec![hit],
+            silent: Vec::new(),
+        };
+        assert_eq!(
+            listed(&found, &Query::default()),
+            "1. MMCTest\n   https://doi.org/10.1/x\n   A, B, C, D and others · 2014 · Statistics · DOI 10.1/x\n   PDF: https://example.org/x.pdf\n   Tests."
+        );
     }
 
     /// Does not answer.

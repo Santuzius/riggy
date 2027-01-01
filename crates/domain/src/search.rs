@@ -25,6 +25,18 @@ pub const ENGINES: [Engine; 6] = [
     engine("Yahoo", &["yahoo"], false),
 ];
 
+/// The sources of a scientific search, which are all asked every time. Google Scholar blocks programs, Semantic Scholar's `robots.txt` keeps them out, and PubMed sorts by date instead of by what fits.
+pub const SOURCES: [Engine; 4] = [
+    engine("OpenAlex", &["openalex"], true),
+    engine("Crossref", &["crossref"], true),
+    engine("arXiv", &[ARXIV], true),
+    engine("Open Library", &[OPEN_LIBRARY], true),
+];
+
+/// As SearXNG calls the two sources that need more care than the others.
+pub const ARXIV: &str = "arxiv";
+pub const OPEN_LIBRARY: &str = "openlibrary";
+
 const fn engine(name: &'static str, keys: &'static [&'static str], is_first: bool) -> Engine {
     Engine {
         name,
@@ -35,7 +47,8 @@ const fn engine(name: &'static str, keys: &'static [&'static str], is_first: boo
 
 /// The name people know for what SearXNG calls `key`.
 pub fn known_name(key: &str) -> &str {
-    let engine = ENGINES.iter().find(|engine| engine.keys.contains(&key));
+    let mut engines = ENGINES.iter().chain(&SOURCES);
+    let engine = engines.find(|engine| engine.keys.contains(&key));
     engine.map_or(key, |engine| engine.name)
 }
 
@@ -84,6 +97,12 @@ impl SearchSettings {
         } else {
             self.without.insert(engine.into());
         }
+    }
+
+    /// The keys of the sources for a scientific search.
+    pub fn sources(&self) -> Vec<&'static str> {
+        let used = SOURCES.iter().filter(|source| self.uses(source.name));
+        used.flat_map(|source| source.keys).copied().collect()
     }
 
     /// The keys of the engines to ask first, and of those to ask when these find little.
@@ -151,6 +170,9 @@ pub struct Query {
     pub website: Option<String>,
     /// Only pages from this time until now.
     pub period: Option<Period>,
+    /// Only papers and books, from sources of their own.
+    #[serde(default)]
+    pub scientific: bool,
     /// The user has agreed that engines which block this computer are asked through their VPNs.
     #[serde(default)]
     pub through_vpn: bool,
@@ -191,6 +213,21 @@ pub struct Hit {
     pub excerpt: String,
     /// The day it was published, if that is known.
     pub date: Option<String>,
+    /// More about it if it is a paper or a book.
+    pub work: Option<Work>,
+}
+
+/// What a scientific search knows about a paper or a book.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    pub authors: Vec<String>,
+    pub journal: Option<String>,
+    /// Without the address in front of it.
+    pub doi: Option<String>,
+    /// Such as "journal article" or "book".
+    pub kind: Option<String>,
+    /// Where its PDF file is, free to read.
+    pub pdf: Option<String>,
 }
 
 /// What the search engines have answered together.

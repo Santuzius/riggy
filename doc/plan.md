@@ -8,13 +8,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Scientific search** (user, 2027-01-01): `search` gets the choice "scientific", for papers and books, in place of the arXiv container
-	- [ ] Through the engines SearXNG has already: arXiv, Semantic Scholar, PubMed, Google Scholar, Crossref (books too), OpenAlex, Open Library. Each is tried with real searches first, and only those that do well are on. Never Library Genesis, Z-Library or Anna's Archive.
-	- [ ] Results with authors, year, journal and DOI; through the user's VPN like any search
-	- [ ] arXiv's pause of three seconds, which its engine in SearXNG does not mention
-	- [ ] The line on arXiv in `reading.md` names the new choice instead of arXiv's interface
-	- [ ] Once the next pre-release is installed: the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead
-2. [ ] **Virtual desktop**: `riggy-desktop`, off by default
+1. [ ] **Virtual desktop**: `riggy-desktop`, off by default
 	- [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen.
 	- [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one: a finished MCP server (MIT licence, one program of 5 MB), which needs KDE Plasma 6
 	- [ ] One desktop per agent, without sound, which ends with its agent
@@ -22,22 +16,22 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 	- [ ] Shots and clicking are the last option for an agent, after everything that works with text.
 	- [ ] Check: an agent uses a program with a window while nothing changes on the user's screen; afterwards nothing is left running.
 	- [ ] Afterwards the test session in `temp/2026-12-24_trials/` goes, and Riggy itself is tested on such a desktop.
-3. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
+2. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
 	- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 	- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans).
-4. [ ] **The room goes** for now: it costs much work and makes little easier.
+3. [ ] **The room goes** for now: it costs much work and makes little easier.
 	- [ ] Branch `archive/room` and tag `room-final`, protected like `archive/bevy` and `bevy-final`
 	- [ ] Out of code, build, settings, tray and documents. The AppImage gets about half as large.
 	- [ ] The mascots on the desktop and in the settings window stay as they are.
-5. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-6. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+4. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
+5. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-7. [ ] **Pre-release** with the window, after the user's approval
+6. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
@@ -45,6 +39,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 - [ ] Claude Code and Codex search with Riggy and not with their own search. Only if they do not: a switch in the setup that turns off `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions) and `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
 - [ ] Employees wait without asking their model, and suggest compacting between the parts of a task
 - [ ] How well DeepSeek in OpenCode does real tasks, and how much of the main agent's limit that saves
+- [ ] Scientific search, once the next pre-release is installed. Then the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead.
 - [ ] VPN: an agent asks first, then searches or reads a website that really blocks this computer; a real sign-in through a VPN
 - [ ] Clicking and typing by Riggy itself in the user's agent browser. Then Browser MCP goes, with its extension and everything that belongs to it.
 - [ ] The agent browser with Chrome, Edge and Brave

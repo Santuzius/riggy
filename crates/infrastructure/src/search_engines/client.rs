@@ -5,7 +5,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use riggy_domain::search::{Found, Hit, Period, Query, Silent};
+use riggy_domain::search::{Found, Hit, Period, Query, Silent, Work};
 use serde_json::Value;
 
 use super::NOBODY;
@@ -86,13 +86,14 @@ fn found(answer: &Value) -> Found {
     };
     let hits = list("results").into_iter().map(|hit| Hit {
         title: written(&hit["title"]),
-        url: written(&hit["url"]),
-        excerpt: written(&hit["content"]),
+        url: direct(&written(&hit["url"])),
+        excerpt: without_marks(&written(&hit["content"])),
         // Only the day of "2026-12-31T08:00:00".
         date: hit["publishedDate"]
             .as_str()
             .and_then(|date| date.get(..10))
             .map(Into::into),
+        work: (hit["template"] == "paper.html").then(|| work(&hit)),
     });
     let silent = list("unresponsive_engines")
         .into_iter()
@@ -104,6 +105,47 @@ fn found(answer: &Value) -> Found {
         hits: hits.filter(|hit| leads_somewhere(&hit.url)).collect(),
         silent: silent.collect(),
     }
+}
+
+/// The text without the marks that publishers leave in Crossref's abstracts, such as `<jats:p>`.
+fn without_marks(text: &str) -> String {
+    let mut parts = text.split("<jats:").flat_map(|part| part.split("</jats:"));
+    let start = parts.next().unwrap_or_default().to_owned();
+    let rest = parts.map(|part| part.split_once('>').map_or("", |(_, text)| text));
+    rest.fold(start, |text, part| text + part).trim().into()
+}
+
+/// What SearXNG adds to a paper or a book.
+fn work(hit: &Value) -> Work {
+    let written = |name: &str| {
+        let text = hit[name].as_str().unwrap_or_default().trim();
+        (!text.is_empty()).then(|| text.replace("&amp;", "&"))
+    };
+    let authors = hit["authors"].as_array().into_iter().flatten();
+    let authors = authors.filter_map(Value::as_str).map(str::trim);
+    // Some only lead to the same page again.
+    let is_new = |pdf: &String| hit["url"] != pdf.as_str() && !pdf.contains("://doi.org/");
+    Work {
+        authors: authors
+            .filter(|author| !author.is_empty())
+            .map(Into::into)
+            .collect(),
+        journal: written("journal"),
+        doi: written("doi"),
+        kind: written("type").map(|kind| match kind.as_str() {
+            "posted-content" => "preprint".into(),
+            _ => kind.replace('-', " "),
+        }),
+        pdf: written("pdf_url").filter(is_new),
+    }
+}
+
+/// The address without what SearXNG makes of some: it sends papers through oaDOI, and doubles a slash of Open Library.
+fn direct(address: &str) -> String {
+    address
+        .replacen("://oadoi.org/", "://doi.org/", 1)
+        .replacen("://openlibrary.org//", "://openlibrary.org/", 1)
+        .replacen("http://arxiv.org/", "https://arxiv.org/", 1)
 }
 
 /// Whether the address names a website. Google hides some from programs; SearXNG then makes `http:///go/v1/…` of them, which nobody can open.
@@ -126,6 +168,29 @@ mod tests {
         let hits = found(&answer).hits;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].title, "Riggy");
+    }
+
+    #[test]
+    fn a_paper_brings_more_than_a_page() {
+        let answer = serde_json::json!({ "results": [{
+            "template": "paper.html",
+            "title": "MMCTest",
+            "url": "https://oadoi.org/10.1111/sjos.12085",
+            "authors": ["Axel Gandy", " ", "Georg Hahn"],
+            "journal": "Statistics &amp; Computing",
+            "doi": "10.1111/sjos.12085",
+            "type": "posted-content",
+            "pdf_url": "https://doi.org/10.1111/sjos.12085",
+            "content": "<jats:title>Abstract</jats:title> <jats:p>For p < 0.05 we</jats:p>",
+        }] });
+        let hit = found(&answer).hits.remove(0);
+        assert_eq!(hit.url, "https://doi.org/10.1111/sjos.12085");
+        assert_eq!(hit.excerpt, "Abstract For p < 0.05 we");
+        let work = hit.work.unwrap();
+        assert_eq!(work.authors, ["Axel Gandy", "Georg Hahn"]);
+        assert_eq!(work.journal.as_deref(), Some("Statistics & Computing"));
+        assert_eq!(work.kind.as_deref(), Some("preprint"));
+        assert_eq!(work.pdf, None);
     }
 
     #[test]

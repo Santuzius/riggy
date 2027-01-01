@@ -99,13 +99,21 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `language` | only pages in this language, as a code such as `de`; without it all |
 | `website` | only pages of this website, with or without a path, such as `github.com`; `site:` among the words does the same |
 | `period` | only pages from the last `day`, `week`, `month` or `year` |
+| `scientific` | `true` for papers and books only, see below; goes with neither `website` nor `period` |
 | `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
 It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Mojeek, Startpage, Qwant and Yahoo are off from the start; those that the user switches on are asked too if the first two find fewer than 5 pages. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
-Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
+**Scientific search:** OpenAlex, Crossref, arXiv and Open Library are asked at the same time, each on its own. The best result of each comes first, then the second of each, 20 at most. What they know about the same work, by its DOI, is put together: authors, year, journal, kind, DOI, a PDF file that is free to read, and the beginning of the abstract.
 
-The user switches single search engines on and off on the page "Search"; `without` names those that are off:
+- arXiv gets at most one request every three seconds, as [its terms](https://info.arxiv.org/help/api/tou.html) want it, and is asked for all the words instead of any of them. Data sets are left out, as are books of Open Library whose title and authors contain fewer than half of the words.
+- OpenAlex gives each network [$0.10 a day without a key](https://help.openalex.org/api/authentication/), and a search costs $0.001: about 100 searches a day. After that the other three answer alone. A VPN is never used to get around such a limit, only if a source blocks this computer.
+- Not among them: Google Scholar blocks SearXNG, Semantic Scholar's [`robots.txt`](https://www.semanticscholar.org/robots.txt) closes the address that SearXNG asks, and PubMed's results come sorted by date instead of by what fits.
+- In the terminal: `riggy search scientific "WORDS"`.
+
+Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines and sources above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
+
+The user switches single search engines and scientific sources on and off on the page "Search"; `without` names those that are off:
 
 ```toml
 [servers]

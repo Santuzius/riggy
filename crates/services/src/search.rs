@@ -1,5 +1,7 @@
 //! Searching the web with several search engines at once.
 
+mod scientific;
+
 use std::collections::HashSet;
 
 use riggy_domain::ports::SearchEngines;
@@ -33,7 +35,11 @@ pub fn search(
             "There is nothing to search for: `words` is empty.".into(),
         ));
     }
-    let (first, others) = settings.keys();
+    let sources = settings.sources();
+    let (first, others) = match query.scientific {
+        true => (sources, Vec::new()),
+        false => settings.keys(),
+    };
     if first.is_empty() {
         return Err(Fault::Asked(
             "All search engines are switched off in Riggy's settings.".into(),
@@ -59,6 +65,14 @@ pub fn search(
         website: None,
         ..query.clone()
     };
+    if query.scientific {
+        if website.is_some() || query.period.is_some() {
+            return Err(Fault::Asked(
+                "A scientific search goes with neither `website` nor `period`.".into(),
+            ));
+        }
+        return scientific::search(engines, &first, vpn, &ways, &asked);
+    }
     let host = website.as_deref().map(host);
     let mut found = Found::default();
     // The VPNs that do not work, and why.
