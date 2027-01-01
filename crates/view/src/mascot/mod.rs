@@ -110,6 +110,8 @@ pub struct MascotWindow {
     agent: Option<AgentProgram>,
     /// The places of the mascots before it when it first appeared or its own place was reset.
     beside: Vec<MascotPlace>,
+    /// The message that the agent has sent last.
+    message: Option<u64>,
     speech: SpeechSettings,
     #[init(val = ServerState::Off)]
     server: ServerState,
@@ -379,19 +381,29 @@ impl Habitat for MascotWindow {
             already_playing: false,
         } = event
         {
-            bubble.say(spoken.clone(), program.as_deref());
+            let speaker = program
+                .as_deref()
+                .and_then(|name| speaker(self.agent, name));
+            bubble.say(spoken.clone(), speaker);
         }
     }
 
     fn present(&mut self, present: Option<&Present>) {
         let mut bubble = self.bubble.bind_mut();
+        bubble.take_note(present.and_then(|present| present.note.as_ref()));
+        // The agent's work can go on without a new message.
+        let message = present.map(|present| present.message);
+        let is_new = std::mem::replace(&mut self.message, message) != message;
         if let Some(present) = present.filter(|present| !present.known) {
+            if !is_new {
+                return;
+            }
             bubble.say(
                 Spoken {
                     agent: Some(present.session.id),
                     text: present.session.text.clone(),
                 },
-                Some(&present.session.name),
+                speaker(self.agent, &present.session.name),
             );
         } else {
             bubble.fall_silent();
@@ -416,6 +428,12 @@ impl Habitat for MascotWindow {
         let closed = self.bubble.bind_mut().closed().map(Request::Dismiss);
         mascot.into_iter().chain(closed).collect()
     }
+}
+
+/// The name that the bubble has to tell: that of an agent which borrows the Riggy of another one. `owner` is none for the first Riggy.
+fn speaker(owner: Option<AgentProgram>, name: &str) -> Option<&str> {
+    let owner = owner.unwrap_or(AgentProgram::ClaudeCode);
+    (AgentProgram::named(name) != Some(owner)).then_some(name)
 }
 
 #[godot_api]

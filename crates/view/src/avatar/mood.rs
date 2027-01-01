@@ -96,6 +96,7 @@ mod tests {
                 message: 1,
                 session,
                 preview: false,
+                note: None,
                 known,
             }),
             &mut Rng::with_seed(1),

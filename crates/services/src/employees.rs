@@ -1,6 +1,7 @@
 //! Agents that work for other agents. The user starts them, each in a conversation of its own; they register here, wait for tasks and report.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -58,9 +59,23 @@ pub struct About {
     pub thread: Option<String>,
 }
 
+/// How agents and the user tell tasks apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Title {
+    pub number: u32,
+    /// A few words of the agent that sends it, for the user.
+    pub name: String,
+}
+
+impl fmt::Display for Title {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} \"{}\"", self.number, self.name)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Task {
-    pub number: u32,
+    pub title: Title,
     /// None once this agent is gone; nobody gets the reports then.
     from: Option<AgentId>,
     /// The name of the agent that sends it.
@@ -94,7 +109,7 @@ pub enum Released {
 /// What an agent learns about a task it has sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
-    pub task: u32,
+    pub task: Title,
     pub employee: String,
     pub kind: ReportKind,
     pub text: String,
@@ -125,8 +140,8 @@ pub enum News {
 pub struct Outline {
     pub name: String,
     pub about: About,
-    /// The number of its present task.
-    pub task: Option<u32>,
+    /// Its present task.
+    pub task: Option<Title>,
     /// How many tasks wait for it.
     pub queued: usize,
     /// Whether it asks for a task just now.
@@ -218,7 +233,7 @@ impl State {
             name: task.sender.clone(),
         };
         let report = Report {
-            task: task.number,
+            task: task.title.clone(),
             employee,
             kind,
             text,
@@ -392,7 +407,13 @@ impl Employees {
     }
 
     /// Hands a task to the employee with this name. Returns its number.
-    pub fn send(&self, caller: &Caller, employee: &str, text: String) -> Result<u32, String> {
+    pub fn send(
+        &self,
+        caller: &Caller,
+        employee: &str,
+        name: String,
+        text: String,
+    ) -> Result<u32, String> {
         let mut state = self.state();
         if state.employee(caller.id).is_some() {
             return Err("You work for another agent yourself, so you cannot send tasks".into());
@@ -409,7 +430,7 @@ impl Employees {
             });
         };
         employee.tasks.push_back(Task {
-            number,
+            title: Title { number, name },
             from: Some(caller.id),
             sender: caller.name.clone(),
             text,
@@ -484,7 +505,7 @@ impl Employees {
         let outline = |employee: &Employee| Outline {
             name: employee.name.clone(),
             about: employee.about.clone(),
-            task: employee.open.as_ref().map(|task| task.number),
+            task: employee.open.as_ref().map(|task| task.title.clone()),
             queued: employee.tasks.len(),
             waits: employee.waiting > 0,
             rests: employee.open.is_none() && employee.idle.is_none(),
@@ -522,6 +543,13 @@ impl Employees {
 mod tests {
     use super::*;
 
+    fn title(number: u32) -> Title {
+        Title {
+            number,
+            name: "Name".into(),
+        }
+    }
+
     const LONG: Duration = Duration::from_secs(10);
     const SHORT: Duration = Duration::from_millis(20);
 
@@ -552,7 +580,10 @@ mod tests {
         ));
         std::thread::scope(|scope| {
             let waiting = scope.spawn(|| asks(&employees, &codex, None, LONG));
-            assert_eq!(employees.send(&main, "codex", "Count".into()), Ok(1));
+            assert_eq!(
+                employees.send(&main, "codex", "Name".into(), "Count".into()),
+                Ok(1)
+            );
             let Next::Task(task) = waiting.join().unwrap() else {
                 panic!("no task");
             };
@@ -597,7 +628,9 @@ mod tests {
         let waits = |patience, is_taken| news(&employees, "Claude Code", patience, is_taken);
         assert_eq!(waits(LONG, true), News::Nothing);
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
         // Nobody has begun it.
         assert_eq!(waits(SHORT, true), News::Silent("Codex".into()));
         asks(&employees, &codex, None, Duration::ZERO);
@@ -625,7 +658,9 @@ mod tests {
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         let begin = || {
             asks(&employees, &codex, None, Duration::ZERO);
-            employees.send(&main, "Codex", "Count".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Count".into())
+                .unwrap();
         };
         for (who, is_told) in [(codex.id, true), (main.id, false)] {
             begin();
@@ -658,7 +693,9 @@ mod tests {
             let held = scope.spawn(|| employees.hold("a", || true));
             std::thread::sleep(SHORT);
             assert!(!held.is_finished() && employees.outlines()[0].waits);
-            employees.send(&main, "Codex", "Count".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Count".into())
+                .unwrap();
             assert_eq!(held.join().unwrap(), Released::Task("Claude Code".into()));
         });
         assert!(matches!(begin(None), Next::Task(_)));
@@ -679,7 +716,9 @@ mod tests {
         let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
         asks(&employees, &codex, None, SHORT);
         let half = employees.progress(codex.id, "Half".into(), true);
         assert_eq!(half, Ok(0));
@@ -702,7 +741,11 @@ mod tests {
     fn names_are_unique_and_employees_send_nothing() {
         let employees = Employees::default();
         let main = agent(1, "Claude Code");
-        assert!(employees.send(&main, "Codex", String::new()).is_err());
+        assert!(
+            employees
+                .send(&main, "Codex", "Name".into(), String::new())
+                .is_err()
+        );
         for id in [2, 3] {
             asks(&employees, &agent(id, "Codex"), None, Duration::ZERO);
         }
@@ -710,10 +753,12 @@ mod tests {
         assert_eq!(names, ["Codex", "Codex 2"]);
         assert!(
             employees
-                .send(&agent(2, "Codex"), "Codex 2", String::new())
+                .send(&agent(2, "Codex"), "Codex 2", "Name".into(), String::new())
                 .is_err()
         );
-        let refused = employees.send(&main, "Pi", String::new()).unwrap_err();
+        let refused = employees
+            .send(&main, "Pi", "Name".into(), String::new())
+            .unwrap_err();
         assert!(refused.ends_with("Codex, Codex 2"));
     }
 
@@ -722,7 +767,9 @@ mod tests {
         let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
         employees.left(codex.id);
         assert_eq!(employees.reports(main.id, LONG)[0].kind, ReportKind::Left);
         std::thread::scope(|scope| {
@@ -735,7 +782,9 @@ mod tests {
         });
         // A task of somebody who is gone is not begun.
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
         employees.left(main.id);
         assert!(matches!(
             asks(&employees, &codex, None, SHORT),
@@ -775,7 +824,9 @@ mod tests {
                 waiting
             };
             let waiting = begin();
-            employees.send(&main, "Codex", "Count".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Count".into())
+                .unwrap();
             assert!(waiting.join().unwrap());
             assert!(!employees.outlines()[0].waits);
             // It only learns that there is a task, so none gets lost.
@@ -809,8 +860,14 @@ mod tests {
         let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
-        assert_eq!(employees.send(&main, "Codex", "Count".into()), Ok(1));
-        assert_eq!(employees.send(&main, "Codex", "Sort".into()), Ok(2));
+        assert_eq!(
+            employees.send(&main, "Codex", "Name".into(), "Count".into()),
+            Ok(1)
+        );
+        assert_eq!(
+            employees.send(&main, "Codex", "Name".into(), "Sort".into()),
+            Ok(2)
+        );
         let Next::Task(first) = asks(&employees, &codex, None, SHORT) else {
             panic!("no first task");
         };
@@ -819,7 +876,7 @@ mod tests {
         let Next::Task(second) = asks(&employees, &codex, Some("Done"), SHORT) else {
             panic!("no second task");
         };
-        assert_eq!((second.number, second.text.as_str()), (2, "Sort"));
+        assert_eq!((second.title.number, second.text.as_str()), (2, "Sort"));
     }
 
     #[test]
@@ -828,7 +885,9 @@ mod tests {
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
         for text in ["Count", "Sort", "Check"] {
-            employees.send(&main, "Codex", text.into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), text.into())
+                .unwrap();
         }
         assert!(matches!(
             asks(&employees, &codex, None, SHORT),
@@ -838,7 +897,7 @@ mod tests {
         assert_eq!(
             employees.reports(main.id, Duration::ZERO),
             [Report {
-                task: 1,
+                task: title(1),
                 employee: "Codex".into(),
                 kind: ReportKind::Progress,
                 text: "Half".into(),
@@ -851,8 +910,12 @@ mod tests {
         let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
-        employees.send(&main, "Codex", "Sort".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Sort".into())
+            .unwrap();
         assert!(matches!(
             asks(&employees, &codex, None, SHORT),
             Next::Task(_)
@@ -862,13 +925,13 @@ mod tests {
             employees.reports(main.id, Duration::ZERO),
             [
                 Report {
-                    task: 1,
+                    task: title(1),
                     employee: "Codex".into(),
                     kind: ReportKind::Left,
                     text: String::new(),
                 },
                 Report {
-                    task: 2,
+                    task: title(2),
                     employee: "Codex".into(),
                     kind: ReportKind::Left,
                     text: String::new(),
@@ -882,17 +945,21 @@ mod tests {
         let employees = Employees::default();
         let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         asks(&employees, &codex, None, Duration::ZERO);
-        employees.send(&main, "Codex", "Count".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Count".into())
+            .unwrap();
         assert!(matches!(
             asks(&employees, &codex, None, SHORT),
             Next::Task(_)
         ));
         employees.progress(codex.id, "Half".into(), false).unwrap();
-        employees.send(&main, "Codex", "Sort".into()).unwrap();
+        employees
+            .send(&main, "Codex", "Name".into(), "Sort".into())
+            .unwrap();
         employees.left(main.id);
         assert!(employees.reports(main.id, Duration::ZERO).is_empty());
         let outline = employees.outlines().remove(0);
-        assert_eq!((outline.task, outline.queued), (Some(1), 0));
+        assert_eq!((outline.task, outline.queued), (Some(title(1)), 0));
         assert_eq!(
             employees.task(codex.id).map(|task| task.text),
             Some("Count".into())
@@ -923,21 +990,25 @@ mod tests {
                 (None, 0, true)
             );
             assert!(outline.silence < LONG);
-            employees.send(&main, "Codex", "Count".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Count".into())
+                .unwrap();
             let Next::Task(task) = waiting.join().unwrap() else {
                 panic!("no task");
             };
-            assert_eq!(task.number, 1);
+            assert_eq!(task.title.number, 1);
             let outline = employees.outlines().remove(0);
             assert_eq!(
                 (outline.task, outline.queued, outline.waits),
-                (Some(1), 0, false)
+                (Some(title(1)), 0, false)
             );
-            employees.send(&main, "Codex", "Sort".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Sort".into())
+                .unwrap();
             let outline = employees.outlines().remove(0);
             assert_eq!(
                 (outline.task, outline.queued, outline.waits),
-                (Some(1), 1, false)
+                (Some(title(1)), 1, false)
             );
         });
     }

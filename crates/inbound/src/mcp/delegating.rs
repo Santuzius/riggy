@@ -62,7 +62,7 @@ impl Waiting {
 }
 
 /// What the user sees of an employee that waits no more.
-const STOPS: &str = "Stops waiting for tasks.";
+const STOPS: &str = "Stops waiting for tasks";
 /// How long an employee with a task may be silent before `riggy wait` tells its employer.
 const SILENT: Duration = Duration::from_secs(20 * 60);
 
@@ -171,14 +171,13 @@ impl<'a> Delegating<'a> {
         let shows = |state, text| self.agent.events.helps(&caller, state, text);
         let said = self.agent.events.last_said(&caller).map(|said| said.state);
         match self.employees.task(caller.id) {
-            Some(Task { number, sender, .. }) if report.is_some() => {
-                let done = format!("Task {number} for {sender} is done.");
-                shows(AgentState::Waiting, done);
+            Some(Task { title, .. }) if report.is_some() => {
+                shows(AgentState::Waiting, format!("{} ✓", title.name));
             }
             Some(_) => {}
             // Agents like to tell the user that they are working, and then wait.
             None if said != Some(AgentState::Waiting) => {
-                shows(AgentState::Waiting, "Ready for tasks.".into());
+                shows(AgentState::Waiting, "Ready for tasks".into());
             }
             None => {}
         }
@@ -191,12 +190,7 @@ impl<'a> Delegating<'a> {
         let patience = self.patience();
         let next = self.employees.next(&caller, about, report, patience);
         match &next {
-            Next::Task(Task { number, sender, .. }) => {
-                shows(
-                    AgentState::Working,
-                    format!("Works on task {number} for {sender}."),
-                );
-            }
+            Next::Task(Task { title, .. }) => shows(AgentState::Working, title.name.clone()),
             Next::Nothing(idle) if *idle >= longest => {
                 self.employees.rest(caller.id);
                 shows(AgentState::Done, STOPS.into());
@@ -249,12 +243,17 @@ impl<'a> Delegating<'a> {
     }
 
     fn send_task(&self, arguments: &Value) -> Value {
-        let (Some(employee), Some(task)) =
-            (written(arguments, "employee"), written(arguments, "task"))
-        else {
-            return failed("`employee` and `task` are needed.");
+        let (Some(employee), Some(name), Some(task)) = (
+            written(arguments, "employee"),
+            written(arguments, "name"),
+            written(arguments, "task"),
+        ) else {
+            return failed("`employee`, `name` and `task` are needed.");
         };
-        match self.employees.send(&self.agent.caller(), &employee, task) {
+        // On one line, as the user sees it.
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let caller = self.agent.caller();
+        match self.employees.send(&caller, &employee, name, task) {
             Ok(number) => {
                 let next = match (self.way_to_reports(), self.is_linear()) {
                     (Some(way), true) => format!(
@@ -457,13 +456,13 @@ fn written(arguments: &Value, name: &str) -> Option<String> {
 
 fn handed(task: &Task) -> String {
     let Task {
-        number,
+        title,
         sender,
         text,
         ..
     } = task;
     format!(
-        "Task {number} from the agent {sender}, not from the user:\n\n{text}\n\nWhen it is done, call `wait_for_task` with your `report`."
+        "Task {title} from the agent {sender}, not from the user:\n\n{text}\n\nWhen it is done, call `wait_for_task` with your `report`."
     )
 }
 
@@ -500,11 +499,11 @@ fn outlined(employee: &Outline) -> String {
         model
     };
     let does = match task {
-        Some(number) if *waits_for_user => {
-            format!("has stopped in task {number} until the user has answered it")
+        Some(title) if *waits_for_user => {
+            format!("has stopped in task {title} until the user has answered it")
         }
-        Some(number) => format!(
-            "works on task {number}, last heard of {} min ago",
+        Some(title) => format!(
+            "works on task {title}, last heard of {} min ago",
             silence.as_secs() / 60
         ),
         None if *waits || (!*rests && *silence <= ASLEEP) => "waits for a task".into(),
@@ -572,9 +571,10 @@ fn tools(role: Role) -> Vec<Value> {
                 "Hand a task to an employee. Returns at once and says how to wait for the report.",
                 json!({
                     "employee": string("Its name from `list_employees`."),
+                    "name": string("What the user sees of the task, in two to five words, such as \"VPN for each website\"."),
                     "task": string("Everything it has to know, since it does not know your conversation."),
                 }),
-                &["employee", "task"],
+                &["employee", "name", "task"],
                 Effect::Riggy,
             ),
             tool(
@@ -651,17 +651,16 @@ mod tests {
             said(&there),
             "- OpenCode (Flash, in /work): waits for a task"
         );
-        let task = json!({ "employee": "OpenCode", "task": "Count" });
+        let task = json!({ "employee": "OpenCode", "name": "Count\nwords", "task": "Count" });
         let sent = call(&main, "send_task", task);
         assert!(said(&sent).starts_with("Sent as task 1. The user has chosen the linear"));
         assert!(
             said(&sent).contains("run `riggy wait for reports as 'Claude Code'` in the background")
         );
         let got = call(&employee, "wait_for_task", asks);
-        assert!(
-            said(&got)
-                .starts_with("Task 1 from the agent Claude Code, not from the user:\n\nCount")
-        );
+        assert!(said(&got).starts_with(
+            "Task 1 \"Count words\" from the agent Claude Code, not from the user:\n\nCount"
+        ));
         let present = call(&main, "wait_for_reports", json!({}));
         assert!(said(&present).contains("works on task 1"));
         assert!(
@@ -674,15 +673,12 @@ mod tests {
             news = told;
             false
         });
-        assert_eq!(news, "Task 1, OpenCode is done:\n\nSeven");
+        assert_eq!(news, "Task 1 \"Count words\", OpenCode is done:\n\nSeven");
         let report = call(&main, "wait_for_reports", json!({}));
         assert_eq!(said(&report), news);
         let shown = events.helped.lock().unwrap();
         let shown: Vec<_> = shown.iter().map(|(_, text)| text.as_str()).collect();
-        assert!(shown.ends_with(&[
-            "Works on task 1 for Claude Code.",
-            "Task 1 for Claude Code is done."
-        ]));
+        assert!(shown.ends_with(&["Count words", "Count words ✓"]));
     }
 
     #[test]
@@ -703,7 +699,7 @@ mod tests {
         for _ in 0..2 {
             server.call("wait_for_task", &json!({})).unwrap();
         }
-        let ready = (AgentState::Waiting, "Ready for tasks.".to_owned());
+        let ready = (AgentState::Waiting, "Ready for tasks".to_owned());
         assert_eq!(*events.helped.lock().unwrap(), [greeting, ready]);
     }
 
@@ -757,7 +753,9 @@ mod tests {
                 name: "Claude Code".into(),
                 ancestors: Vec::new(),
             };
-            employees.send(&main, "Codex", "Count".into()).unwrap();
+            employees
+                .send(&main, "Codex", "Name".into(), "Count".into())
+                .unwrap();
             let go_on = hold(&employees, &events, "a", || true);
             assert!(go_on.starts_with("Claude Code has a task for you."));
             assert!(asks(json!({})).starts_with("Task 1"));
@@ -794,7 +792,7 @@ mod tests {
             name: "Claude Code".into(),
             ancestors: Vec::new(),
         };
-        let sent = employees.send(&employer, "OpenCode", "Count".into());
+        let sent = employees.send(&employer, "OpenCode", "Name".into(), "Count".into());
         assert_eq!(sent, Ok(1));
         let task = || server.call("wait_for_task", &json!({})).unwrap();
         assert!(said(&task()).ends_with(COMPACTING));

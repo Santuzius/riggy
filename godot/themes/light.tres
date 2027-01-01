@@ -260,6 +260,14 @@ corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 corner_detail = 12
 
+[sub_resource type="StyleBoxFlat" id="note"]
+bg_color = Color(0.969, 0.980, 0.988, 0.6)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+corner_detail = 8
+
 [sub_resource type="StyleBoxFlat" id="touched"]
 bg_color = Color(0.078, 0.161, 0.227, 0.12)
 corner_radius_top_left = 7
@@ -430,6 +438,8 @@ Backdrop/styles/panel = SubResource("backdrop")
 BubbleGround/base_type = &"Panel"
 BubbleGround/styles/panel = SubResource("bubble")
 BubbleGround/colors/ground = Color(0.969, 0.980, 0.988, 1)
+NoteGround/base_type = &"Panel"
+NoteGround/styles/panel = SubResource("note")
 BubbleText/base_type = &"Label"
 BubbleText/colors/font_color = Color(0.078, 0.161, 0.227, 1)
 Cross/base_type = &"Button"

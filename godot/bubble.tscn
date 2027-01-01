@@ -10,7 +10,7 @@ corner_radius_bottom_right = 14
 corner_radius_bottom_left = 14
 corner_detail = 12
 
-[node name="Bubble" type="Bubble" node_paths=PackedStringArray("body", "panel", "text", "tail", "tail_ground", "cross", "rims")]
+[node name="Bubble" type="Bubble" node_paths=PackedStringArray("body", "panel", "text", "tail", "tail_ground", "cross", "rims", "note", "note_text")]
 title = "Riggy"
 size = Vector2i(400, 250)
 visible = false
@@ -29,6 +29,9 @@ tail_ground = NodePath("Body/Tail/Ground")
 cross = NodePath("Body/Rim/Cross")
 rims = [NodePath("Body/Rim"), NodePath("Body/Tail/Rim")]
 margin = Vector2(18, 13)
+note = NodePath("Note")
+note_text = NodePath("Note/Text")
+note_margin = Vector2(12, 6)
 tail_length = 16.0
 
 [node name="Body" type="Control" parent="."]
@@ -86,3 +89,23 @@ polygon = PackedVector2Array(0, 0, -11, -17, 11, -17)
 color = Color(0.06, 0.13, 0.19, 1)
 antialiased = true
 polygon = PackedVector2Array(0, -3.6, -9.6, -18.4, 9.6, -18.4)
+
+[node name="Note" type="Panel" parent="."]
+offset_right = 160.0
+offset_bottom = 30.0
+theme_type_variation = &"NoteGround"
+
+[node name="Text" type="Label" parent="Note"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 6.0
+offset_right = -12.0
+offset_bottom = -6.0
+theme_type_variation = &"BubbleText"
+theme_override_constants/line_spacing = 2
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+text_overrun_behavior = 3
+max_lines_visible = 2

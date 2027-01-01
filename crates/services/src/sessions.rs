@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{
-    AgentId, AgentSession, AgentState, Caller, Message, Page, Present, Said,
+    AgentId, AgentSession, AgentState, Caller, Message, Note, Page, Present, Said,
 };
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
@@ -51,6 +51,8 @@ struct Connected {
     seen: Option<Instant>,
     /// The user knows its latest message. The agent itself still works or waits, or has finished.
     known: bool,
+    /// What it does for another agent, since its latest message.
+    note: Option<Note>,
 }
 
 impl Connected {
@@ -64,6 +66,7 @@ impl Connected {
             said,
             seen: None,
             known: false,
+            note: None,
         }
     }
 
@@ -72,6 +75,7 @@ impl Connected {
             message: self.message,
             session: self.session.clone(),
             preview: false,
+            note: self.note.clone(),
             known: self.known,
         }
     }
@@ -163,16 +167,30 @@ impl Sessions {
         agent.id
     }
 
-    /// An agent does something for another one, as a server of its own tells. It has not said this itself, so [`Sessions::repeat`] leaves it out.
+    /// An agent does something for another one, as a server of its own tells. It has not said this itself, so its latest message stays as it is.
     pub fn helped(&mut self, employee: &Caller, state: AgentState, text: &str) {
-        let last = self.last.clone();
-        let only_browses = self
-            .agent_of(employee)
-            .is_none_or(|known| known.only_browses);
-        let agent = self.owner(employee);
-        let shown = (text, Language::English);
-        self.take_over(&agent, state, Instant::now(), shown, only_browses);
-        self.last = last;
+        let id = self.owner(employee).id;
+        let mut agents = self.agents.iter();
+        let mut agent = match agents.position(|known| known.session.id == id) {
+            Some(place) => self.agents.remove(place),
+            None => {
+                let last = self.last.clone();
+                let silent = ("", Language::English);
+                self.take_over(employee, state, Instant::now(), silent, true);
+                self.last = last;
+                self.agents.pop().expect("it has just been taken over")
+            }
+        };
+        self.messages += 1;
+        agent.note = Some(Note {
+            number: self.messages,
+            text: text.into(),
+        });
+        agent.session.state = state;
+        agent.said = Instant::now();
+        self.trial = None;
+        self.shown_during_trial.clear();
+        self.agents.push(agent);
     }
 
     /// The agent that this server belongs to, or the server itself if the agent has no session yet.
@@ -421,9 +439,18 @@ impl Sessions {
             }
             _ => None,
         };
-        let content = |present: &Present| Content::Session(present.session.clone());
-        let home = preview.or_else(|| first.map(|present| &present.session));
-        std::iter::once(home.map_or(Content::Nobody, |session| Content::Session(session.clone())))
+        let content = |present: &Present| {
+            let mut session = present.session.clone();
+            if let Some(note) = &present.note {
+                session.text.clone_from(&note.text);
+            }
+            Content::Session(session)
+        };
+        let home = match preview {
+            Some(session) => Some(Content::Session(session.clone())),
+            None => first.map(content),
+        };
+        std::iter::once(home.unwrap_or(Content::Nobody))
             .chain(
                 self.existing()
                     .into_iter()
@@ -614,15 +641,22 @@ mod tests {
         // It has not spoken yet, and then it does through another server.
         let server = browser(2, "OpenCode", &[103]);
         sessions.helped(&server, AgentState::Working, "Task 1");
-        assert_eq!(sessions.shown().unwrap().text, "Task 1");
+        let note = |sessions: &Sessions| sessions.present().unwrap().note.map(|note| note.text);
+        assert_eq!(note(&sessions).unwrap(), "Task 1");
+        assert_eq!(sessions.shown().unwrap().text, "");
         assert_eq!(sessions.programs().len(), 2);
         sessions.spoke(&agent(3, "OpenCode"), &message(AgentState::Waiting));
         assert_eq!(sessions.agents.len(), 2);
+        assert_eq!(note(&sessions), None);
+        let said = sessions.present().unwrap();
         let server = browser(2, "OpenCode", &[103]);
         sessions.helped(&server, AgentState::Working, "Task 2");
-        let shown = sessions.shown().unwrap();
-        assert_eq!((shown.id, shown.text.as_str()), (AgentId(3), "Task 2"));
-        assert_ne!(sessions.repeat(None).unwrap().session.text, "Task 2");
+        // What it has said stays there.
+        let shown = sessions.present().unwrap();
+        assert_eq!(shown.message, said.message);
+        assert_eq!(shown.session.text, said.session.text);
+        assert_eq!(shown.session.state, AgentState::Working);
+        assert_eq!(note(&sessions).unwrap(), "Task 2");
     }
 
     #[test]

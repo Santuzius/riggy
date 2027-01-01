@@ -1,4 +1,4 @@
-//! The text bubble at the mascot with what an agent has said. It has a window of its own, since Riggy's is only a square around it.
+//! The text bubble at the mascot with what an agent has said, and the small label with what it works on for another agent, which waits until the bubble is gone. Both have a window of its own, since Riggy's is only a square around it.
 
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use godot::classes::{
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use riggy_domain::agent::Note;
 use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::{Area, Scheme, Screen};
 use riggy_domain::speech::Spoken;
@@ -27,6 +28,14 @@ const READING: Duration = Duration::from_secs(30);
 const RELEASING: Duration = Duration::from_millis(800);
 /// How long the window manager gets to know the new window.
 const OPENING: Duration = Duration::from_millis(700);
+/// For how many seconds a note can be seen.
+const NOTED: f32 = 8.0;
+/// The size of its letters, in sizes of those in the bubble, and how far it stays away from Riggy.
+const NOTE_LETTER: f32 = 0.8;
+const NOTE_DISTANCE: f32 = 6.0;
+/// What is said and what is only shown are told apart at a glance.
+const SAID: &str = "🔊";
+const AT_WORK: &str = "🛠️";
 /// How fast the bubble appears and vanishes.
 const FADING: f32 = 9.0;
 /// How far the bubble is from Riggy's middle, in sizes of Riggy: it points between the antennae, or at the lower edge.
@@ -65,6 +74,13 @@ pub struct Bubble {
     /// The space between the edge and the text.
     #[export]
     margin: Vector2,
+    /// What an agent works on. It has no tail, since nobody says it.
+    #[export]
+    note: OnEditor<Gd<Control>>,
+    #[export]
+    note_text: OnEditor<Gd<Label>>,
+    #[export]
+    note_margin: Vector2,
     /// How long the tail is.
     #[export]
     tail_length: f32,
@@ -91,6 +107,10 @@ pub struct Bubble {
     /// Where the window takes clicks.
     clickable: Option<Rect2>,
     opacity: f32,
+    /// The number of the latest note, and for how many seconds it still has to be seen.
+    noted: Option<u64>,
+    note_left: f32,
+    note_opacity: f32,
     colour: Color,
     /// None while it has the colours of the scene.
     scheme: Option<Scheme>,
@@ -115,6 +135,7 @@ impl IWindow for Bubble {
     fn ready(&mut self) {
         self.manager.init(start::window_manager());
         self.body.set_modulate(Color::TRANSPARENT_WHITE);
+        self.note.set_modulate(Color::TRANSPARENT_WHITE);
         self.space = self.base().get_size();
         let letters = self.text.get_theme_font_size("font_size");
         self.designed.init((letters, self.space));
@@ -133,6 +154,7 @@ impl Bubble {
         self.opened = None;
         self.said = None;
         self.held = None;
+        self.note_left = 0.0;
         if on {
             start::open_without_focus();
         }
@@ -162,6 +184,9 @@ impl Bubble {
             return;
         }
         self.text.add_theme_font_size_override("font_size", letters);
+        let note = (letters as f32 * NOTE_LETTER).round() as i32;
+        self.note_text
+            .add_theme_font_size_override("font_size", note);
         let cross = (letters as f32 * CROSS_LETTER) as i32;
         self.cross.add_theme_font_size_override("font_size", cross);
         let (usual, space) = *self.designed;
@@ -185,13 +210,26 @@ impl Bubble {
             return;
         }
         match speaker {
-            Some(name) => self.text.set_text(&format!("{name}\n{}", text.text)),
-            None => self.text.set_text(&text.text),
+            Some(name) => self.text.set_text(&format!("{SAID} {name}\n{}", text.text)),
+            None => self.text.set_text(&format!("{SAID} {}", text.text)),
         }
         self.speaker = speaker.map(str::to_owned);
         self.text_shown = Some(text);
         self.said = Some(Instant::now());
         self.is_new = true;
+    }
+
+    /// Shows this note as soon as there is no bubble, if it is a new one. Without one, an older note is over.
+    pub fn take_note(&mut self, note: Option<&Note>) {
+        let number = note.map(|note| note.number);
+        if std::mem::replace(&mut self.noted, number) == number {
+            return;
+        }
+        self.note_left = 0.0;
+        if let Some(note) = note.filter(|_| self.opened.is_some()) {
+            self.note_text.set_text(&format!("{AT_WORK} {}", note.text));
+            self.note_left = NOTED;
+        }
     }
 
     /// The text does not count any more. It stays as long as the pointer is on it.
@@ -291,18 +329,45 @@ impl Bubble {
             self.body
                 .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, opacity));
         }
+        let note_before = self.note_opacity;
+        // Never both at once.
+        let notes = riggy.is_some() && knows && !reads && self.opacity == 0.0;
+        self.fade_note(notes, delta);
         // An empty window needs no new pictures after the one that has emptied it.
-        if (self.opacity > 0.0) != (before > 0.0) {
-            self.draw_always(self.opacity > 0.0);
+        let is_seen = self.opacity > 0.0 || self.note_opacity > 0.0;
+        if is_seen != (before > 0.0 || note_before > 0.0) {
+            self.draw_always(is_seen);
         }
-        if let (Some((middle, size)), true) = (riggy, self.opacity > 0.0) {
-            self.lean_on(middle, size, screens);
+        if let Some((middle, size)) = riggy {
+            if self.opacity > 0.0 {
+                self.lean_on(middle, size, screens);
+            } else if self.note_opacity > 0.0 {
+                self.put_note(middle, size, screens);
+            }
         }
         let cross = (shown.is_some() && self.can_close).then(|| {
             let corner = self.panel.get_position() + self.cross.get_position();
             Rect2::new(corner, self.cross.get_size())
         });
         self.take_clicks(cross);
+    }
+
+    /// A new bubble takes the place of a note at once.
+    fn fade_note(&mut self, can_show: bool, delta: f32) {
+        let before = self.note_opacity;
+        let shows = can_show && self.note_left > 0.0;
+        if shows {
+            self.note_left -= delta;
+        }
+        self.note_opacity = eased(before, f32::from(shows), FADING, delta);
+        if self.opacity > 0.0 || (!shows && self.note_opacity < 0.01) {
+            self.note_opacity = 0.0;
+        }
+        if self.note_opacity != before {
+            let opacity = self.note_opacity;
+            self.note
+                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, opacity));
+        }
     }
 
     /// Lets every click through that is not in this part of the window.
@@ -336,7 +401,8 @@ impl Bubble {
     /// Puts the bubble to a Riggy of this size there.
     fn lean_on(&mut self, middle: Vector2, size: f32, screens: &[Screen]) {
         let window = self.space;
-        let panel = self.panel_size(window.x as f32);
+        let cross_space = self.cross_space();
+        let panel = panel_size(&self.text, self.margin, cross_space, window.x as f32);
         let height = panel.y + self.tail_length;
         let space = (window.x, window.y);
         let Some(spot) = spot((middle.x, middle.y), size, space, height, screens) else {
@@ -359,14 +425,39 @@ impl Bubble {
         self.cross
             .set_position(Vector2::new(panel.x - side - corner, corner));
         self.cross.set_size(Vector2::new(side, side));
-        let right = self.margin.x + self.cross_space();
-        self.text.set_offset(Side::RIGHT, -right);
+        self.text
+            .set_offset(Side::RIGHT, -(self.margin.x + cross_space));
+        self.place(spot.window);
+    }
+
+    /// Puts the note to a Riggy of this size there.
+    fn put_note(&mut self, middle: Vector2, size: f32, screens: &[Screen]) {
+        let window = self.space;
+        let panel = panel_size(&self.note_text, self.note_margin, 0.0, window.x as f32);
+        let height = panel.y + NOTE_DISTANCE;
+        let space = (window.x, window.y);
+        let Some(spot) = spot((middle.x, middle.y), size, space, height, screens) else {
+            return;
+        };
+        let left = (spot.tip - panel.x / 2.0).clamp(0.0, window.x as f32 - panel.x);
+        let top = if spot.is_above {
+            window.y as f32 - height
+        } else {
+            NOTE_DISTANCE
+        };
+        self.note.set_position(Vector2::new(left.round(), top));
+        self.note.set_size(panel);
+        self.place(spot.window);
+    }
+
+    /// Puts the window there.
+    fn place(&mut self, area: Area) {
         let Some(opened) = &mut self.opened else {
             return;
         };
-        if opened.area != Some(spot.window) {
-            opened.area = Some(spot.window);
-            self.manager.place(opened.number, spot.window);
+        if opened.area != Some(area) {
+            opened.area = Some(area);
+            self.manager.place(opened.number, area);
         }
     }
 
@@ -382,33 +473,31 @@ impl Bubble {
             0.0
         }
     }
+}
 
-    /// What the text needs, in a window of this width.
-    fn panel_size(&self, window: f32) -> Vector2 {
-        let label = &self.text;
-        let cross = self.cross_space();
-        // The label breaks a line that fills its width exactly, and rounding must not break one either.
-        let spare = 2.0;
-        let widest = window - 2.0 * self.margin.x - cross - spare;
-        let Some(font) = label.get_theme_font("font") else {
-            return Vector2::new(window, 0.0);
-        };
-        let size = label.get_theme_font_size("font_size");
-        let line = font.get_height_ex().font_size(size).done();
-        let between = label.get_theme_constant("line_spacing") as f32;
-        let needed = font
-            .get_multiline_string_size_ex(&label.get_text())
-            .alignment(HorizontalAlignment::LEFT)
-            .width(widest)
-            .font_size(size)
-            .done();
-        let lines = (needed.y / line)
-            .round()
-            .clamp(1.0, label.get_max_lines_visible() as f32);
-        let width = needed.x.ceil().min(widest) + spare;
-        let height = (lines * (line + between)).ceil();
-        Vector2::new(width + cross, height) + self.margin * 2.0
-    }
+/// What the text of this label needs with this margin and with space for a cross, in a window of this width.
+fn panel_size(label: &Gd<Label>, margin: Vector2, cross: f32, window: f32) -> Vector2 {
+    // The label breaks a line that fills its width exactly, and rounding must not break one either.
+    let spare = 2.0;
+    let widest = window - 2.0 * margin.x - cross - spare;
+    let Some(font) = label.get_theme_font("font") else {
+        return Vector2::new(window, 0.0);
+    };
+    let size = label.get_theme_font_size("font_size");
+    let line = font.get_height_ex().font_size(size).done();
+    let between = label.get_theme_constant("line_spacing") as f32;
+    let needed = font
+        .get_multiline_string_size_ex(&label.get_text())
+        .alignment(HorizontalAlignment::LEFT)
+        .width(widest)
+        .font_size(size)
+        .done();
+    let lines = (needed.y / line)
+        .round()
+        .clamp(1.0, label.get_max_lines_visible() as f32);
+    let width = needed.x.ceil().min(widest) + spare;
+    let height = (lines * (line + between)).ceil();
+    Vector2::new(width + cross, height) + margin * 2.0
 }
 
 /// Where the window of a bubble goes.

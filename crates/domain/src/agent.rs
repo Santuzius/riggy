@@ -100,8 +100,19 @@ pub struct Present {
     /// A state the user tries or a message replayed after its agent has left.
     #[serde(default)]
     pub preview: bool,
+    /// What Riggy shows about its work for another agent. Nobody has said it.
+    #[serde(default)]
+    pub note: Option<Note>,
     /// The user has seen its message long enough, or saw it before Riggy moved to another place. Riggy does not show it large again and only hints at it.
     pub known: bool,
+}
+
+/// A few words about a task, such as its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    /// Each has its own, also with the same words.
+    pub number: u64,
+    pub text: String,
 }
 
 /// What an agent tells the user, and what it is doing meanwhile.

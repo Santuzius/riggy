@@ -11,7 +11,7 @@ Call it once for each of these messages, in the same response as the message's o
   - `done`: you have finished and need nothing.
 - `language` is the language of the message the summary belongs to.
 - Summarise tables, code and long descriptions in words instead of pointing to them. Say that the details are in the chat only occasionally, when the summary leaves out something the user needs.
-- Avoid numbers; if one is needed, only a simple one like "2 models" or "twice as fast".
+- Avoid numbers. Write those that are needed as digits, such as "2 models" or "0.26.1": Riggy reads them out.
 - No Markdown, code, paths or URLs.
 - If the message itself is only one or two short sentences, speak it as it is and add nothing to it. End every longer one with the spoken text as a line of its own, whatever `speak` returns: `🔊 *Spoken text.*` For the final message call `speak` first, then write the message.
 - `speak` returns whether the user can hear or read it. If "Not delivered." names a mistake, correct it; otherwise go on.
