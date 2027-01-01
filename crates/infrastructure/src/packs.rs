@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
-use riggy_domain::packs::{PackState, Update};
+use riggy_domain::packs::{PackState, Present, Update};
 use riggy_domain::ports::PackDownload;
 use ruzstd::decoding::StreamingDecoder;
 use serde::Deserialize;
@@ -42,10 +42,18 @@ pub(crate) struct Origin {
     pub runs: bool,
 }
 
+/// What has come with the system.
+#[derive(Clone)]
+pub(crate) struct OfSystem {
+    program: PathBuf,
+    /// The day it was made, written like a version, if its path tells.
+    version: Option<String>,
+}
+
 pub struct Pack {
     origin: Origin,
-    /// The one that has come with the system, which looks after its updates too.
-    of_system: Option<PathBuf>,
+    /// In use until Riggy has fetched a newer one.
+    of_system: Option<OfSystem>,
     /// Has a folder for each version.
     folder: PathBuf,
     /// After a fault.
@@ -59,6 +67,8 @@ pub struct Pack {
 struct Job {
     origin: Origin,
     folder: PathBuf,
+    /// The version in use when it began, if that is known.
+    present: Option<String>,
     state: Mutex<Update>,
     transfer: Transfer,
 }
@@ -86,7 +96,7 @@ impl Pack {
     pub(crate) fn new(origin: Origin, of_system: Option<PathBuf>, folder: PathBuf) -> Self {
         Self {
             origin,
-            of_system,
+            of_system: of_system.map(OfSystem::new),
             folder,
             pause: PAUSE,
             job: Mutex::default(),
@@ -96,17 +106,25 @@ impl Pack {
 
     /// The one that has come with the system.
     pub(crate) fn of_system(&self) -> Option<&Path> {
-        self.of_system.as_deref()
+        self.of_system.as_ref().map(|it| it.program.as_path())
     }
 
-    /// The folder with the newest version that Riggy has fetched.
+    /// The folder with the newest version that Riggy has fetched, unless the system has a newer one.
     pub fn present(&self) -> Option<PathBuf> {
-        newest(&self.folder).map(|version| self.folder.join(version))
+        self.fetched().map(|version| self.folder.join(version))
+    }
+
+    fn fetched(&self) -> Option<String> {
+        newest(&self.folder).filter(|version| self.version_of_system() < Some(version))
+    }
+
+    fn version_of_system(&self) -> Option<&String> {
+        self.of_system.as_ref()?.version.as_ref()
     }
 
     /// Deletes the versions that a newer one has replaced. None of them may run.
     pub(crate) fn tidy(&self) {
-        tidy(&self.folder, self.origin.name);
+        tidy(&self.folder, self.origin.name, self.fetched().as_deref());
     }
 
     /// Says when it was asked for a new version last.
@@ -123,30 +141,30 @@ impl Pack {
 
 impl PackDownload for Pack {
     fn state(&self) -> PackState {
-        if self.of_system.is_some() {
-            return PackState::OfSystem;
-        }
         let job = self.job.lock().unwrap();
         let update = match job.as_ref().map_or(Update::None, |job| job.state()) {
             // By now there may be a newer one.
             Update::Newest if self.is_due() => Update::None,
             update => update,
         };
-        PackState::Own {
-            version: newest(&self.folder),
-            update,
-        }
+        let present = match self.fetched() {
+            Some(version) => Present::Fetched(version),
+            None if self.of_system.is_some() => Present::OfSystem,
+            None => Present::Missing,
+        };
+        PackState { present, update }
     }
 
     fn start(&self) {
         let mut present = self.job.lock().unwrap();
         let is_at_work = |job: &Arc<Job>| job.state().is_running() && !job.transfer.is_stopped();
-        if self.of_system.is_some() || present.as_ref().is_some_and(is_at_work) {
+        if present.as_ref().is_some_and(is_at_work) {
             return;
         }
         let job = Arc::new(Job {
             origin: self.origin.clone(),
             folder: self.folder.clone(),
+            present: self.fetched().or_else(|| self.version_of_system().cloned()),
             state: Mutex::new(Update::Asking),
             transfer: Transfer::new(0, self.pause),
         });
@@ -172,7 +190,7 @@ impl PackDownload for Pack {
     }
 
     fn keep_new(&self) {
-        if self.is_due() && newest(&self.folder).is_some() {
+        if self.is_due() && self.state().present != Present::Missing {
             self.start();
         }
     }
@@ -197,7 +215,7 @@ impl Job {
     /// Gets the newest version unless it is here, and returns how that has ended.
     fn run(&self) -> Result<Update, String> {
         let pack = self.origin.newest()?;
-        if newest(&self.folder).is_some_and(|present| present >= pack.version) {
+        if self.present.as_ref() >= Some(&pack.version) {
             return Ok(Update::Newest);
         }
         let name = format!("{}-{}{}", self.origin.key, pack.version, self.origin.ending);
@@ -228,7 +246,7 @@ impl Job {
         let _ = std::fs::remove_file(&archive);
         end?;
         if !self.origin.runs {
-            tidy(&self.folder, self.origin.name);
+            tidy(&self.folder, self.origin.name, Some(&pack.version));
         }
         Ok(Update::Newest)
     }
@@ -284,12 +302,25 @@ impl Origin {
     }
 }
 
-/// Deletes all versions in `folder` but the newest.
-fn tidy(folder: &Path, name: &str) {
-    let mut versions = versions(folder);
-    versions.sort();
-    versions.pop();
-    for version in versions {
+impl OfSystem {
+    fn new(program: PathBuf) -> Self {
+        // In nixpkgs a folder is called like `…-searxng-0-unstable-2027-01-31`.
+        let path = program.canonicalize().unwrap_or_else(|_| program.clone());
+        let version = path.iter().rev().find_map(|name| {
+            let name = name.to_str()?;
+            let day = name.get(name.len().checked_sub(10)?..)?.replace('-', ".");
+            is_version(&day).then_some(day)
+        });
+        Self { program, version }
+    }
+}
+
+/// Deletes all versions in `folder` but the one in use.
+fn tidy(folder: &Path, name: &str, present: Option<&str>) {
+    for version in versions(folder) {
+        if present == Some(&version) {
+            continue;
+        }
         if let Err(err) = std::fs::remove_dir_all(folder.join(&version)) {
             eprintln!("riggy: cannot delete {name} {version}: {err}");
         }
@@ -409,6 +440,11 @@ mod tests {
 
     impl Scene {
         fn new(test: &str, runs: bool) -> Self {
+            Self::with(test, runs, None)
+        }
+
+        /// `of_system` is the path of what the system has.
+        fn with(test: &str, runs: bool, of_system: Option<&str>) -> Self {
             let root = std::env::temp_dir().join(format!("riggy-{test}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let files = Arc::default();
@@ -427,7 +463,7 @@ mod tests {
                 }),
                 runs,
             };
-            let mut pack = Pack::new(origin, None, root.join("parts"));
+            let mut pack = Pack::new(origin, of_system.map(PathBuf::from), root.join("parts"));
             pack.pause = Duration::from_millis(1);
             Self { pack, files, root }
         }
@@ -437,12 +473,15 @@ mod tests {
             self.pack.start();
             let until = Instant::now() + Duration::from_secs(20);
             loop {
-                match self.pack.state() {
-                    PackState::Own { version, update } if !update.is_running() => {
-                        return (version, update);
-                    }
-                    state => assert!(Instant::now() < until, "{state:?}"),
+                let PackState { present, update } = self.pack.state();
+                if !update.is_running() {
+                    let version = match present {
+                        Present::Fetched(version) => Some(version),
+                        _ => None,
+                    };
+                    return (version, update);
                 }
+                assert!(Instant::now() < until, "{update:?}");
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -462,12 +501,8 @@ mod tests {
     fn a_new_version_takes_the_place_of_the_old_one_only_if_it_works() {
         let scene = Scene::new("pack", true);
         scene.pack.keep_new();
-        let nothing = PackState::Own {
-            version: None,
-            update: Update::None,
-        };
         // Riggy fetches nothing by itself that the user has not wanted once.
-        assert_eq!(scene.pack.state(), nothing);
+        assert_eq!(scene.pack.state(), PackState::default());
         assert_eq!(scene.pack.present(), None);
 
         let first = Some("2027.01.01".to_owned());
@@ -490,10 +525,7 @@ mod tests {
         asked
             .set_modified(std::time::SystemTime::now() - LOOK)
             .unwrap();
-        let is_known = || {
-            let state = scene.pack.state();
-            !matches!(state, PackState::Own { update, .. } if update == Update::None)
-        };
+        let is_known = || scene.pack.state().update != Update::None;
         assert!(!is_known());
         scene.pack.keep_new();
         assert!(is_known());
@@ -503,6 +535,38 @@ mod tests {
         left.sort();
         assert_eq!(left, ["2027.01.15", "asked"]);
         assert!(scene.pack.present().unwrap().join(FILE).exists());
+    }
+
+    #[test]
+    fn the_newer_one_counts_of_the_systems_and_the_fetched() {
+        let system = "/nix/store/abc-part-0-unstable-2027-01-10/bin/part";
+        let scene = Scene::with("of-system", true, Some(system));
+        assert_eq!(scene.pack.state().present, Present::OfSystem);
+
+        scene.offer("2027.01.08", WORKS, 1);
+        assert_eq!(scene.updated(), (None, Update::Newest));
+        assert!(versions(&scene.pack.folder).is_empty());
+
+        scene.offer("2027.01.15", WORKS, 1);
+        assert_eq!(scene.updated().0.unwrap(), "2027.01.15");
+        assert!(scene.pack.present().is_some());
+
+        // The system was updated.
+        let system = PathBuf::from(system.replace("01-10", "01-20"));
+        let pack = Pack::new(
+            scene.pack.origin.clone(),
+            Some(system),
+            scene.pack.folder.clone(),
+        );
+        assert_eq!(pack.state().present, Present::OfSystem);
+        assert_eq!(pack.present(), None);
+        pack.tidy();
+        assert!(versions(&pack.folder).is_empty());
+
+        // How old it is cannot be told, but the user wanted the other one.
+        let scene = Scene::with("of-system-unknown", true, Some("/usr/bin/part"));
+        scene.offer("2027.01.01", WORKS, 1);
+        assert_eq!(scene.updated().0.unwrap(), "2027.01.01");
     }
 
     #[test]

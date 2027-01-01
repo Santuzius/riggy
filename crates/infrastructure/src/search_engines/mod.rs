@@ -32,7 +32,7 @@ const START_WATCH: Duration = Duration::from_millis(50);
 /// It ends when nobody has searched for this long.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
-/// SearXNG as a part of its own in `folder`, unless the system has it. Each new version is tried in `trial_folder` first.
+/// SearXNG as a part of its own in `folder`, in use as soon as it is newer than the one of the system, if there is one. Each new version is tried in `trial_folder` first.
 pub fn pack(of_system: Option<PathBuf>, folder: PathBuf, trial_folder: PathBuf) -> Pack {
     let origin = Origin {
         key: "searxng",
@@ -83,8 +83,9 @@ impl SearxNg {
         let tidied = pack.clone();
         Self {
             program: Box::new(move || {
-                let own = || pack.present().map(|folder| folder.join(PROGRAM));
-                pack.of_system().map(Path::to_owned).or_else(own)
+                let of_system = || pack.of_system().map(Path::to_owned);
+                let fetched = pack.present().map(|folder| folder.join(PROGRAM));
+                fetched.or_else(of_system)
             }),
             tidy: Box::new(move || tidied.tidy()),
             folder,

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
-use riggy_domain::packs::{PackState, Update};
+use riggy_domain::packs::{PackState, Present, Update};
 use riggy_domain::ports::{
     AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload, Playback,
     SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
@@ -227,8 +227,9 @@ pub struct FakePackDownload(AtomicBool, pub AtomicUsize);
 impl PackDownload for FakePackDownload {
     fn state(&self) -> PackState {
         let is_here = self.0.load(Ordering::Relaxed);
-        PackState::Own {
-            version: is_here.then(|| "2027.01.01".into()),
+        let version = || Present::Fetched("2027.01.01".into());
+        PackState {
+            present: is_here.then(version).unwrap_or_default(),
             update: Update::None,
         }
     }

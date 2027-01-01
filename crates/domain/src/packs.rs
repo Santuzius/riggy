@@ -3,33 +3,30 @@
 use serde::{Deserialize, Serialize};
 
 /// Such a part on this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PackState {
-    /// It has come with the system, which updates it too.
-    OfSystem,
-    /// Riggy fetches and updates it.
-    Own {
-        /// The day it was made, as in "2027.01.31", maybe with the time; none if it is missing.
-        version: Option<String>,
-        update: Update,
-    },
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackState {
+    pub present: Present,
+    pub update: Update,
 }
 
-impl Default for PackState {
-    fn default() -> Self {
-        Self::Own {
-            version: None,
-            update: Update::None,
-        }
-    }
+/// The version in use.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Present {
+    #[default]
+    Missing,
+    /// It has come with the system, and Riggy has fetched none that is newer.
+    OfSystem,
+    /// Riggy has fetched it. It was made on this day, as in "2027.01.31", maybe with the time.
+    Fetched(String),
 }
 
 /// How far a new version is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Update {
     /// Nobody has asked for one, or the user has stopped it.
+    #[default]
     None,
     /// Riggy asks which version is the newest.
     Asking,

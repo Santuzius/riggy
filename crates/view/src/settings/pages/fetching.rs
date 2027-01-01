@@ -4,7 +4,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, ProgressBar, VBoxContainer};
 use godot::obj::NewAlloc;
 use riggy_domain::messages::Request;
-use riggy_domain::packs::{PackState, Update};
+use riggy_domain::packs::{PackState, Present, Update};
 
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, button, label};
@@ -41,7 +41,7 @@ impl Stand {
 /// A part of Riggy that is updated apart from it, in words.
 pub struct Part {
     pub name: &'static str,
-    /// What is said if it has come with the system.
+    /// What is said while the one of the system is in use.
     pub of_system: &'static str,
     /// What is said while there is none.
     pub missing: &'static str,
@@ -51,36 +51,51 @@ pub struct Part {
 
 impl Part {
     pub fn stand(self, state: &PackState) -> Stand {
-        let (version, update) = match state {
-            PackState::OfSystem => return Stand::new(self.of_system, None),
-            PackState::Own { version, update } => (version, update),
-        };
-        // The time of the day says nothing to people.
-        let version = version.as_deref().map(|it| it.get(..10).unwrap_or(it));
-        let name = self.name;
+        let PackState { present, update } = state;
+        let (name, of_system) = (self.name, self.of_system);
         let stop = Some(("Stop", self.stop.clone()));
         let act = |text| Some((text, self.start));
-        match (update, version) {
+        match (update, present) {
             (Update::Asking, _) => Stand::new("Looking for the newest version…", stop),
             (Update::Coming { here, whole }, _) => Stand::coming(*here, *whole, self.stop),
             (Update::Trying, _) => Stand::new("Unpacking and trying it…", None),
-            (Update::Failed(reason), None) => Stand::new(
+            (Update::Failed(reason), Present::Missing) => Stand::new(
                 format!("The download did not work: {reason}."),
                 act("Try again"),
             ),
-            (Update::Failed(reason), Some(version)) => Stand::new(
-                format!("The update did not work: {reason}. Version {version} is still in use."),
+            (Update::Failed(reason), Present::OfSystem) => Stand::new(
+                format!("The update did not work: {reason}. {of_system}"),
                 act("Try again"),
             ),
-            (_, None) => Stand::new(self.missing, act("Download")),
-            (Update::Newest, Some(version)) => {
-                Stand::new(format!("{name} {version}, the newest version."), None)
+            (Update::Failed(reason), Present::Fetched(version)) => Stand::new(
+                format!(
+                    "The update did not work: {reason}. Version {} is still in use.",
+                    day(version)
+                ),
+                act("Try again"),
+            ),
+            (_, Present::Missing) => Stand::new(self.missing, act("Download")),
+            (Update::Newest, Present::OfSystem) => {
+                Stand::new(format!("{of_system} There is no newer version."), None)
             }
-            (Update::None, Some(version)) => {
-                Stand::new(format!("{name} {version}."), act("Update"))
+            (Update::None, Present::OfSystem) => Stand::new(
+                format!("{of_system} Riggy can download a newer version if there is one."),
+                act("Update"),
+            ),
+            (Update::Newest, Present::Fetched(version)) => Stand::new(
+                format!("{name} {}, the newest version.", day(version)),
+                None,
+            ),
+            (Update::None, Present::Fetched(version)) => {
+                Stand::new(format!("{name} {}.", day(version)), act("Update"))
             }
         }
     }
+}
+
+/// The day of a version. The time says nothing to people.
+fn day(version: &str) -> &str {
+    version.get(..10).unwrap_or(version)
 }
 
 /// The line for the download that `stand` describes.

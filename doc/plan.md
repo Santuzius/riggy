@@ -436,9 +436,11 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	2. [x] SearXNG needs no Docker. The core starts it with the first search, talks to it through a socket file instead of an open port, and ends it when nobody has searched for a while.
 		- [x] Tried out without Docker: ready after 0.9 seconds, 27 results after another second, at most 74 MB of memory. With the engines of Riggy alone it takes 95 MB.
 		- [x] On NixOS the package brings it along, from nixpkgs
+		- [x] There too Riggy can fetch a newer one, and the newer of the two is used (user, 2027-01-01): nixpkgs was two months behind, and DuckDuckGo blocked that version. On NixOS the fetched one needs [nix-ld](https://github.com/nix-community/nix-ld); without it, the trial fails and the one of the system stays.
 		- [x] Everywhere else Riggy fetches it, see 4
 	3. [x] What has proven itself so far stays: other engines step in below 5 results, `site:` returns only that website, and the agent is told how long to wait when engines are blocked. Yandex stays off.
 		- [x] Tried on 2027-01-01 from the user's computer: Google and Mojeek answer, DuckDuckGo sometimes; Brave, Qwant, Yahoo and Startpage are blocked or broken. SearXNG has switched Mojeek and Startpage off by itself, and answers for such an engine with its usual ones, so Riggy's own settings name every engine.
+		- [x] Why engines block (2027-01-01): Google blocks the user's IPv4 address but not the IPv6 one, which Docker's network does not have. DuckDuckGo takes older versions of SearXNG for a bot: 2026-12-29 got results in 6 of 7 searches, 2026-11-30 and 2026-10-25 in none.
 	4. [x] Updates apart from Riggy's: when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
 		- [x] Pack of 53 MB with a Python of its own, tried on Ubuntu 22.04, Debian 12 and Fedora 42
 		- [x] Riggy fetches it, checks the signature and tries it before it takes the place of the old one, so going back is not needed
@@ -565,6 +567,7 @@ In descending priority:
 Priority still open:
 
 - [ ] Own IP for all agent traffic, browser included: Proton VPN through a local proxy such as [wireproxy](https://github.com/windtf/wireproxy), without root rights
+	- [ ] Perhaps by itself, when search engines block the user's own address (user, 2027-01-01)
 - [ ] Any program on a monitor of the room, for example from the virtual desktop of step 17
 - [ ] Reduced Android version
 	- [ ] with remote control of the desktop Riggy

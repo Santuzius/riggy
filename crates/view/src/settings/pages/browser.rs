@@ -44,7 +44,7 @@ pub fn page(desk: SharedDesk) -> Page {
     fetching(&mut page, |desk| {
         let part = Part {
             name: "Plugins of",
-            of_system: "They are part of your system and are updated with it.",
+            of_system: "They are part of your system.",
             missing: "They are still to be downloaded from GitHub.",
             start: Request::UpdatePlugins,
             stop: Request::StopPluginsUpdate,

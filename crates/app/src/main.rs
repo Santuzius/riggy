@@ -281,7 +281,7 @@ fn language() -> String {
     given.unwrap_or_else(|| "en-US".into())
 }
 
-/// SearXNG from the system, next to Riggy or in `PATH`, or else the one that Riggy fetches.
+/// SearXNG from the system, next to Riggy or in `PATH`, or the one that Riggy fetches.
 fn search_pack() -> Pack {
     search_engines::pack(
         tools::installed(&child::own_program("searxng-run")),

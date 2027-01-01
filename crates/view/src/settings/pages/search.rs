@@ -4,7 +4,6 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, Os};
 use godot::obj::{NewAlloc, Singleton};
 use riggy_domain::messages::{McpServer, Request};
-use riggy_domain::packs::PackState;
 use riggy_domain::search::{ENGINES, PageState};
 
 use super::fetching::{Part, fetching};
@@ -22,7 +21,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "Riggy asks GitHub once a day for a new version. Search engines change their pages often, and an old version finds less and less",
         |s| &mut s.search.updates,
     );
-    page.only_while(|desk| (is_on(desk) || in_browser(desk)) && is_own(desk));
+    page.only_while(|desk| is_on(desk) || in_browser(desk));
 
     page.group("Your own searches");
     page.switch(
@@ -109,18 +108,13 @@ pub(super) fn program(page: &mut Page) {
     fetching(page, |desk| {
         let part = Part {
             name: "SearXNG",
-            of_system: "The program for it, SearXNG, is part of your system and is updated with it.",
+            of_system: "The program for it, SearXNG, is part of your system.",
             missing: "The program for it, SearXNG, is still to be downloaded from GitHub, about 50 MB.",
             start: Request::UpdateSearch,
             stop: Request::StopSearchUpdate,
         };
         part.stand(&desk.offer().search)
     });
-}
-
-/// Whether Riggy has to look after the program, and not the system.
-fn is_own(desk: &Desk) -> bool {
-    desk.offer().search != PackState::OfSystem
 }
 
 pub(super) fn is_on(desk: &Desk) -> bool {
