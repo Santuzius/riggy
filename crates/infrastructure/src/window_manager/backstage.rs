@@ -15,19 +15,34 @@ const STAY: Duration = Duration::from_secs(8);
 const LOOK: Duration = Duration::from_secs(1);
 /// After this long it goes there anew.
 const RENEWED: Duration = Duration::from_secs(10 * 60);
+/// How long the script stays loaded after the window has gone back, since it makes the window visible again a second later.
+const FADED: Duration = Duration::from_millis(1200);
 /// How long KWin may take to answer.
 const ANSWER: Duration = Duration::from_secs(3);
 
 /// Moves the window away if it is minimised, and back as soon as it is minimised again or somebody brings it to the front. If Riggy has crashed meanwhile, it goes back by itself.
+///
+/// A window that goes back minimised stays transparent for a second: KWin shows how it shrinks, and it would flash up for a moment.
 const LEAVE: &str = r#"
 const isOwn = window => String(window.resourceClass).toLowerCase() === "NAME";
 const away = new Map();
+const faded = new Map();
+const appear = window => {
+    if (!faded.has(window)) return;
+    window.opacity = faded.get(window);
+    faded.delete(window);
+};
+const shrunk = new QTimer();
+shrunk.singleShot = true;
+shrunk.interval = 1000;
+shrunk.timeout.connect(() => { for (const window of [...faded.keys()]) appear(window); });
 const back = window => {
     const place = away.get(window);
     if (!place) return;
     away.delete(window);
     window.frameGeometry = place.geometry;
-    window.opacity = place.opacity;
+    faded.set(window, place.opacity);
+    if (window.minimized) shrunk.start(); else appear(window);
     window.keepBelow = place.keepBelow;
     window.skipSwitcher = place.skipSwitcher;
 };
@@ -36,11 +51,11 @@ limit.singleShot = true;
 limit.interval = 900000;
 limit.timeout.connect(() => { for (const window of [...away.keys()]) window.minimized = true; });
 limit.start();
-workspace.windowActivated.connect(window => { if (window) back(window); });
+workspace.windowActivated.connect(window => { if (!window) return; back(window); appear(window); });
 for (const window of workspace.windowList()) {
     if (!isOwn(window) || !window.minimized) continue;
     const place = window.frameGeometry;
-    away.set(window, { geometry: { x: place.x, y: place.y, width: place.width, height: place.height }, opacity: window.opacity, keepBelow: window.keepBelow, skipSwitcher: window.skipSwitcher });
+    away.set(window, { geometry: { x: place.x, y: place.y, width: place.width, height: place.height }, opacity: window.opacity || 1, keepBelow: window.keepBelow, skipSwitcher: window.skipSwitcher });
     window.minimizedChanged.connect(() => { if (window.minimized) back(window); });
     window.demandsAttentionChanged.connect(() => { if (away.has(window) && window.demandsAttention) window.demandsAttention = false; });
     window.keepBelow = true;
@@ -159,6 +174,7 @@ impl Backstage {
     fn back(&self, state: &mut State) {
         if let Some((bus, script, _)) = state.script.take() {
             let returned = self.run(&bus, "backstage-return", RETURN);
+            std::thread::sleep(FADED);
             drop(script);
             if let Err(err) = returned {
                 eprintln!("riggy: the agent browser's window stays away: {err}");
