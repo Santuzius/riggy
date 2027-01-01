@@ -8,10 +8,10 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **All Riggies equal** (user, 2027-01-01): nothing in the code is made for the Riggy of Claude Code any more, and nothing changes for the user.
-	- [ ] The common settings for looks, voice and place belong to no agent; each agent only keeps what differs from them
-	- [ ] The view treats all mascots alike, instead of a "first" and "further" ones
-	- [ ] What a program can do, such as waiting in the background, stands in one place, apart from its Riggy and its role
+1. [ ] **Clean-up before the common window** (user, 2027-01-01), without new features. Claude Code's Riggy is one of several in the settings, the view and the tray already.
+	- [ ] Roles: the code of `mcp/delegating.rs` goes into files for each role in `mcp/roles/`, where its texts are already; `Role` in the domain gets a file of its own, and the way an agent waits too
+	- [ ] Settings window: look at every page for unclear texts and doubles, above all for what sounds as if it were for Claude Code alone; look at the lower halves of "Avatar" and "View" with one group for each agent
+	- [ ] Docs: compare `architecture.md`, `interfaces.md` and `development.md` with the code, e.g. the "further" mascots
 2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
@@ -55,7 +55,6 @@ Small points:
 
 - [ ] OpenCode 2.7.0 hung in the middle of a task, at "Run Command", while it answered in a new thread. The command had ended after 37 seconds without an error, and OpenCode then never asked its model again. Riggy only noticed the silence, after 20 minutes. To be investigated.
 - [ ] If no Riggy runs yet, the one that Codex starts lacks the variables of the desktop (`DISPLAY`, `WAYLAND_DISPLAY` …) and cannot show itself. No problem as long as Riggy starts at sign-in.
-- [ ] The waiting instructions for Google Antigravity name `BypassSandbox`, a parameter that its command tool lacks when its permissions allow every command. They have to fit both cases.
 - [ ] Codex as the employer waits within its turn; `riggy hold-codex` could hold it until a report comes. (suggestion)
 - [ ] [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer), for computers without Riggy: trial on Windows with Edge by the user, then the branch `installed-browser` into `main`. The branch stays, as released versions of Riggy link to it.
 - [ ] The old browser profile in `~/.config/agent-browser/` is deleted once the user has checked the sign-ins in the new one.

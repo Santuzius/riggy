@@ -12,8 +12,8 @@ use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
-/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 through 6 relays still use the same MCP messages.
-pub const PROTOCOL: u32 = 7;
+/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 through 7 relays still use the same MCP messages.
+pub const PROTOCOL: u32 = 8;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

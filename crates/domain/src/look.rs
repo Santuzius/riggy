@@ -49,13 +49,20 @@ impl TryFrom<String> for Rgb {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// How one Riggy looks: what all have in common, and the colours that tell it from the others.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     /// The hologram, the lights on the body and the camera's focus scale.
     pub holo_color: Rgb,
-    pub paint_primary: Rgb,
     pub paint_secondary: Rgb,
+    pub common: CommonLook,
+}
+
+/// What all Riggies have in common.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommonLook {
+    pub paint_primary: Rgb,
     pub lid_color: Rgb,
     pub nozzle_color: Rgb,
     /// Eyelid arrows, the fixed focus index, stickers, the valve and nozzle details.
@@ -73,18 +80,22 @@ pub struct Look {
     pub movement: f32,
 }
 
-impl Look {
+impl CommonLook {
     /// The strongest movement.
     pub const MOST_MOVEMENT: f32 = 1.5;
 }
 
 impl Default for Look {
     fn default() -> Self {
+        AgentColours::default().put_on(AgentProgram::HOST, CommonLook::default())
+    }
+}
+
+impl Default for CommonLook {
+    fn default() -> Self {
         let (black, dark, yellow) = (Rgb(0x0C0C0C), Rgb(0x212121), Rgb(0xFA9708));
         Self {
-            holo_color: Rgb(0xF67400),
             paint_primary: dark,
-            paint_secondary: Rgb(0x763613),
             lid_color: dark,
             nozzle_color: black,
             marking_color: yellow,
@@ -100,7 +111,7 @@ impl Default for Look {
     }
 }
 
-/// In which colours the Riggy of one agent differs from the first.
+/// The colours that tell the Riggy of one agent from the others, as far as the user has chosen them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentColours {
@@ -111,34 +122,27 @@ pub struct AgentColours {
 }
 
 impl AgentColours {
-    /// Those of the agent's logo; none for the first Riggy.
-    pub fn usual(agent: AgentProgram) -> Self {
-        let colours = |hologram, paint| Self {
-            holo_color: Some(Rgb(hologram)),
-            paint_secondary: Some(Rgb(paint)),
-        };
-        match agent {
-            AgentProgram::ClaudeCode => Self::default(),
+    /// This Riggy in these colours, and in those of its agent's logo where there are none.
+    pub fn put_on(&self, agent: AgentProgram, common: CommonLook) -> Look {
+        let (hologram, paint) = Self::usual(agent);
+        Look {
+            holo_color: self.holo_color.unwrap_or(hologram),
+            paint_secondary: self.paint_secondary.unwrap_or(paint),
+            common,
+        }
+    }
+
+    /// The hologram and the second paint of this agent's Riggy, after its logo.
+    pub fn usual(agent: AgentProgram) -> (Rgb, Rgb) {
+        let (hologram, paint) = match agent {
+            AgentProgram::ClaudeCode => (0xF67400, 0x763613),
             // The hologram has the average colour of the cloud.
-            AgentProgram::Codex => colours(0x717EFD, 0xFFFFFF),
-            AgentProgram::OpenCode => colours(0xFFFFFF, 0x4B4646),
+            AgentProgram::Codex => (0x717EFD, 0xFFFFFF),
+            AgentProgram::OpenCode => (0xFFFFFF, 0x4B4646),
             // Green and blue from the [Antigravity mark](https://antigravity.google/favicon.svg).
-            AgentProgram::Antigravity => colours(0x00B95C, 0x3186FF),
-        }
-    }
-
-    /// These colours, and `others` where there are none.
-    pub fn or(&self, others: &Self) -> Self {
-        Self {
-            holo_color: self.holo_color.or(others.holo_color),
-            paint_secondary: self.paint_secondary.or(others.paint_secondary),
-        }
-    }
-
-    pub fn put_on(&self, mut look: Look) -> Look {
-        look.holo_color = self.holo_color.unwrap_or(look.holo_color);
-        look.paint_secondary = self.paint_secondary.unwrap_or(look.paint_secondary);
-        look
+            AgentProgram::Antigravity => (0x00B95C, 0x3186FF),
+        };
+        (Rgb(hologram), Rgb(paint))
     }
 }
 
@@ -155,12 +159,10 @@ mod tests {
 
     #[test]
     fn colours_are_written_as_on_web_pages() {
-        let written = serde_json::to_string(&Look::default()).unwrap();
-        assert!(written.contains(r##""holo_color":"#F67400""##));
-        assert_eq!(
-            serde_json::from_str::<Look>(&written).unwrap(),
-            Look::default()
-        );
+        let look = CommonLook::default();
+        let written = serde_json::to_string(&look).unwrap();
+        assert!(written.contains(r##""paint_primary":"#212121""##));
+        assert_eq!(serde_json::from_str::<CommonLook>(&written).unwrap(), look);
         for wrong in ["F67400", "#F674", "#F6740G", "orange", "#+67400"] {
             assert!(Rgb::try_from(wrong.to_owned()).is_err(), "{wrong}");
         }

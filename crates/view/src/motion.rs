@@ -1,7 +1,7 @@
 //! Movements that are calculated because they depend on what happens; everything else is an animation in the Godot files.
 
 use godot::prelude::*;
-use riggy_domain::settings::MascotSettings;
+use riggy_domain::settings::MascotPlace;
 
 /// How far a pixel of the mouse turns Riggy, in degrees.
 const TURN: f32 = 0.5;
@@ -15,16 +15,16 @@ pub struct Turn {
 
 impl Turn {
     /// As the user has turned Riggy on the desktop.
-    pub fn of(mascot: &MascotSettings) -> Self {
+    pub fn of(place: &MascotPlace) -> Self {
         Self {
-            side: mascot.turn,
-            tilt: mascot.tilt,
+            side: place.turn,
+            tilt: place.tilt,
         }
     }
 
     /// The mouse has gone this far.
     pub fn by(self, pixels: Vector2) -> Self {
-        const LIMIT: f32 = MascotSettings::TILT_LIMIT;
+        const LIMIT: f32 = MascotPlace::TILT_LIMIT;
         Self {
             side: (self.side + pixels.x * TURN + 180.0).rem_euclid(360.0) - 180.0,
             tilt: (self.tilt + pixels.y * TURN).clamp(-LIMIT, LIMIT),

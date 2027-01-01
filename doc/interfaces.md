@@ -18,7 +18,7 @@ It returns at once with "Delivered." if the user can hear the text or read it in
 
 Riggy uses the name the client sends when it opens its MCP connection to choose a voice. In Settings → Speech, "Claude Code", "Codex", "OpenCode" and "Antigravity" each have a voice selector, tempo, effects and a Listen button. Each starts with the default settings. Changing any of these controls gives that agent its own settings, while Reset makes it follow the default again. The voice model, pause between texts and audio dimming are shared. Command-line speech and other agents use the default voice. The separate settings are saved under `[agent_voices.claude_code]`, `[agent_voices.codex]`, `[agent_voices.opencode]` and `[agent_voices.antigravity]` in `settings.toml`.
 
-The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions.md), whether to speak [also while working](../crates/inbound/src/mcp/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/thinking.md), that too [aloud](../crates/inbound/src/mcp/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. Riggy sends at most 4,096 characters of instructions per MCP server, since Claude Code cuts off the rest. The first paragraph has to stand alone within 246 characters: Codex 0.179 shows its model no more than that until the model has loaded a tool of the server, and gives it the whole text only then. The same goes for the other servers.
+The server also tells the agent what to do, each part with a switch in the settings: [how to speak](../crates/inbound/src/mcp/instructions/speaking.md), whether to speak [also while working](../crates/inbound/src/mcp/instructions/while_working.md) or [only the first and the last message](../crates/inbound/src/mcp/instructions/only_first_and_last.md), [when to compact the context](../crates/inbound/src/mcp/instructions/compacting.md), if wanted [also aloud](../crates/inbound/src/mcp/instructions/compacting_aloud.md), [which thinking level fits](../crates/inbound/src/mcp/instructions/thinking.md), that too [aloud](../crates/inbound/src/mcp/instructions/thinking_aloud.md) if wanted, and [to pass on greetings and goodbyes](../crates/inbound/src/mcp/instructions/greeting.md). `riggy mcp --help` prints the same text for agents that ignore it. Riggy sends at most 4,096 characters of instructions per MCP server, since Claude Code cuts off the rest. The first paragraph has to stand alone within 246 characters: Codex 0.179 shows its model no more than that until the model has loaded a tool of the server, and gives it the whole text only then. The same goes for the other servers.
 
 Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): tools that read pages or skills nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
@@ -102,7 +102,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `scientific` | `true` for papers and books only, see below; goes with neither `website` nor `period` |
 | `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
-It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Qwant is off from the start; if the user switches it on, it is asked too if the first two find fewer than 5 pages. After that come the engines with a warning, see below. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
+It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Qwant is off from the start; if the user switches it on, it is asked too if the first two find fewer than 5 pages. After that come the engines with a warning, see below. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/instructions/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
 **Scientific search:** OpenAlex, Crossref, arXiv and Open Library are asked at the same time, each on its own. The best result of each comes first, then the second of each, 20 at most. What they know about the same work, by its DOI, is put together: authors, year, journal, kind, DOI, a PDF file that is free to read, and the beginning of the abstract.
 
@@ -160,13 +160,13 @@ use = "ask"
 
 | `use` | |
 |---|---|
-| `ask` | the default: if search engines or a website block this computer, the agent says so and [asks the user](../crates/inbound/src/mcp/needs_vpn.md), then tries it again with `through_vpn`; nothing but its word keeps it to that |
+| `ask` | the default: if search engines or a website block this computer, the agent says so and [asks the user](../crates/inbound/src/mcp/instructions/needs_vpn.md), then tries it again with `through_vpn`; nothing but its word keeps it to that |
 | `when-blocked` | Riggy uses the VPN by itself as soon as search engines or a website block this computer |
 | `always` | nothing is searched or read without a VPN, even if none of them works; only computers in the user's own network are reached directly |
 
 When "Always" is set and there are no WireGuard files, Riggy leaves public pages and search engines alone. The VPN page still lets the user change the setting or name a file.
 
-The files are tried in their order. In the search Riggy goes on to the next as long as a search engine stays silent or says it got too many requests and fewer than 5 pages have been found. If a VPN server does not answer within 7 seconds, its VPN is left out for 2 minutes or until the file changes, and the page "VPN" says so. If other searches are still using the old settings when the wait ends, Riggy tries the other ways. If none helps, the agent hears why and [asks the user](../crates/inbound/src/mcp/unanswered.md) before it uses its own search.
+The files are tried in their order. In the search Riggy goes on to the next as long as a search engine stays silent or says it got too many requests and fewer than 5 pages have been found. If a VPN server does not answer within 7 seconds, its VPN is left out for 2 minutes or until the file changes, and the page "VPN" says so. If other searches are still using the old settings when the wait ends, Riggy tries the other ways. If none helps, the agent hears why and [asks the user](../crates/inbound/src/mcp/instructions/unanswered.md) before it uses its own search.
 
 Pages are read for each website on its own.
 
@@ -221,7 +221,7 @@ Behind it is [agent-kwin](https://github.com/isac322/agent-kwin) 1.1.0, a progra
 
 Riggy passes on 19 of its 29 tools, without the descriptions of their results: to start programs and read what they print, to list, click and type into what windows contain, to move windows, to take pictures, and for the clipboard. Left out are `session_connect`, which would take over the user's own desktop, and tools that hardly any task needs. `session_start` is only for a desktop other than the usual one: 1440 × 900 pixels, one screen, an empty home folder that goes with the desktop. With `home: "host"` programs get the user's settings. A text of more than 20,000 characters is cut.
 
-- **It is no protection.** Programs there run as the user: they can change the user's files and use the network. Agents are [told so](../crates/inbound/src/mcp/desktop.md), and that pictures and clicking on points are the last option.
+- **It is no protection.** Programs there run as the user: they can change the user's files and use the network. Agents are [told so](../crates/inbound/src/mcp/instructions/desktop.md), and that pictures and clicking on points are the last option.
 - **Two graphics cards:** Riggy names the card with the user's screen first (`KWIN_RENDER_NODES`), unless that variable is set. Otherwise KWin may take the other one, and what programs draw with the graphics card stays black.
 
 ## Command line
@@ -265,20 +265,21 @@ On the desktop, Claude Code, Codex, OpenCode and Antigravity each get a mascot o
 | wheel | changes the size |
 | click on the × of a bubble | closes it: the message counts as seen, so Riggy goes on to the small sign, and it is not spoken any further. Texts of other agents are still spoken |
 
-The core keeps the result in `settings.toml` under `[view.mascot]`, next to `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `look_at_pointer` (on) lets an idle Riggy look at the mouse pointer while that moves near it, also on Plasma only; `pointer_distance` (0.75) is how far from the middle of Riggy that is, in widths of Riggy, and `pointer_speed` (1, from 0.25 to 2) how fast Riggy turns to it. `bubbles` (`always`, `without-voice` or `never`) shows what Riggy is told to say in a text bubble above it, for 30 seconds, in letters of `bubble_text` (17) pixels; on Plasma it stays longer while the mouse pointer is on it, and Riggy does not look at the pointer then; `without-voice` means while speech is off or the voice does not work. `[view.look]` holds its colours and strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
+The core keeps the result in `settings.toml` under `[view.agent_places.<agent>]`. What counts for all mascots is under `[view.mascot]`: `card` (`power-saving` or `strongest`), the graphics card Riggy is drawn on, and `flight_time` (0.8), the seconds it needs to catch up with the mouse that drags it; it also sets how fast Riggy flies in and out. `desktop_light` (off) gives Riggy soft light from the sides in the colours next to it on the screen; only Plasma tells them, and only then the settings offer it. `look_at_pointer` (on) lets an idle Riggy look at the mouse pointer while that moves near it, also on Plasma only; `pointer_distance` (0.75) is how far from the middle of Riggy that is, in widths of Riggy, and `pointer_speed` (1, from 0.25 to 2) how fast Riggy turns to it. `bubbles` (`always`, `without-voice` or `never`) shows what Riggy is told to say in a text bubble above it, for 30 seconds, in letters of `bubble_text` (17) pixels; on Plasma it stays longer while the mouse pointer is on it, and Riggy does not look at the pointer then; `without-voice` means while speech is off or the voice does not work. `[view.look]` holds the other colours and the strengths, and `movement` (0.7, up to 1.5), how strongly it moves while it stays where it is; 1 is as the animations are designed.
 
 ## Settings
 "Settings" in the tray opens the settings window. Every change counts at once.
 
-The further mascots share the look of the first one and have two colours of their own. The first is for the hologram, body lights, focus scale, bubble frame and ring of the tray icon. On a light panel a nearly white ring is drawn in grey. The second is for the body paint.
+All mascots share one look and have two colours of their own, those of their agent's logo until the user changes them. The first is for the hologram, body lights, focus scale, bubble frame and ring of the tray icon. On a light panel a nearly white ring is drawn in grey. The second is for the body paint.
 
 | Agent | Hologram | Body paint |
 |---|---|---|
+| Claude Code | `#F67400` | `#763613` |
 | Codex | `#717EFD` | `#FFFFFF` |
 | OpenCode | `#FFFFFF` | `#4B4646` |
 | [Antigravity](https://antigravity.google/favicon.svg) | `#00B95C` | `#3186FF` |
 
-The page Avatar keeps `holo_color` and `paint_secondary` under `[view.agent_colors.<agent>]`. Size, direction and positions are under `[view.agent_places.<agent>]`. Use `codex`, `opencode` or `antigravity` for the agent. The first mascot's place is in `[view.mascot]`.
+The page Avatar keeps them as `holo_color` and `paint_secondary` under `[view.agent_colors.<agent>]`. The agent is `claude_code`, `codex`, `opencode` or `antigravity`. Up to version 0.18 those of Claude Code were in `[view.look]` and `[view.mascot]`; Riggy takes them over from there.
 
 | Page | Content |
 |---|---|
@@ -344,14 +345,14 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.
 The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, as in the servers that Codex starts, `/run/user/UID` takes its place. Each line is one JSON object: clients send requests, the core sends events, both defined in [`messages.rs`](../crates/domain/src/messages.rs). The first request says who connects:
 
 ```json
-{"hello":{"protocol":7,"client":"view"}}
+{"hello":{"protocol":8,"client":"view"}}
 ```
 
 A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}`, `{"agent":"browsing"}`, `{"agent":"searching"}`, `{"agent":"library"}`, `{"agent":"delegating"}` or `{"agent":"desktop"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which servers belong to the same agent.
 
 `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set is an unnamed trial or a repeat of a departed agent’s message. A named trial goes to the program named by its entry. `figures` says which mascots should be visible, independently of `shown`. `asleep` lists sleeping programs and indicates whether all are asleep.
 
-Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For an unnamed command-line utterance the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 through 6 agent relays can reconnect after an update because they exchange only MCP messages after the hello. The view and settings clients use version 7.
+Both ends of `speaking` and every `loudness` measurement carry the program name, even after the agent has gone. For an unnamed command-line utterance the program is null. A view joining during playback gets `speaking` with `already_playing` set, so that it can follow the voice without opening an old bubble. Version 4 through 7 agent relays can reconnect after an update because they exchange only MCP messages after the hello. The view and settings clients use version 8.
 
 ## Environment variables
 | Variable | Effect |

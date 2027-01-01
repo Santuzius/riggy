@@ -33,26 +33,20 @@ pub struct RulesFile {
 }
 
 impl RulesSettings {
-    /// The file with the user's rules for all projects, which Claude Code reads at the start of every conversation.
-    pub const CLAUDE_CODE: &str = "~/.claude/CLAUDE.md";
-    /// The same for Codex.
-    pub const CODEX: &str = "~/.codex/AGENTS.md";
-    /// An [always-active global rules file](https://antigravity.google/docs/rules/#global-rules).
-    pub const ANTIGRAVITY: &str = "~/.gemini/AGENTS.md";
-
-    /// The user's choice for this agent, and the usual file; none if Riggy has no section for it.
-    pub fn of(&self, agent: AgentProgram) -> Option<(&RulesFile, &'static str)> {
+    /// The user's choice for this agent; none if Riggy has no section for it.
+    fn of(&self, agent: AgentProgram) -> Option<&RulesFile> {
         match agent {
-            AgentProgram::ClaudeCode => Some((&self.claude_code, Self::CLAUDE_CODE)),
-            AgentProgram::Codex => Some((&self.codex, Self::CODEX)),
+            AgentProgram::ClaudeCode => Some(&self.claude_code),
+            AgentProgram::Codex => Some(&self.codex),
             AgentProgram::OpenCode => None,
-            AgentProgram::Antigravity => Some((&self.antigravity, Self::ANTIGRAVITY)),
+            AgentProgram::Antigravity => Some(&self.antigravity),
         }
     }
 
     /// The file for this agent; none if Riggy leaves it alone.
     pub fn file(&self, agent: AgentProgram) -> Option<&str> {
-        let (RulesFile { on, path }, usual) = self.of(agent)?;
+        let RulesFile { on, path } = self.of(agent)?;
+        let usual = agent.rules_file()?;
         on.then_some(if path.is_empty() { usual } else { path })
     }
 

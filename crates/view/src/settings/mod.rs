@@ -17,6 +17,7 @@ use godot::classes::{
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::light::SideLight;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::screens::Scheme;
@@ -113,7 +114,8 @@ impl IPanelContainer for SettingsPanel {
             && let Some(riggy) = &mut self.riggy
         {
             let desk = self.desk.borrow();
-            riggy.bind_mut().dress(&desk.settings().view.look);
+            let look = desk.settings().view.look_of(AgentProgram::HOST);
+            riggy.bind_mut().dress(&look);
         }
         self.light_riggy(delta as f32);
         self.show_trouble();

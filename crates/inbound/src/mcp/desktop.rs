@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::passing::{Absence, PassedOn, Running};
 use super::{Agent, Effect, Present, Tools, annotations, failed};
 
-const DESKTOP: &str = include_str!("desktop.md");
+const DESKTOP: &str = include_str!("instructions/desktop.md");
 /// How long an agent waits for the tools if they are not known yet.
 const LIST: Duration = Duration::from_secs(8);
 /// How long a call may take. The longest are those that wait for something to appear.

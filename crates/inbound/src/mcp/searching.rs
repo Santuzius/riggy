@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 
 use super::{Agent, Effect, Present, Tools, annotations, failed, text};
 
-const SEARCHING: &str = include_str!("searching.md");
+const SEARCHING: &str = include_str!("instructions/searching.md");
 /// What the agent is to do when the search engines do not answer.
-const UNANSWERED: &str = include_str!("unanswered.md");
+const UNANSWERED: &str = include_str!("instructions/unanswered.md");
 /// What it is to do when the user's VPN could help.
-const NEEDS_VPN: &str = include_str!("needs_vpn.md");
+const NEEDS_VPN: &str = include_str!("instructions/needs_vpn.md");
 /// The longest excerpt of a page, in characters.
 const EXCERPT: usize = 400;
 /// The most authors that are named of a paper.

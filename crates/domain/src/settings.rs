@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
-use crate::look::{AgentColours, Look};
+use crate::look::{AgentColours, CommonLook, Look};
 use crate::reading::ReadingSettings;
 use crate::rules::RulesSettings;
 use crate::screens::Scheme;
@@ -76,11 +76,8 @@ impl Settings {
 
         let usual = MascotSettings::default();
         let mascot = &mut self.view.mascot;
-        let (smallest, largest) = MascotSettings::SIZES;
-        mascot.size = mascot.size.clamp(smallest, largest);
         let (smallest, largest) = MascotSettings::BUBBLE_TEXTS;
         mascot.bubble_text = mascot.bubble_text.clamp(smallest, largest);
-        usable_direction(&mut mascot.turn, &mut mascot.tilt);
         let times = MascotSettings::FLIGHT_TIMES;
         mascot.flight_time = within(mascot.flight_time, times, usual.flight_time);
         let distances = MascotSettings::POINTER_DISTANCES;
@@ -89,17 +86,15 @@ impl Settings {
         let speeds = MascotSettings::POINTER_SPEEDS;
         mascot.pointer_speed = within(mascot.pointer_speed, speeds, usual.pointer_speed);
 
-        let (smallest, largest) = MascotSettings::SIZES;
         for place in self.view.agent_places.values_mut() {
-            place.size = place.size.clamp(smallest, largest);
-            usable_direction(&mut place.turn, &mut place.tilt);
+            place.make_usable();
         }
 
         let look = &mut self.view.look;
         look.holo_strength = within(look.holo_strength, (0.0, 5.0), 1.0);
         look.body_light_strength = within(look.body_light_strength, (0.0, 5.0), 1.0);
-        let movements = (0.0, Look::MOST_MOVEMENT);
-        look.movement = within(look.movement, movements, Look::default().movement);
+        let movements = (0.0, CommonLook::MOST_MOVEMENT);
+        look.movement = within(look.movement, movements, CommonLook::default().movement);
         self
     }
 }
@@ -111,15 +106,6 @@ fn within(value: f32, (least, most): (f32, f32), usual: f32) -> f32 {
     } else {
         usual
     }
-}
-
-fn usable_direction(turn: &mut f32, tilt: &mut f32) {
-    let usual = MascotSettings::default();
-    if !turn.is_finite() {
-        *turn = usual.turn;
-    }
-    let limit = MascotSettings::TILT_LIMIT;
-    *tilt = within(*tilt, (-limit, limit), usual.tilt);
 }
 
 /// One part of the settings as the user wants it from now on. Parts that nobody has touched are left out, so that two windows do not undo each other's changes.
@@ -148,7 +134,7 @@ pub enum Change {
         agent: AgentProgram,
         colours: Option<AgentColours>,
     },
-    Look(Look),
+    Look(CommonLook),
     Start(StartSettings),
     Search(SearchSettings),
     Reading(ReadingSettings),
@@ -626,11 +612,11 @@ pub struct ViewSettings {
     /// Those of the bubbles and the settings.
     pub colors: Colours,
     pub mascot: MascotSettings,
-    /// Where the further mascots stand and how they are turned, if the user has changed it.
+    /// Where the mascots stand, how large they are and how they are turned, if the user has changed it.
     pub agent_places: BTreeMap<AgentProgram, MascotPlace>,
-    /// The colours the user has chosen for them.
+    /// The colours that the user has chosen for them.
     pub agent_colors: BTreeMap<AgentProgram, AgentColours>,
-    pub look: Look,
+    pub look: CommonLook,
 }
 
 impl Default for ViewSettings {
@@ -644,7 +630,7 @@ impl Default for ViewSettings {
             mascot: MascotSettings::default(),
             agent_places: BTreeMap::new(),
             agent_colors: BTreeMap::new(),
-            look: Look::default(),
+            look: CommonLook::default(),
         }
     }
 }
@@ -695,19 +681,13 @@ impl ViewSettings {
             .insert(agent, !self.click_through_for(agent));
     }
 
-    /// The colours in which this agent's Riggy differs from the first.
-    pub fn colours_of(&self, agent: AgentProgram) -> AgentColours {
-        let usual = AgentColours::usual(agent);
-        let chosen = self.agent_colors.get(&agent);
-        chosen.map_or_else(|| usual.clone(), |chosen| chosen.or(&usual))
-    }
-
     /// How this agent's Riggy looks.
     pub fn look_of(&self, agent: AgentProgram) -> Look {
-        self.colours_of(agent).put_on(self.look.clone())
+        let chosen = self.agent_colors.get(&agent).cloned().unwrap_or_default();
+        chosen.put_on(agent, self.look.clone())
     }
 
-    /// Where the further mascot of this agent stands and how it is turned.
+    /// Where the mascot of this agent stands, how large it is and how it is turned.
     pub fn place_of(&self, agent: AgentProgram) -> MascotPlace {
         self.agent_places.get(&agent).cloned().unwrap_or_default()
     }
@@ -734,16 +714,10 @@ impl Colours {
     }
 }
 
-/// Riggy on the desktop.
+/// What all mascots on the desktop have in common.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MascotSettings {
-    /// Width and height of its window in pixels.
-    pub size: u32,
-    /// How far it is turned to its left, in degrees. Together with `tilt` the direction in which it looks at the user.
-    pub turn: f32,
-    /// How far it is turned down, in degrees.
-    pub tilt: f32,
     /// How many seconds it needs to catch up with the mouse that drags it.
     pub flight_time: f32,
     pub card: GraphicsCard,
@@ -760,17 +734,11 @@ pub struct MascotSettings {
     pub bubbles: Bubbles,
     /// The size of its letters in pixels.
     pub bubble_text: u32,
-    /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner.
-    pub places: Vec<Place>,
 }
 
 impl MascotSettings {
-    /// The smallest and the largest size.
-    pub const SIZES: (u32, u32) = (120, 2000);
     /// The smallest and the largest letters in its bubble.
     pub const BUBBLE_TEXTS: (u32, u32) = (12, 36);
-    /// How far it can be turned up and down, in degrees.
-    pub const TILT_LIMIT: f32 = 90.0;
     /// The shortest and the longest flight time.
     pub const FLIGHT_TIMES: (f32, f32) = (0.1, 5.0);
     /// The shortest and the longest distance of the pointer.
@@ -782,9 +750,6 @@ impl MascotSettings {
 impl Default for MascotSettings {
     fn default() -> Self {
         Self {
-            size: 420,
-            turn: -18.0,
-            tilt: 0.0,
             flight_time: 0.8,
             card: GraphicsCard::PowerSaving,
             desktop_light: false,
@@ -793,7 +758,6 @@ impl Default for MascotSettings {
             pointer_speed: 1.0,
             bubbles: Bubbles::Always,
             bubble_text: 17,
-            places: Vec::new(),
         }
     }
 }
@@ -802,34 +766,50 @@ impl Default for MascotSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MascotPlace {
+    /// Width and height of its window in pixels.
     pub size: u32,
+    /// How far it is turned to its left, in degrees. Together with `tilt` the direction in which it looks at the user.
     pub turn: f32,
+    /// How far it is turned down, in degrees.
     pub tilt: f32,
+    /// Where the user has put it, one place per screen and the latest first. Empty for the bottom right corner, or beside the mascots of the agents before it.
     pub places: Vec<Place>,
 }
 
 impl MascotPlace {
-    pub fn of(mascot: &MascotSettings) -> Self {
+    /// The smallest and the largest size.
+    pub const SIZES: (u32, u32) = (120, 2000);
+    /// How far it can be turned up and down, in degrees.
+    pub const TILT_LIMIT: f32 = 90.0;
+
+    /// Its usual place and direction, in the size it has.
+    pub fn sent_home(&self) -> Self {
         Self {
-            size: mascot.size,
-            turn: mascot.turn,
-            tilt: mascot.tilt,
-            places: mascot.places.clone(),
+            size: self.size,
+            ..Self::default()
         }
     }
 
-    pub fn put_on(&self, mut mascot: MascotSettings) -> MascotSettings {
-        mascot.size = self.size;
-        mascot.turn = self.turn;
-        mascot.tilt = self.tilt;
-        mascot.places.clone_from(&self.places);
-        mascot
+    fn make_usable(&mut self) {
+        let usual = Self::default();
+        let (smallest, largest) = Self::SIZES;
+        self.size = self.size.clamp(smallest, largest);
+        if !self.turn.is_finite() {
+            self.turn = usual.turn;
+        }
+        let limit = Self::TILT_LIMIT;
+        self.tilt = within(self.tilt, (-limit, limit), usual.tilt);
     }
 }
 
 impl Default for MascotPlace {
     fn default() -> Self {
-        Self::of(&MascotSettings::default())
+        Self {
+            size: 420,
+            turn: -18.0,
+            tilt: 0.0,
+            places: Vec::new(),
+        }
     }
 }
 
@@ -1002,7 +982,7 @@ mod tests {
             },
             |s| s.view.click_through = !s.view.click_through,
             |s| s.view.shown = View::Off,
-            |s| s.view.mascot.size += 1,
+            |s| s.view.mascot.bubble_text += 1,
             |s| s.start.at_login = !s.start.at_login,
         ];
         for change in changed {

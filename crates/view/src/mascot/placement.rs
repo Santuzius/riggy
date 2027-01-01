@@ -1,13 +1,13 @@
 //! Where the mascot's window goes. The window is always a square around Riggy.
 
 use riggy_domain::screens::{Area, Screen};
-use riggy_domain::settings::{MascotPlace, MascotSettings, Place};
+use riggy_domain::settings::{MascotPlace, Place};
 
 /// How many pixels of the window stay on the screen when Riggy is outside. The space around it is wider.
 const EDGE: i32 = 2;
 
 /// The middle of the mascot: where the user has put it last on a screen that is there, else the bottom right corner of the main screen. None without a screen.
-pub fn middle(mascot: &MascotSettings, screens: &[Screen]) -> Option<(i32, i32)> {
+pub fn middle(mascot: &MascotPlace, screens: &[Screen]) -> Option<(i32, i32)> {
     kept_middle(&mascot.places, screens).or_else(|| {
         let free = screens.first()?.free;
         let half = mascot.size as i32 / 2;
@@ -29,7 +29,7 @@ fn kept_middle(places: &[Place], screens: &[Screen]) -> Option<(i32, i32)> {
 
 /// The mascot's own place if it has one, else free space beside the mascots that came before it, best in a row with them on the same screen: above each is its text bubble.
 pub fn beside(
-    mascot: &MascotSettings,
+    mascot: &MascotPlace,
     others: &[MascotPlace],
     screens: &[Screen],
 ) -> Option<(i32, i32)> {
@@ -40,14 +40,13 @@ pub fn beside(
     let mut occupied = Vec::new();
     let mut candidates = Vec::new();
     for (number, other) in others.iter().enumerate() {
-        let other = other.put_on(MascotSettings::default());
-        let (x, y) = beside(&other, &others[..number], screens)?;
+        let (x, y) = beside(other, &others[..number], screens)?;
         occupied.push(Area::around((x, y), other.size as i32));
         let gap = (other.size as i32 + size + 1) / 2;
         candidates.extend([(false, (x - gap, y)), (false, (x + gap, y))]);
         candidates.extend([(true, (x, y - gap)), (true, (x, y + gap))]);
     }
-    let (x, y) = beside(&others[0].put_on(MascotSettings::default()), &[], screens)?;
+    let (x, y) = beside(&others[0], &[], screens)?;
     let mut best = None;
     for (is_column, candidate) in candidates {
         for screen in screens {
@@ -92,7 +91,7 @@ fn place(point: (i32, i32), screens: &[Screen]) -> Option<Place> {
 }
 
 /// Keeps that the user has put the middle of the mascot there.
-pub fn remember(mascot: &mut MascotSettings, middle: (i32, i32), screens: &[Screen]) {
+pub fn remember(mascot: &mut MascotPlace, middle: (i32, i32), screens: &[Screen]) {
     if let Some(place) = place(middle, screens) {
         mascot.places.retain(|kept| kept.screen != place.screen);
         mascot.places.insert(0, place);
@@ -132,7 +131,7 @@ pub fn widened(opening: f32, window: f32, size: f32) -> f32 {
 /// The size after turning the mouse wheel by some notches; up makes it larger.
 pub fn resized(size: u32, notches: f32, largest: u32) -> u32 {
     const NOTCH: f32 = 1.08;
-    let (smallest, limit) = MascotSettings::SIZES;
+    let (smallest, limit) = MascotPlace::SIZES;
     let size = size as f32 * NOTCH.powf(notches);
     (size.round() as u32).clamp(smallest, limit.min(largest).max(smallest))
 }
@@ -161,9 +160,9 @@ mod tests {
 
     #[test]
     fn a_new_mascot_stands_on_the_panel_at_the_right() {
-        let mascot = MascotSettings {
+        let mascot = MascotPlace {
             size: 400,
-            ..MascotSettings::default()
+            ..MascotPlace::default()
         };
         let screens = [screen("main", 0), screen("second", 1920)];
         assert_eq!(middle(&mascot, &screens), Some((1720, 820)));
@@ -172,7 +171,7 @@ mod tests {
 
     #[test]
     fn each_screen_keeps_its_own_place() {
-        let mut mascot = MascotSettings::default();
+        let mut mascot = MascotPlace::default();
         let (main, second) = (screen("main", 0), screen("second", 1920));
         let both = [main.clone(), second];
         remember(&mut mascot, (300, 500), &both);
@@ -184,9 +183,9 @@ mod tests {
     }
 
     #[test]
-    fn further_mascots_use_their_own_places_or_stand_beside_the_others() {
+    fn mascots_use_their_own_places_or_stand_beside_the_others() {
         let screens = [screen("main", 0), screen("second", 1920)];
-        let mut mascot = MascotSettings::default();
+        let mut mascot = MascotPlace::default();
         let mut others = [MascotPlace::default(), MascotPlace::default()];
         assert_eq!(beside(&mascot, &others[..1], &screens), Some((1290, 810)));
         assert_eq!(beside(&mascot, &others, &screens), Some((870, 810)));
@@ -201,7 +200,7 @@ mod tests {
 
     #[test]
     fn four_default_mascots_fit_on_one_screen() {
-        let mascot = MascotSettings::default();
+        let mascot = MascotPlace::default();
         let others = [
             MascotPlace::default(),
             MascotPlace::default(),
@@ -240,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_smaller_screen_still_shows_the_mascot() {
-        let mut mascot = MascotSettings::default();
+        let mut mascot = MascotPlace::default();
         remember(&mut mascot, (10, 10), &[screen("main", 0)]);
         let mut small = screen("main", 0);
         small.free.width = 1280;
@@ -268,7 +267,7 @@ mod tests {
     #[test]
     fn the_wheel_stays_within_the_limits() {
         assert!(resized(400, 1.0, 1080) > 400);
-        assert_eq!(resized(400, -100.0, 1080), MascotSettings::SIZES.0);
+        assert_eq!(resized(400, -100.0, 1080), MascotPlace::SIZES.0);
         assert_eq!(resized(400, 100.0, 1080), 1080);
         // There and back again leaves no visible difference.
         assert!(resized(resized(400, 3.0, 1080), -3.0, 1080).abs_diff(400) <= 1);

@@ -1120,7 +1120,7 @@ mod tests {
 
         scene.riggy.change_settings(|s| s.rules.codex.on = true);
         scene.riggy.look_after_rules();
-        let usual = riggy_domain::rules::RulesSettings::CODEX;
+        let usual = AgentProgram::Codex.rules_file().unwrap();
         assert!(files()[usual].contains("`riggy`"));
         let offers = || {
             let offers = events.try_iter().filter_map(|event| match event {

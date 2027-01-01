@@ -229,9 +229,9 @@ struct RiggyTray {
 }
 
 impl RiggyTray {
-    /// The Riggy that the menu and a click mean. Without agents it is the first, which comes then.
+    /// The Riggy that the menu and a click mean. Without agents it is the one that comes then.
     fn meant(&self) -> AgentProgram {
-        self.program.unwrap_or(AgentProgram::ClaudeCode)
+        self.program.unwrap_or(AgentProgram::HOST)
     }
 
     fn is_asleep(&self) -> bool {
@@ -346,12 +346,10 @@ fn views(shown: View) -> MenuItem<RiggyTray> {
 
 impl ksni::Tray for RiggyTray {
     fn id(&self) -> String {
+        // The panel remembers by this name whether the user hides the icon.
         match self.program {
-            // The panel remembers by this name whether the user hides the icon.
-            None | Some(AgentProgram::ClaudeCode) => "riggy".into(),
-            Some(AgentProgram::Codex) => "riggy-codex".into(),
-            Some(AgentProgram::OpenCode) => "riggy-opencode".into(),
-            Some(AgentProgram::Antigravity) => "riggy-antigravity".into(),
+            Some(program) if !program.is_host() => format!("riggy-{}", program.key()),
+            _ => "riggy".into(),
         }
     }
 

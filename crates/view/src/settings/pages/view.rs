@@ -24,7 +24,7 @@ const BUBBLES: [(&str, Bubbles); 3] = [
 /// The largest mascot of the slider, so that it does not cover the settings; the wheel goes further.
 const LARGEST: f32 = 800.0;
 const SIZE: Scale = Scale {
-    from: MascotSettings::SIZES.0 as f32,
+    from: MascotPlace::SIZES.0 as f32,
     to: LARGEST,
     step: 10.0,
     written: |value| format!("{value:.0} px"),
@@ -42,15 +42,8 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("On the desktop");
     page.switch(
         "Click-through",
-        "Clicks on Riggy go to the window below. Switch it off to drag, turn and resize Riggy with the mouse",
+        "Clicks on Riggy go to the window below. Switch it off to drag, turn and resize each Riggy with the mouse",
         |s| &mut s.view.click_through,
-    );
-    page.slider_for(
-        "Size",
-        "For Claude Code and when Riggy is idle",
-        SIZE,
-        |settings| settings.view.mascot.size as f32,
-        |settings, value| settings.view.mascot.size = value as u32,
     );
     let time = Scale {
         from: MascotSettings::FLIGHT_TIMES.0,
@@ -124,34 +117,15 @@ pub fn page(desk: SharedDesk) -> Page {
             |s| &mut s.view.mascot.pointer_speed,
         );
     }
-    let desk = page.desk();
-    let mut home = page.button(
-        "Place and direction",
-        "Back to the bottom right corner, looking at you",
-        "Reset",
-        move || {
-            desk.borrow_mut().change(|settings| {
-                let usual = MascotSettings::default();
-                let mascot = &mut settings.view.mascot;
-                (mascot.places, mascot.turn, mascot.tilt) = (usual.places, usual.turn, usual.tilt);
-            });
-        },
-    );
-    page.keep_fresh(move |desk| {
-        let (mascot, usual) = (&desk.settings().view.mascot, MascotSettings::default());
-        let is_home =
-            mascot.places.is_empty() && (mascot.turn, mascot.tilt) == (usual.turn, usual.tilt);
-        home.set_disabled(is_home);
-    });
-    for agent in AgentProgram::ALL.into_iter().filter(|it| !it.is_first()) {
-        further(&mut page, agent);
+    for agent in AgentProgram::ALL {
+        own_place(&mut page, agent);
     }
     page
 }
 
-/// The mascot of an agent beside the first.
-fn further(page: &mut Page, agent: AgentProgram) {
-    page.group(&format!("{} on the desktop", agent.name()));
+/// What the user can also change by hand on the mascot of this agent.
+fn own_place(page: &mut Page, agent: AgentProgram) {
+    page.group(agent.name());
     page.slider_for(
         "Size",
         "",
@@ -165,24 +139,19 @@ fn further(page: &mut Page, agent: AgentProgram) {
     let desk = page.desk();
     let mut home = page.button(
         "Place and direction",
-        "Back beside the first mascot, looking at you",
+        "Back to where it stands at first, looking at you",
         "Reset",
         move || {
             desk.borrow_mut().change(|settings| {
                 if let Some(place) = settings.view.agent_places.get_mut(&agent) {
-                    *place = MascotPlace {
-                        size: place.size,
-                        ..MascotPlace::default()
-                    };
+                    *place = place.sent_home();
                 }
             });
         },
     );
     page.keep_fresh(move |desk| {
-        let (place, usual) = (desk.settings().view.place_of(agent), MascotPlace::default());
-        home.set_disabled(
-            place.places.is_empty() && (place.turn, place.tilt) == (usual.turn, usual.tilt),
-        );
+        let place = desk.settings().view.place_of(agent);
+        home.set_disabled(place == place.sent_home());
     });
 }
 

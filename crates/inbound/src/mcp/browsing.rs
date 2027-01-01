@@ -18,12 +18,12 @@ use super::tabs::{Tabs, own_tabs};
 use super::using;
 use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language, text};
 
-const PAGES: &str = include_str!("pages.md");
-const READING: &str = include_str!("reading.md");
-const CLICKING: &str = include_str!("clicking.md");
+const PAGES: &str = include_str!("instructions/pages.md");
+const READING: &str = include_str!("instructions/reading.md");
+const CLICKING: &str = include_str!("instructions/clicking.md");
 /// The same while Browser MCP clicks.
-const PASSED_CLICKING: &str = include_str!("passed_clicking.md");
-const SHOWING: &str = include_str!("showing.md");
+const PASSED_CLICKING: &str = include_str!("instructions/passed_clicking.md");
+const SHOWING: &str = include_str!("instructions/showing.md");
 /// How long an agent waits for tools that are not known yet. What is not there by then is announced later. Codex gives a server [10 seconds](https://learn.chatgpt.com/docs/extend/mcp) to start.
 const LIST: Duration = Duration::from_secs(8);
 /// How long a call goes on trying while a program still starts. The agent itself waits less at a time.

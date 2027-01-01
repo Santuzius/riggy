@@ -212,13 +212,18 @@ fn argb(rgba: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use riggy_domain::look::Look;
+    use riggy_domain::agent_programs::AgentProgram;
+    use riggy_domain::look::AgentColours;
 
     use super::*;
 
+    fn usual() -> Rgb {
+        AgentColours::usual(AgentProgram::HOST).0
+    }
+
     #[test]
     fn every_state_has_visible_pixels_at_every_size_in_both_variants() {
-        let icons = Icons::drawn(Look::default().holo_color);
+        let icons = Icons::drawn(usual());
         for state in TrayState::ALL {
             for set in [
                 icons.pick(state, false, FULL),
@@ -244,7 +249,7 @@ mod tests {
 
     #[test]
     fn the_dark_panel_variant_is_light() {
-        let icons = Icons::drawn(Look::default().holo_color);
+        let icons = Icons::drawn(usual());
         let state = TrayState {
             speech: false,
             view: false,
@@ -260,7 +265,7 @@ mod tests {
 
     #[test]
     fn the_ring_has_the_colour_of_the_hologram() {
-        assert!(RING.eq_ignore_ascii_case(&Look::default().holo_color.to_string()));
+        assert!(RING.eq_ignore_ascii_case(&usual().to_string()));
         let state = TrayState {
             speech: true,
             view: false,

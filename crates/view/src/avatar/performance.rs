@@ -57,7 +57,7 @@ impl Performance {
 
     pub fn dress(&mut self, mut look: Look, still: bool) {
         if still {
-            look.movement = 0.0;
+            look.common.movement = 0.0;
         }
         self.avatar.dyn_bind_mut().dress(&look);
     }

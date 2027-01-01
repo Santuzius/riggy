@@ -107,8 +107,11 @@ pub struct MascotWindow {
     surroundings: Surroundings,
     /// None until the core has told them.
     settings: Option<MascotSettings>,
-    /// The agent it belongs to; none for the first mascot.
-    agent: Option<AgentProgram>,
+    /// Its own part of them, which the user changes by hand.
+    place: MascotPlace,
+    /// The agent it belongs to.
+    #[init(val = AgentProgram::HOST)]
+    agent: AgentProgram,
     /// The places of the mascots before it when it first appeared or its own place was reset.
     beside: Vec<MascotPlace>,
     /// The message that the agent has sent last.
@@ -134,7 +137,7 @@ pub struct MascotWindow {
     /// Riggy is not wanted any more and leaves the desktop there.
     exit: Option<Exit>,
     /// What the user had changed just before that.
-    farewell: Option<MascotSettings>,
+    farewell: Option<MascotPlace>,
     /// The user has taken hold of Riggy while its size was still changing.
     hurries: bool,
     outline: Outline,
@@ -197,34 +200,15 @@ impl INode for MascotWindow {
 impl MascotWindow {
     /// Shows what is kept, unless the user is just changing it.
     pub(crate) fn show(&mut self, settings: &ViewSettings) {
-        let shared = &settings.mascot;
-        let own;
-        let mascot = if let Some(agent) = self.agent {
-            let place = settings.place_of(agent);
-            let reset = place.places.is_empty()
-                && self
-                    .settings
-                    .as_ref()
-                    .is_some_and(|kept| !kept.places.is_empty());
-            if self.beside.is_empty() || reset {
-                let before = AgentProgram::ALL.into_iter().take_while(|&it| it != agent);
-                self.beside = before
-                    .map(|other| {
-                        if other.is_first() {
-                            MascotPlace::of(shared)
-                        } else {
-                            settings.place_of(other)
-                        }
-                    })
-                    .collect();
-            }
-            own = place.put_on(shared.clone());
-            &own
-        } else {
-            shared
-        };
-        let click_through =
-            settings.click_through_for(self.agent.unwrap_or(AgentProgram::ClaudeCode));
+        let place = settings.place_of(self.agent);
+        let is_sent_home = place.places.is_empty() && !self.place.places.is_empty();
+        if self.settings.is_none() || is_sent_home {
+            let before = AgentProgram::ALL
+                .into_iter()
+                .take_while(|&it| it != self.agent);
+            self.beside = before.map(|other| settings.place_of(other)).collect();
+        }
+        let click_through = settings.click_through_for(self.agent);
         if click_through != self.click_through || self.settings.is_none() {
             self.click_through = click_through;
             self.outline.forget();
@@ -234,14 +218,16 @@ impl MascotWindow {
         }
         self.colours = settings.colors;
         self.colour_bubble();
+        let mascot = &settings.mascot;
         self.switch_bubbles(mascot.bubbles);
         let letters = mascot.bubble_text as i32;
         self.bubble.bind_mut().write_in(letters);
         if self.exit.take().is_some() {
             self.fly_home();
         }
-        if !self.is_handled() && self.settings.as_ref() != Some(mascot) {
+        if !self.is_handled() && (self.settings.as_ref() != Some(mascot) || self.place != place) {
             self.settings = Some(mascot.clone());
+            self.place = place;
             self.arrange();
         }
     }
@@ -256,13 +242,11 @@ impl MascotWindow {
             _ => self.middle(),
         };
         let screens = &self.surroundings.screens;
-        if self.changed.take().is_some()
-            && let Some(mascot) = &mut self.settings
-        {
-            placement::remember(mascot, whole(place), screens);
-            self.farewell = Some(mascot.clone());
+        if self.changed.take().is_some() && self.settings.is_some() {
+            placement::remember(&mut self.place, whole(place), screens);
+            self.farewell = Some(self.place.clone());
         }
-        let size = self.settings.as_ref().map_or(0, |kept| kept.size as i32);
+        let size = self.place.size as i32;
         let from = self.middle();
         let exit = if self.figure.is_visible() && self.windows.exist() {
             Exit::from(whole(from), size, screens)
@@ -412,30 +396,27 @@ impl MascotWindow {
 
     /// What the user has changed, once they are done with it, and the bubble they have closed.
     pub(crate) fn requests(&mut self) -> Vec<Request> {
-        let mascot = self.change().map(|mascot| {
-            Request::Change(match self.agent {
-                Some(agent) => Change::AgentPlace {
-                    agent,
-                    place: Some(MascotPlace::of(&mascot)),
-                },
-                None => Change::Mascot(mascot),
+        let agent = self.agent;
+        let place = self.change().map(|place| {
+            Request::Change(Change::AgentPlace {
+                agent,
+                place: Some(place),
             })
         });
         let closed = self.bubble.bind_mut().closed().map(Request::Dismiss);
-        mascot.into_iter().chain(closed).collect()
+        place.into_iter().chain(closed).collect()
     }
 }
 
-/// The name that the bubble has to tell: that of an agent which borrows the Riggy of another one. `owner` is none for the first Riggy.
-fn speaker(owner: Option<AgentProgram>, name: &str) -> Option<&str> {
-    let owner = owner.unwrap_or(AgentProgram::ClaudeCode);
+/// The name that the bubble has to tell: that of an agent which borrows the Riggy of another one.
+fn speaker(owner: AgentProgram, name: &str) -> Option<&str> {
     (AgentProgram::named(name) != Some(owner)).then_some(name)
 }
 
 #[godot_api]
 impl MascotWindow {
     pub fn belong_to(&mut self, agent: AgentProgram) {
-        self.agent = Some(agent);
+        self.agent = agent;
     }
 
     /// What the mouse does in one of the windows.
@@ -449,7 +430,7 @@ impl MascotWindow {
 
 impl MascotWindow {
     /// What the user has changed, once they are done with it.
-    fn change(&mut self) -> Option<MascotSettings> {
+    fn change(&mut self) -> Option<MascotPlace> {
         if self.farewell.is_some() {
             return self.farewell.take();
         }
@@ -458,9 +439,8 @@ impl MascotWindow {
         }
         self.changed = None;
         let middle = self.middle_of_window();
-        let mascot = self.settings.as_mut()?;
-        placement::remember(mascot, middle, &self.surroundings.screens);
-        Some(mascot.clone())
+        placement::remember(&mut self.place, middle, &self.surroundings.screens);
+        Some(self.place.clone())
     }
 
     /// The user moves, turns or resizes Riggy, or has just done so.
@@ -473,11 +453,8 @@ impl MascotWindow {
 
     /// Gives the window its size and its place, and turns the figure.
     fn arrange(&mut self) {
-        let Some(mascot) = &self.settings else {
-            return;
-        };
-        self.figure.set_basis(Turn::of(mascot).basis());
-        let size = mascot.size;
+        self.figure.set_basis(Turn::of(&self.place).basis());
+        let size = self.place.size;
         self.size = size as f32;
         let Some(middle) = self.home_pixel() else {
             return;
@@ -513,9 +490,9 @@ impl MascotWindow {
     }
 
     fn home_pixel(&self) -> Option<(i32, i32)> {
-        let mascot = self.settings.as_ref()?;
+        self.settings.as_ref()?;
         let screens = &self.surroundings.screens;
-        placement::beside(mascot, &self.beside, screens)
+        placement::beside(&self.place, &self.beside, screens)
     }
 
     /// Flies to the place the settings name.
@@ -535,10 +512,10 @@ impl MascotWindow {
 
     /// Lets Riggy grow or shrink to the size the user wants, and gives the windows what they need for it.
     fn change_size(&mut self, delta: f32) {
-        let Some(mascot) = &self.settings else {
+        if self.settings.is_none() {
             return;
-        };
-        let goal = mascot.size as f32;
+        }
+        let goal = self.place.size as f32;
         if !self.windows.rest() {
             if self.windows.are_free() {
                 // The hand is quicker than the animation.
@@ -726,11 +703,9 @@ impl MascotWindow {
         let now = mouse();
         self.turning = pressed.then_some(now);
         let pixels = now - before;
-        if pixels != Vector2::ZERO
-            && let Some(mascot) = &mut self.settings
-        {
-            let turn = Turn::of(mascot).by(pixels);
-            (mascot.turn, mascot.tilt) = (turn.side, turn.tilt);
+        if pixels != Vector2::ZERO && self.settings.is_some() {
+            let turn = Turn::of(&self.place).by(pixels);
+            (self.place.turn, self.place.tilt) = (turn.side, turn.tilt);
             self.figure.set_basis(turn.basis());
             self.changed = Some(Instant::now());
         }
@@ -743,10 +718,10 @@ impl MascotWindow {
         }
         let largest = DisplayServer::singleton().screen_get_size();
         let largest = largest.x.min(largest.y);
-        let Some(mascot) = &mut self.settings else {
+        if self.settings.is_none() {
             return;
-        };
-        mascot.size = placement::resized(mascot.size, notches, largest.unsigned_abs());
+        }
+        self.place.size = placement::resized(self.place.size, notches, largest.unsigned_abs());
         self.changed = Some(Instant::now());
         let middle = self.middle_of_window();
         self.windows.begin_resizing(middle, largest);

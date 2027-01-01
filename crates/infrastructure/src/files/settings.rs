@@ -4,8 +4,10 @@ use std::fmt::Display;
 use std::io;
 use std::path::PathBuf;
 
+use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::look::AgentColours;
 use riggy_domain::ports::SettingsStore;
-use riggy_domain::settings::{Settings, VoiceModel, WordChange, Words};
+use riggy_domain::settings::{MascotPlace, Settings, VoiceModel, WordChange, Words};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 
@@ -153,17 +155,43 @@ fn stored_settings(text: &str, speech_off_file: bool) -> Result<Settings, toml::
         settings.start.at_login = before.autostart;
         return Ok(settings);
     }
-    toml::from_str(text)
+    let mut settings = toml::from_str(text)?;
+    take_over_common(&mut settings, toml::from_str(text)?);
+    Ok(settings)
+}
+
+/// Up to version 0.18 the Riggy of Claude Code had its place and its colours among those for all.
+fn take_over_common(settings: &mut Settings, written: toml::Table) {
+    let Some(view) = written.get("view") else {
+        return;
+    };
+    let host = AgentProgram::HOST;
+    let view_settings = &mut settings.view;
+    if let Some(mascot) = view.get("mascot")
+        && mascot.get("size").is_some()
+        && let Ok(place) = mascot.clone().try_into::<MascotPlace>()
+    {
+        view_settings.agent_places.entry(host).or_insert(place);
+    }
+    if let Some(look) = view.get("look")
+        && let Ok(mut colours) = look.clone().try_into::<AgentColours>()
+    {
+        let (hologram, paint) = AgentColours::usual(host);
+        colours.holo_color.take_if(|colour| *colour == hologram);
+        colours.paint_secondary.take_if(|colour| *colour == paint);
+        if colours != AgentColours::default() {
+            view_settings.agent_colors.entry(host).or_insert(colours);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use riggy_domain::agent_programs::AgentProgram;
     use riggy_domain::language::Language;
-    use riggy_domain::look::{AgentColours, Rgb};
-    use riggy_domain::settings::{Bubbles, MascotPlace, Place, Suggestions, View, VoiceSettings};
+    use riggy_domain::look::Rgb;
+    use riggy_domain::settings::{Bubbles, Place, Suggestions, View, VoiceSettings};
 
     use super::*;
 
@@ -273,6 +301,40 @@ mod tests {
             reloaded.view.look_of(AgentProgram::OpenCode).holo_color,
             Rgb(0x808DED)
         );
+    }
+
+    #[test]
+    fn the_first_riggy_keeps_its_place_and_colours_from_before() {
+        let text = r##"
+            [view.mascot]
+            size = 370
+            turn = -0.25
+            bubble_text = 20
+            [[view.mascot.places]]
+            screen = "eDP-1"
+            from_right = 157
+            from_bottom = 140
+            [view.look]
+            holo_color = "#00FF00"
+            paint_secondary = "#763613"
+            paint_primary = "#111111"
+        "##;
+        let settings = stored_settings(text, false).unwrap();
+        let host = AgentProgram::HOST;
+        let place = settings.view.place_of(host);
+        assert_eq!((place.size, place.turn, place.tilt), (370, -0.25, 0.0));
+        assert_eq!(place.places[0].from_right, 157);
+        assert_eq!(settings.view.mascot.bubble_text, 20);
+        let colours = &settings.view.agent_colors[&host];
+        assert_eq!(colours.holo_color, Some(Rgb(0x00FF00)));
+        assert_eq!(colours.paint_secondary, None);
+        let look = settings.view.look_of(AgentProgram::Codex);
+        assert_eq!(look.common.paint_primary, Rgb(0x111111));
+        assert_eq!(look.holo_color, Rgb(0x717EFD));
+        // Once kept, the file has no old parts any more.
+        let kept = toml::to_string(&settings).unwrap();
+        assert_eq!(stored_settings(&kept, false).unwrap(), settings);
+        assert!(!kept.contains("[[view.mascot.places]]"));
     }
 
     #[test]

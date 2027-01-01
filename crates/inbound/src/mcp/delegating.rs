@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use riggy_domain::agent::AgentState;
-use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::agent_programs::{AgentProgram, Waits};
 use riggy_domain::messages::{McpServer, Servers, quoted};
 use riggy_domain::ports::AgentEvents;
 use riggy_domain::settings::{Role, Suggestions};
@@ -15,21 +15,21 @@ use serde_json::{Value, json};
 
 use super::{Agent, Effect, Present, Tools, annotations, failed, text};
 
-const EMPLOYER: &str = include_str!("employer.md");
-const LINEAR: &str = include_str!("linear.md");
-const SIDE_BY_SIDE: &str = include_str!("side_by_side.md");
-const CALLING: &str = include_str!("calling.md");
-const IN_BACKGROUND: &str = include_str!("in_background.md");
-const ON_THE_LINE: &str = include_str!("on_the_line.md");
-const EMPLOYEE: &str = include_str!("employee.md");
-const COMPACTING: &str = include_str!("employee_compacting.md");
+const EMPLOYER: &str = include_str!("roles/employer.md");
+const LINEAR: &str = include_str!("roles/linear.md");
+const SIDE_BY_SIDE: &str = include_str!("roles/side_by_side.md");
+const CALLING: &str = include_str!("roles/waiting_with_calls.md");
+const IN_BACKGROUND: &str = include_str!("roles/waiting_in_background.md");
+const ON_THE_LINE: &str = include_str!("roles/waiting_in_turn.md");
+const EMPLOYEE: &str = include_str!("roles/employee.md");
+const COMPACTING: &str = include_str!("roles/employee_compacting.md");
 
 /// How long a call waits. Shorter than agents wait for a call, and than [`super::calls`] does.
 const PATIENCE: Duration = Duration::from_secs(45);
 /// How an agent waits for others. Its model should not have to ask again and again, since it reads the whole conversation anew each time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Waiting {
-    /// `riggy wait` runs in the background and the agent ends its turn: the end of the command wakes it. With this `timeout`, the command may run for as long as possible.
+    /// `riggy wait` runs in the background and the agent ends its turn: the end of the command wakes it. The text says how the command may run for as long as possible.
     InBackground(&'static str),
     /// The agent stays in its turn until `riggy wait` has ended, since nothing would wake it.
     OnTheLine,
@@ -40,17 +40,11 @@ enum Waiting {
 }
 
 impl Waiting {
-    /// The best way for the agent with this name, as tried out with Claude Code 2.1, OpenCode 2.7 and Codex 0.179.
+    /// The best way for the agent with this name.
     fn of(agent: &str) -> Self {
-        match AgentProgram::named(agent) {
-            Some(AgentProgram::ClaudeCode) => Self::InBackground("the longest `timeout` there is"),
-            // One that is given stops the command.
-            Some(AgentProgram::OpenCode) => Self::InBackground("no `timeout`"),
-            Some(AgentProgram::Codex) => Self::OnTheLine,
-            // A command that takes long is sent to the background by itself, and its end wakes the agent. A `NotificationTimeoutSeconds` would wake it without news, and its [sandbox](https://antigravity.google/docs/sandbox/) hides Riggy's socket.
-            Some(AgentProgram::Antigravity) => {
-                Self::InBackground("`BypassSandbox` true and no `NotificationTimeoutSeconds`")
-            }
+        match AgentProgram::named(agent).map(AgentProgram::waits) {
+            Some(Waits::InBackground(how)) => Self::InBackground(how),
+            Some(Waits::InTurn) => Self::OnTheLine,
             None => Self::WithCalls,
         }
     }
@@ -144,8 +138,8 @@ impl<'a> Delegating<'a> {
         let program = quoted(self.servers.delegating.first()?);
         let command = format!("`{program} wait for {words}`");
         match self.waiting() {
-            Waiting::InBackground(timeout) => Some(format!(
-                "run {command} in the background now, with {timeout}; one at a time is enough. You go on by yourself when it ends"
+            Waiting::InBackground(how) => Some(format!(
+                "run {command} in the background now, {how}; one at a time is enough. You go on by yourself when it ends"
             )),
             Waiting::OnTheLine => Some(format!(
                 "run {command} now and stay in this turn until it ends, with as few calls as possible: let each look at it wait as long as it can (`yield_time_ms` 300000)"
@@ -602,7 +596,11 @@ fn tools(role: Role) -> Vec<Value> {
 pub fn help() -> String {
     format!(
         "riggy mcp agents: MCP server (stdio) with which agents hand work to each other.\n\nUsage: riggy mcp agents [--help]\n\n# Instructions for the employer\n\n{}\n# Instructions for its employees\n\n{EMPLOYEE}\n# With every task, if agents suggest compacting\n\n{COMPACTING}",
-        instructions(Role::Employer, true, Waiting::InBackground("no `timeout`"))
+        instructions(
+            Role::Employer,
+            true,
+            Waiting::InBackground("with no `timeout`")
+        )
     )
 }
 
@@ -719,7 +717,7 @@ mod tests {
             (
                 3,
                 "Antigravity",
-                "tasks as Antigravity` in the background now, with `BypassSandbox` true",
+                "tasks as Antigravity` in the background now, with no `NotificationTimeoutSeconds`",
             ),
             (4, "Pi", "Call `wait_for_task` again now"),
         ] {
@@ -871,7 +869,7 @@ mod tests {
     #[test]
     fn agents_see_their_role_at_first() {
         let ways = [
-            Waiting::InBackground("no `timeout`"),
+            Waiting::InBackground("with no `timeout`"),
             Waiting::OnTheLine,
             Waiting::WithCalls,
         ];

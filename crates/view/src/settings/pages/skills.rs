@@ -4,7 +4,6 @@ use godot::classes::{HSeparator, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::McpServer;
-use riggy_domain::rules::RulesSettings;
 use riggy_domain::settings::Settings;
 use riggy_domain::skills::{SkillOutline, SkillSettings, SkillUse, shortened};
 
@@ -33,19 +32,19 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     rules(
         &mut page,
-        (AgentProgram::ClaudeCode, RulesSettings::CLAUDE_CODE),
+        AgentProgram::ClaudeCode,
         |s| &mut s.rules.claude_code.on,
         |s| &mut s.rules.claude_code.path,
     );
     rules(
         &mut page,
-        (AgentProgram::Codex, RulesSettings::CODEX),
+        AgentProgram::Codex,
         |s| &mut s.rules.codex.on,
         |s| &mut s.rules.codex.path,
     );
     rules(
         &mut page,
-        (AgentProgram::Antigravity, RulesSettings::ANTIGRAVITY),
+        AgentProgram::Antigravity,
         |s| &mut s.rules.antigravity.on,
         |s| &mut s.rules.antigravity.path,
     );
@@ -84,13 +83,9 @@ pub(super) fn library(desk: &Desk) -> Server {
 }
 
 /// Whether Riggy keeps its section for this agent, and in which file.
-fn rules(
-    page: &mut Page,
-    (agent, usual): (AgentProgram, &str),
-    on: Part<bool>,
-    path: Part<String>,
-) {
+fn rules(page: &mut Page, agent: AgentProgram, on: Part<bool>, path: Part<String>) {
     let name = agent.name();
+    let usual = agent.rules_file().unwrap_or_default();
     let hint = format!("Riggy keeps its section in the rules of {name}");
     page.switch(name, &hint, on);
     page.text("File", "Empty for the usual one", usual, path);

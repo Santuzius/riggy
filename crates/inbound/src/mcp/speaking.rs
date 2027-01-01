@@ -11,14 +11,14 @@ use serde_json::{Value, json};
 use super::{Agent, Effect, Present, Tools, annotations, codes, language, text};
 
 /// When and how an agent speaks.
-const SPEAKING: &str = include_str!("instructions.md");
-const WHILE_WORKING: &str = include_str!("while_working.md");
-const ONLY_FIRST_AND_LAST: &str = include_str!("only_first_and_last.md");
-const COMPACTING: &str = include_str!("compacting.md");
-const COMPACTING_ALOUD: &str = include_str!("compacting_aloud.md");
-const THINKING: &str = include_str!("thinking.md");
-const THINKING_ALOUD: &str = include_str!("thinking_aloud.md");
-const GREETING: &str = include_str!("greeting.md");
+const SPEAKING: &str = include_str!("instructions/speaking.md");
+const WHILE_WORKING: &str = include_str!("instructions/while_working.md");
+const ONLY_FIRST_AND_LAST: &str = include_str!("instructions/only_first_and_last.md");
+const COMPACTING: &str = include_str!("instructions/compacting.md");
+const COMPACTING_ALOUD: &str = include_str!("instructions/compacting_aloud.md");
+const THINKING: &str = include_str!("instructions/thinking.md");
+const THINKING_ALOUD: &str = include_str!("instructions/thinking_aloud.md");
+const GREETING: &str = include_str!("instructions/greeting.md");
 
 pub struct Speaking<'a> {
     agent: Agent<'a>,

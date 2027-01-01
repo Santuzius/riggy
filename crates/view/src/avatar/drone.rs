@@ -283,32 +283,32 @@ impl AvatarRig for Drone {
 
     fn dress(&mut self, look: &Look) {
         self.look = look.clone();
-        self.sway.set_strength(look.movement);
+        self.sway.set_strength(look.common.movement);
         let colours = [
             ("holo_color", look.holo_color),
-            ("paint_primary", look.paint_primary),
+            ("paint_primary", look.common.paint_primary),
             ("paint_secondary", look.paint_secondary),
-            ("lid_color", look.lid_color),
-            ("nozzle_color", look.nozzle_color),
-            ("marking_color", look.marking_color),
-            ("stripe_color", look.stripe_color),
-            ("stripe_dark_color", look.stripe_dark_color),
+            ("lid_color", look.common.lid_color),
+            ("nozzle_color", look.common.nozzle_color),
+            ("marking_color", look.common.marking_color),
+            ("stripe_color", look.common.stripe_color),
+            ("stripe_dark_color", look.common.stripe_dark_color),
         ];
         for (name, colour) in colours {
             self.set_look(name, &linear(colour).to_variant());
         }
         let switches = [
-            ("arrows_plain", look.arrows_plain),
-            ("stripes_plain", look.stripes_plain),
-            ("nozzles_plain", look.nozzles_plain),
+            ("arrows_plain", look.common.arrows_plain),
+            ("stripes_plain", look.common.stripes_plain),
+            ("nozzles_plain", look.common.nozzles_plain),
         ];
         for (name, on) in switches {
             self.set_look(name, &f32::from(u8::from(on)).to_variant());
         }
-        self.set_look("holo_strength", &look.holo_strength.to_variant());
+        self.set_look("holo_strength", &look.common.holo_strength.to_variant());
         self.set_look(
             "body_light_strength",
-            &look.body_light_strength.to_variant(),
+            &look.common.body_light_strength.to_variant(),
         );
         self.shine();
     }
@@ -411,7 +411,8 @@ impl Drone {
             None if self.hologram.shown() != Shown::Ring => (self.glance, camera::PICTURE),
             // The less it is to move, the closer it stays to the user with its eye, too.
             None => {
-                let away = (self.idle_sight / camera::USER).powf(self.look.movement.min(1.0));
+                let away =
+                    (self.idle_sight / camera::USER).powf(self.look.common.movement.min(1.0));
                 (self.glance, camera::USER * away)
             }
         };
@@ -424,7 +425,7 @@ impl Drone {
             sight
         };
         let turned = self.base().get_global_basis().orthonormalized();
-        let mut goal = looks_at * reach * self.look.movement;
+        let mut goal = looks_at * reach * self.look.common.movement;
         let mut rate = if self.still { STILL_RATE } else { TURN_RATE };
         if let Some(Noticed { place, speed }) = self.follows() {
             let (closest, further) = NOTICED_SIGHT;
@@ -582,7 +583,7 @@ impl Drone {
             Act::Shows(AgentState::Question | AgentState::Plan | AgentState::Done)
         );
         if act != self.acted && is_news {
-            self.iris.surprise(self.look.movement.min(1.0));
+            self.iris.surprise(self.look.common.movement.min(1.0));
         }
         self.acted = act;
         let opening = self.iris.after(self.light, self.focus, delta);
@@ -639,7 +640,7 @@ impl Drone {
         let (dark, bright) = VOICE_LIGHT;
         let voice = dark + (bright - dark) * self.lights.voice;
         let surroundings = 1.0 + BRIGHTER * self.lights.brighter;
-        self.look.holo_strength * surroundings * (1.0 + (voice - 1.0) * self.lights.speaking)
+        self.look.common.holo_strength * surroundings * (1.0 + (voice - 1.0) * self.lights.speaking)
     }
 
     /// Sets the light of the main hologram. All other lights are constant.

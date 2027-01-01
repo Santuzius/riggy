@@ -29,13 +29,11 @@ struct Stage {
     avatar: OnEditor<DynGd<Node3D, dyn AvatarRig>>,
     #[export]
     mascot: OnEditor<Gd<MascotWindow>>,
-    /// The further mascots each use the same scene.
+    /// The scene of a mascot that gets a window of its own.
     #[export]
     desktop_mascot: OnEditor<Gd<PackedScene>>,
-    #[init(val = OnReady::manual())]
-    first: OnReady<Performer>,
-    /// The mascots of the agents beside the first. One stays until it has left the desktop.
-    further: BTreeMap<AgentProgram, DesktopPerformer>,
+    /// One stays until it has left the desktop. That of the host is always there, seen or not, since it has the window that Godot opens by itself.
+    mascots: BTreeMap<AgentProgram, Performer>,
     programs: Vec<Present>,
     /// None until the core has described the view.
     figures: Option<Vec<AgentProgram>>,
@@ -51,8 +49,8 @@ struct Stage {
 #[godot_api]
 impl INode3D for Stage {
     fn ready(&mut self) {
-        self.first
-            .init(Performer::new(self.avatar.clone(), self.mascot.clone()));
+        let host = Performer::new(self.avatar.clone(), self.mascot.clone(), None);
+        self.mascots.insert(AgentProgram::HOST, host);
         match start::core_link() {
             Ok(link) => self.link = Some(link),
             Err(err) => self.leave(&err.to_string()),
@@ -69,20 +67,14 @@ impl INode3D for Stage {
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let now = now.map_or(0, |time| time.as_millis() as u64);
-        let (mut rate, mut requests) = self.first.advance(now, self.still);
-        let first_gone = self.first.is_gone();
-        for performer in self.further.values_mut() {
-            let (its_rate, changes) = performer.actor.advance(now, self.still);
+        let mut rate = 0;
+        let mut requests = Vec::new();
+        for mascot in self.mascots.values_mut() {
+            let (its_rate, changes) = mascot.advance(now, self.still);
             rate = rate.max(its_rate);
             requests.extend(changes);
         }
-        self.further.retain(|_, performer| {
-            let is_gone = performer.actor.is_gone();
-            if is_gone {
-                performer.window.queue_free();
-            }
-            !is_gone
-        });
+        self.mascots.retain(|_, mascot| !mascot.is_closed());
         draw_at(rate);
         for request in requests {
             if let Some(link) = &mut self.link
@@ -91,7 +83,7 @@ impl INode3D for Stage {
                 self.leave(&err.to_string());
             }
         }
-        if first_gone && self.further.is_empty() {
+        if self.mascots.values().all(Performer::is_gone) {
             self.leave("Riggy is not shown any more");
         }
     }
@@ -122,11 +114,10 @@ impl Stage {
                 ref spoken,
                 ..
             } => {
-                self.speaker = spoken.as_ref().map(|_| {
-                    program
-                        .as_deref()
-                        .map_or(AgentProgram::ClaudeCode, AgentProgram::for_name)
-                });
+                let program = program.as_deref();
+                self.speaker = spoken
+                    .as_ref()
+                    .map(|_| program.map_or(AgentProgram::HOST, AgentProgram::for_name));
                 self.settle_voice();
                 if let Some(agent) = self.heard_by {
                     self.pass_sound(agent, &event);
@@ -137,55 +128,46 @@ impl Stage {
                     self.pass_sound(agent, &event);
                 }
             }
-            _ => self.first.hear(&event),
+            _ => {}
         }
     }
 
     fn tell_all(&mut self, event: &Event) {
-        self.first.hear(event);
-        for performer in self.further.values_mut() {
-            performer.actor.hear(event);
+        for mascot in self.mascots.values_mut() {
+            mascot.hear(event);
         }
     }
 
     fn pass_sound(&mut self, agent: AgentProgram, event: &Event) {
-        if agent.is_first() {
-            self.first.hear(event);
-        } else if let Some(performer) = self.further.get_mut(&agent) {
-            performer.actor.hear(event);
+        if let Some(mascot) = self.mascots.get_mut(&agent) {
+            mascot.hear(event);
         }
     }
 
     fn voice_on(&mut self, agent: AgentProgram, on: bool) {
-        if agent.is_first() {
-            self.first.performance.speak(on);
-        } else if let Some(performer) = self.further.get_mut(&agent) {
-            performer.actor.performance.speak(on);
+        if let Some(mascot) = self.mascots.get_mut(&agent) {
+            mascot.performance.speak(on);
         }
     }
 
     fn settle_voice(&mut self) {
-        let visible = |agent| {
-            self.figures
-                .as_ref()
-                .is_some_and(|figures| figures.contains(&agent))
-                && self
-                    .settings
-                    .as_ref()
-                    .is_some_and(|settings| settings.view.shown == View::Mascot)
-                && (agent.is_first() || self.further.contains_key(&agent))
-        };
+        let is_shown = self
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.view.shown == View::Mascot);
+        let figures = self.figures.as_deref().unwrap_or_default();
+        let visible =
+            |agent| is_shown && figures.contains(&agent) && self.mascots.contains_key(&agent);
         let next = self.speaker.and_then(|agent| {
             if visible(agent) {
                 return Some(agent);
             }
-            // Repeating a departed agent can show its state on the first Riggy.
-            let first = AgentProgram::ClaudeCode;
-            (visible(first)
-                && self.programs.iter().any(|present| {
-                    present.preview && AgentProgram::named(&present.session.name) == Some(agent)
-                }))
-            .then_some(first)
+            // What an agent that has left said last can be repeated on the Riggy of the host.
+            let is_tried = |present: &Present| {
+                present.preview && AgentProgram::named(&present.session.name) == Some(agent)
+            };
+            let host = AgentProgram::HOST;
+            (visible(host) && self.programs.iter().any(is_tried)).then_some(host)
         });
         if next != self.heard_by {
             if let Some(agent) = self.heard_by {
@@ -198,58 +180,41 @@ impl Stage {
         }
     }
 
+    /// Opens the mascots that are wanted and lets the others take their leave.
     fn settle(&mut self) {
-        let (Some(settings), Some(figures)) = (&self.settings, &self.figures) else {
+        let (Some(settings), Some(figures)) = (self.settings.clone(), self.figures.clone()) else {
             return;
         };
-        let settings = settings.clone();
-        let figures = figures.clone();
-        let look = settings.view.look.clone();
-        let first = AgentProgram::ClaudeCode;
-        let home = self.programs.iter().find(|present| {
-            present.preview || AgentProgram::further(&present.session.name).is_none()
-        });
-        self.first.present(home);
-        self.first
-            .settle(&settings, look, figures.contains(&first), self.still);
-        self.settle_further(&settings, &figures);
+        let is_wanted = |agent| settings.view.shown == View::Mascot && figures.contains(&agent);
+        for agent in AgentProgram::ALL {
+            if is_wanted(agent) && !self.mascots.contains_key(&agent) {
+                self.open(agent, &settings);
+            }
+        }
+        for (&agent, mascot) in &mut self.mascots {
+            let present = self
+                .programs
+                .iter()
+                .find(|present| shown_by(present) == agent);
+            let look = settings.view.look_of(agent);
+            mascot.present(present);
+            mascot.settle(&settings, look, is_wanted(agent), self.still);
+        }
         self.settle_voice();
     }
 
-    /// Opens the mascots that are wanted and lets the others take their leave.
-    fn settle_further(&mut self, settings: &Settings, figures: &[AgentProgram]) {
-        let wants_mascots = settings.view.shown == View::Mascot;
-        if wants_mascots {
-            let scene = self.desktop_mascot.clone();
-            for agent in figures.iter().copied().filter(|agent| !agent.is_first()) {
-                if self.further.contains_key(&agent) {
-                    continue;
-                }
-                let mut parent = self.to_gd().upcast::<Node>();
-                let mut performer = {
-                    let _free = self.base_mut();
-                    DesktopPerformer::open(agent, &scene, &mut parent)
-                };
-                performer
-                    .actor
-                    .hear(&Event::Settings(Box::new(settings.clone())));
-                if let Some(offer) = &self.offer {
-                    performer.actor.hear(&Event::Offer(offer.clone()));
-                }
-                self.further.insert(agent, performer);
-            }
+    fn open(&mut self, agent: AgentProgram, settings: &Settings) {
+        let scene = self.desktop_mascot.clone();
+        let mut parent = self.to_gd().upcast::<Node>();
+        let mut mascot = {
+            let _free = self.base_mut();
+            Performer::open(agent, &scene, &mut parent)
+        };
+        mascot.hear(&Event::Settings(Box::new(settings.clone())));
+        if let Some(offer) = &self.offer {
+            mascot.hear(&Event::Offer(offer.clone()));
         }
-        for (&agent, performer) in &mut self.further {
-            let look = settings.view.look_of(agent);
-            let wanted = wants_mascots && figures.contains(&agent);
-            performer.actor.settle(settings, look, wanted, self.still);
-            if wanted {
-                let present = self.programs.iter().find(|present| {
-                    !present.preview && AgentProgram::named(&present.session.name) == Some(agent)
-                });
-                performer.actor.present(present);
-            }
-        }
+        self.mascots.insert(agent, mascot);
     }
 
     /// Without the core there is nothing to show.
@@ -260,14 +225,37 @@ impl Stage {
     }
 }
 
-/// The window of a further mascot, which has its own 3D world. Instantiating the same scene keeps
-/// the model and textures shared while lights, poses and speech move separately.
-struct DesktopPerformer {
-    window: Gd<Window>,
-    actor: Performer,
+/// Whose Riggy shows this.
+fn shown_by(present: &Present) -> AgentProgram {
+    if present.preview {
+        AgentProgram::HOST
+    } else {
+        AgentProgram::for_name(&present.session.name)
+    }
 }
 
-impl DesktopPerformer {
+/// One mascot: the avatar, and how it stands on the desktop.
+struct Performer {
+    performance: Performance,
+    mascot: Gd<MascotWindow>,
+    /// Its window if it is not the one that Godot opens by itself.
+    window: Option<Gd<Window>>,
+}
+
+impl Performer {
+    fn new(
+        avatar: DynGd<Node3D, dyn AvatarRig>,
+        mascot: Gd<MascotWindow>,
+        window: Option<Gd<Window>>,
+    ) -> Self {
+        Self {
+            performance: Performance::new(avatar),
+            mascot,
+            window,
+        }
+    }
+
+    /// Opens a mascot in a window with its own 3D world. Instantiating the same scene keeps the model and textures shared while lights, poses and speech move separately.
     fn open(agent: AgentProgram, mascot: &Gd<PackedScene>, parent: &mut Gd<Node>) -> Self {
         let mut window = Window::new_alloc();
         window.set_visible(false);
@@ -292,27 +280,24 @@ impl DesktopPerformer {
             .expect("Riggy implements AvatarRig");
         let mut mascot = scene.get_node_as::<MascotWindow>("Mascot");
         mascot.bind_mut().belong_to(agent);
-        let actor = Performer::new(avatar, mascot);
         window.add_child(&scene);
-        Self { window, actor }
-    }
-}
-
-struct Performer {
-    performance: Performance,
-    mascot: Gd<MascotWindow>,
-}
-
-impl Performer {
-    fn new(avatar: DynGd<Node3D, dyn AvatarRig>, mascot: Gd<MascotWindow>) -> Self {
-        Self {
-            performance: Performance::new(avatar),
-            mascot,
-        }
+        Self::new(avatar, mascot, Some(window))
     }
 
     fn is_gone(&self) -> bool {
         self.mascot.bind().is_gone()
+    }
+
+    /// Closes its own window once it has left the desktop.
+    fn is_closed(&mut self) -> bool {
+        let is_gone = self.is_gone();
+        match &mut self.window {
+            Some(window) if is_gone => {
+                window.queue_free();
+                true
+            }
+            _ => false,
+        }
     }
 
     fn present(&mut self, present: Option<&Present>) {

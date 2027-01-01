@@ -21,7 +21,7 @@ pub struct Sessions {
     /// Ordered by their latest message, the newest last.
     agents: Vec<Connected>,
     trial: Option<Trial>,
-    /// Further Riggies called while an unnamed trial is still showing on the first.
+    /// Riggies called while an unnamed trial still shows on that of the host.
     shown_during_trial: BTreeSet<AgentProgram>,
     named_trials: BTreeMap<AgentProgram, Trial>,
     /// Riggies called by name whose agents have not connected yet.
@@ -357,7 +357,7 @@ impl Sessions {
             .filter(|&program| {
                 self.called.contains(&program)
                     || self.has_session(program)
-                    || (program.is_first() && self.trial.is_some())
+                    || (program.is_host() && self.trial.is_some())
             })
             .collect()
     }
@@ -376,7 +376,7 @@ impl Sessions {
     }
 
     pub fn call(&mut self, program: AgentProgram) {
-        if self.trial.is_some() && !program.is_first() {
+        if self.trial.is_some() && !program.is_host() {
             self.shown_during_trial.insert(program);
         }
         if !self.has_session(program) {
@@ -384,16 +384,16 @@ impl Sessions {
         }
     }
 
-    /// An unnamed trial shows the first Riggy and any further ones explicitly called since.
+    /// An unnamed trial shows the Riggy of the host and those called since.
     pub fn displays(&self, program: AgentProgram) -> bool {
-        program.is_first() || self.trial.is_none() || self.shown_during_trial.contains(&program)
+        program.is_host() || self.trial.is_none() || self.shown_during_trial.contains(&program)
     }
 
     pub fn put_away(&mut self, program: AgentProgram) {
         if self.called.remove(&program) {
             self.named_trials.remove(&program);
         }
-        if program.is_first() {
+        if program.is_host() {
             self.trial = None;
         }
     }
@@ -412,7 +412,7 @@ impl Sessions {
     }
 
     pub fn try_as(&mut self, program: AgentProgram, state: Option<AgentState>) {
-        if program.is_first() {
+        if program.is_host() {
             self.trial = None;
             self.shown_during_trial.clear();
         }
@@ -446,7 +446,7 @@ impl Sessions {
     pub fn programs(&self) -> Vec<Present> {
         let unnamed = self.trial.is_some();
         let wanted =
-            |program: AgentProgram| self.displays(program) && !(unnamed && program.is_first());
+            |program: AgentProgram| self.displays(program) && !(unnamed && program.is_host());
         let preview = unnamed.then(|| self.present()).flatten();
         let active = self
             .connected_programs()
