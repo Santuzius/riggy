@@ -326,6 +326,7 @@ impl ksni::Tray for RiggyTray {
             AgentProgram::ClaudeCode => "riggy".into(),
             AgentProgram::Codex => "riggy-codex".into(),
             AgentProgram::OpenCode => "riggy-opencode".into(),
+            AgentProgram::Antigravity => "riggy-antigravity".into(),
         }
     }
 

@@ -122,6 +122,8 @@ impl AgentColours {
             // The hologram has the average colour of the cloud.
             AgentProgram::Codex => colours(0x717EFD, 0xFFFFFF),
             AgentProgram::OpenCode => colours(0xFFFFFF, 0x4B4646),
+            // Green and blue from the [Antigravity mark](https://antigravity.google/favicon.svg).
+            AgentProgram::Antigravity => colours(0x00B95C, 0x3186FF),
         }
     }
 

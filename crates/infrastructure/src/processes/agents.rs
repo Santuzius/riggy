@@ -11,7 +11,7 @@ use riggy_domain::ports::AgentPrograms;
 use super::codex;
 use super::tools::command;
 
-/// How long such a command may take. Both need less than a second.
+/// How long an agent may take to enter a server.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 pub struct InstalledAgents;
@@ -51,7 +51,7 @@ impl AgentPrograms for InstalledAgents {
         }
         let said = [output.stderr, output.stdout].concat();
         let said = String::from_utf8_lossy(&said);
-        // Claude Code refuses a second entry with the same name; Codex replaces the first.
+        // Claude Code refuses a second entry with the same name; Codex and Antigravity replace the first.
         if said.contains("already exists") {
             return Ok(Entered::WasThere);
         }

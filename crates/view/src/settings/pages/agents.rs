@@ -14,10 +14,11 @@ const SUGGESTIONS: [(&str, Suggestions); 3] = [
     ("Write and say it", Suggestions::SuggestAloud),
 ];
 
-const EMPLOYERS: [(&str, AgentProgram); 3] = [
+const EMPLOYERS: [(&str, AgentProgram); AgentProgram::ALL.len()] = [
     ("Claude Code", AgentProgram::ClaudeCode),
     ("Codex", AgentProgram::Codex),
     ("OpenCode", AgentProgram::OpenCode),
+    ("Antigravity", AgentProgram::Antigravity),
 ];
 
 pub fn page(desk: SharedDesk) -> Page {

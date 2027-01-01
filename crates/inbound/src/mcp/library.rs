@@ -199,7 +199,7 @@ mod tests {
     use riggy_domain::skills::SkillUse;
 
     use super::super::fakes::FakeEvents;
-    use super::super::{Changes, serve};
+    use super::super::{Changes, INSTRUCTIONS_LIMIT, serve};
     use super::*;
 
     fn skill(name: &str, description: &str, text: &str) -> Skill {
@@ -229,13 +229,13 @@ mod tests {
 
     /// The replies to an agent with this name that greets, asks for the tools and loads these skills.
     fn replies(settings: &Settings, agent: &str, names: &Value) -> Vec<Value> {
+        replies_with(settings, agent, names, &shelf)
+    }
+
+    fn replies_with(settings: &Settings, agent: &str, names: &Value, shelf: &Shelf) -> Vec<Value> {
         let events = FakeEvents::default();
         let present = || settings.clone();
-        let library = Library::new(
-            Agent::new(&events, AgentId(1), Vec::new()),
-            &present,
-            &shelf,
-        );
+        let library = Library::new(Agent::new(&events, AgentId(1), Vec::new()), &present, shelf);
         let lines = [
             ("initialize", json!({ "clientInfo": { "name": agent } })),
             ("tools/list", json!({})),
@@ -311,6 +311,41 @@ mod tests {
         assert!(hello["instructions"].is_null());
         assert_eq!(tools["tools"], json!([]));
         assert_eq!(loaded["isError"], true);
+    }
+
+    #[test]
+    fn antigravity_sees_its_always_on_skills_unless_the_rules_already_hold_them() {
+        let mut settings = settings();
+        settings
+            .skills
+            .uses
+            .insert("talk".into(), SkillUse::AlwaysAntigravity);
+        let hello = &replies(&settings, "antigravity-client", &json!([]))[0];
+        assert!(
+            hello["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("always apply: `talk`.")
+        );
+
+        settings.rules.antigravity.on = true;
+        let hello = &replies(&settings, "antigravity-client", &json!([]))[0];
+        assert!(!hello.to_string().contains("talk"));
+        let hello = &replies(&settings, "Codex", &json!([]))[0];
+        assert!(hello.to_string().contains("- `talk`: Talk well"));
+    }
+
+    #[test]
+    fn an_oversized_shelf_stays_within_the_wire_instruction_limit() {
+        let shelf = || {
+            (0..400)
+                .map(|id| skill(&format!("skill-{id}"), "説明", ""))
+                .collect()
+        };
+        let reply = &replies_with(&settings(), "antigravity-client", &json!([]), &shelf)[0];
+        let instructions = reply["instructions"].as_str().unwrap();
+        assert!(instructions.chars().count() <= INSTRUCTIONS_LIMIT);
+        assert!(instructions.ends_with('…'));
     }
 
     #[test]

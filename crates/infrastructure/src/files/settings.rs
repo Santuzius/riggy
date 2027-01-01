@@ -229,6 +229,53 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_starts_with_default_settings_and_keeps_its_own_choices() {
+        let mut settings = stored_settings(
+            r##"
+                [speech]
+                voice = "ryan"
+                [agent_voices.codex]
+                voice = "aiden"
+                [rules.codex]
+                on = true
+                [view.agent_colors.opencode]
+                holo_color = "#808DED"
+            "##,
+            false,
+        )
+        .unwrap();
+        let agent = AgentProgram::Antigravity;
+        assert_eq!(settings.voice(Some(agent)).name, "ryan");
+        assert_eq!(settings.rules.file(agent), None);
+        assert_eq!(settings.view.look_of(agent).holo_color, Rgb(0x00B95C));
+        assert_eq!(settings.view.look_of(agent).paint_secondary, Rgb(0x3186FF));
+
+        settings.rules.antigravity.on = true;
+        settings.agent_voices.insert(
+            agent,
+            VoiceSettings {
+                name: "serena".into(),
+                ..VoiceSettings::default()
+            },
+        );
+        settings.view.show_for(agent, View::Off);
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(saved.contains("[rules.antigravity]"));
+        let reloaded = stored_settings(&saved, false).unwrap();
+        assert_eq!(reloaded, settings);
+        assert_eq!(reloaded.rules.file(agent), Some("~/.gemini/AGENTS.md"));
+        assert_eq!(
+            reloaded.rules.file(AgentProgram::Codex),
+            Some("~/.codex/AGENTS.md")
+        );
+        assert_eq!(reloaded.voice(Some(AgentProgram::Codex)).name, "aiden");
+        assert_eq!(
+            reloaded.view.look_of(AgentProgram::OpenCode).holo_color,
+            Rgb(0x808DED)
+        );
+    }
+
+    #[test]
     fn old_view_settings_keep_click_through_and_use_the_mascot() {
         let store = store("old-view");
         std::fs::create_dir_all(store.settings_file().parent().unwrap()).unwrap();

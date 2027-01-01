@@ -10,6 +10,7 @@ use riggy_domain::agent::{AgentId, Caller};
 use riggy_domain::language::Language;
 use riggy_domain::ports::AgentEvents;
 use riggy_domain::settings::Settings;
+use riggy_domain::skills::shortened;
 use serde_json::{Value, json};
 
 use calls::Calls;
@@ -35,6 +36,7 @@ const HANDSHAKE_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26",
 const UNKNOWN_METHOD: i64 = -32601;
 const UNSUPPORTED_VERSION: i64 = -32022;
 const INTERNAL_ERROR: i64 = -32603;
+const INSTRUCTIONS_LIMIT: usize = 4096;
 /// Where a request without a handshake names its revision.
 const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 
@@ -313,7 +315,7 @@ impl<'a, T: Tools, W: Write + Send> Conversation<'a, T, W> {
         if matches!(method, "initialize" | "server/discover")
             && let Some(text) = tools.instructions()
         {
-            result["instructions"] = text.into();
+            result["instructions"] = shortened(&text, INSTRUCTIONS_LIMIT).into();
         }
         if version.is_some() {
             result["resultType"] = "complete".into();
@@ -531,6 +533,7 @@ mod tests {
         assert_eq!(agent_name("claude-code"), "Claude Code");
         assert_eq!(agent_name("codex-mcp-client"), "Codex");
         assert_eq!(agent_name("opencode"), "OpenCode");
+        assert_eq!(agent_name("antigravity-client"), "Antigravity");
         assert_eq!(agent_name("Zed"), "Zed");
         assert_eq!(agent_name("mcp"), "mcp");
         assert_eq!(agent_name("übersetzer"), "Übersetzer");

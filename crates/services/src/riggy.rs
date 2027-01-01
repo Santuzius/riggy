@@ -1864,7 +1864,14 @@ mod tests {
         put_to_sleep(&riggy);
         riggy.change_settings(|settings| settings.speech.on = false);
         riggy.change_settings(|settings| settings.speech.on = true);
-        assert_eq!(figures(&riggy), AgentProgram::ALL);
+        assert_eq!(
+            figures(&riggy),
+            [
+                AgentProgram::ClaudeCode,
+                AgentProgram::Codex,
+                AgentProgram::OpenCode
+            ]
+        );
     }
 
     #[test]
@@ -1940,6 +1947,22 @@ mod tests {
         assert_eq!(state(&riggy), AgentState::Working);
         riggy.left(open_caller.id);
         assert!(!riggy.existing().contains(&open));
+    }
+
+    #[test]
+    fn antigravity_adds_and_takes_away_its_own_mascot() {
+        let Scene { riggy, .. } = scene(false);
+        riggy.change_settings(|settings| settings.speech.on = false);
+        let agent = caller(AgentProgram::Antigravity, 4);
+        riggy.spoke(&agent, message("Working in Antigravity"));
+        assert_eq!(
+            figures(&riggy),
+            [AgentProgram::ClaudeCode, AgentProgram::Antigravity]
+        );
+        assert!(riggy.existing().contains(&AgentProgram::Antigravity));
+        riggy.left(agent.id);
+        assert_eq!(figures(&riggy), [AgentProgram::ClaudeCode]);
+        assert!(!riggy.existing().contains(&AgentProgram::Antigravity));
     }
 
     #[test]

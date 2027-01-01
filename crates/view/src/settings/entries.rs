@@ -17,7 +17,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 6;
 }
 
 /// The entries for `servers`.
@@ -60,6 +60,7 @@ pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
                 json!({ "servers": members(|command| json!({ "type": "local", "command": command })) }),
             ),
         },
+        commands(AgentProgram::Antigravity),
         Entry {
             agent: "Other agents",
             program: None,
@@ -87,7 +88,7 @@ mod tests {
     fn every_agent_gets_the_command_in_its_own_form() {
         let command = ["/my apps/Riggy.AppImage", "mcp"].map(String::from);
         let speaking = (McpServer::Speaking, command.to_vec());
-        let [claude, codex, zed, opencode, other] =
+        let [claude, codex, zed, opencode, antigravity, other] =
             entries(std::slice::from_ref(&speaking)).map(|entry| entry.text);
         assert_eq!(
             claude,
@@ -104,6 +105,10 @@ mod tests {
         assert_eq!(
             opencode,
             r#""mcp": {"servers":{"riggy":{"command":["/my apps/Riggy.AppImage","mcp"],"type":"local"}}}"#
+        );
+        assert_eq!(
+            antigravity,
+            "agy mcp add riggy -- '/my apps/Riggy.AppImage' mcp"
         );
         assert_eq!(
             other,

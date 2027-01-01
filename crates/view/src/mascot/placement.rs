@@ -200,6 +200,45 @@ mod tests {
     }
 
     #[test]
+    fn four_default_mascots_fit_on_one_screen() {
+        let mascot = MascotSettings::default();
+        let others = [
+            MascotPlace::default(),
+            MascotPlace::default(),
+            MascotPlace::default(),
+        ];
+        let full = screen("main", 0);
+        let compact = Screen {
+            area: Area {
+                width: 1440,
+                height: 900,
+                ..full.area
+            },
+            free: Area {
+                width: 1440,
+                height: 900,
+                ..full.free
+            },
+            ..full.clone()
+        };
+        for screen in [full, compact] {
+            let free = screen.free;
+            let screens = [screen];
+            let mut placed: Vec<Area> = Vec::new();
+            for number in 0..=others.len() {
+                let centre = beside(&mascot, &others[..number], &screens).unwrap();
+                let area = Area::around(centre, mascot.size as i32);
+                assert_eq!(area.shared_with(free), area);
+                for other in &placed {
+                    let overlap = other.shared_with(area);
+                    assert_eq!(overlap.width * overlap.height, 0);
+                }
+                placed.push(area);
+            }
+        }
+    }
+
+    #[test]
     fn a_smaller_screen_still_shows_the_mascot() {
         let mut mascot = MascotSettings::default();
         remember(&mut mascot, (10, 10), &[screen("main", 0)]);

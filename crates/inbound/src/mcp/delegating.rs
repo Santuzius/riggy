@@ -47,7 +47,7 @@ impl Waiting {
             // One that is given stops the command.
             Some(AgentProgram::OpenCode) => Self::InBackground("no `timeout`"),
             Some(AgentProgram::Codex) => Self::OnTheLine,
-            None => Self::WithCalls,
+            Some(AgentProgram::Antigravity) | None => Self::WithCalls,
         }
     }
 
@@ -305,7 +305,7 @@ impl<'a> Delegating<'a> {
     fn list(&self) -> String {
         let employees = self.employees.outlines();
         if employees.is_empty() {
-            return "No agent has registered as an employee. The user can start one, for example OpenCode or Codex, and write \"Work for the Riggy Collective\" to it.".into();
+            return "No agent has registered as an employee. The user can start one, for example OpenCode, Codex or Antigravity, and write \"Work for the Riggy Collective\" to it.".into();
         }
         let lines: Vec<_> = employees.iter().map(outlined).collect();
         lines.join("\n")
@@ -710,6 +710,7 @@ mod tests {
         for (id, program, way) in [
             (1, "OpenCode", "tasks as OpenCode` in the background"),
             (2, "Codex", "Call `wait_for_task` again now"),
+            (3, "Antigravity", "Call `wait_for_task` again now"),
             (4, "Pi", "Call `wait_for_task` again now"),
         ] {
             let agent = Agent::new(&events, AgentId(id), Vec::new());

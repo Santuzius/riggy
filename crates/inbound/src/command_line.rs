@@ -23,7 +23,7 @@ pub const USAGE: &str = r#"Usage:
   riggy search scientific "WORDS"      search for papers and books only
   riggy search "WORDS" through VPN     ask search engines that block this computer through the VPN from the settings
   riggy show STATE                     show Riggy as it is while an agent is at STATE (working, waiting, question, plan or done) or while it is idle, until an agent speaks again
-  riggy "AGENT" appear                 wake and show the Riggy of Claude Code, Codex or OpenCode
+  riggy "AGENT" appear                 wake and show the Riggy of Claude Code, Codex, OpenCode or Antigravity
   riggy "AGENT" show up                the same as appear
   riggy "AGENT" show STATE             show that Riggy in STATE or idle until its agent speaks
   riggy ["AGENT"] show speaking ["TEXT"] [in LANGUAGE]

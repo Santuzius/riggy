@@ -59,6 +59,8 @@ pub enum SkillUse {
     AlwaysClaudeCode,
     /// The same with Codex.
     AlwaysCodex,
+    /// The same with Antigravity.
+    AlwaysAntigravity,
 }
 
 impl SkillUse {
@@ -68,6 +70,7 @@ impl SkillUse {
             Self::Always => true,
             Self::AlwaysClaudeCode => agent == Some(AgentProgram::ClaudeCode),
             Self::AlwaysCodex => agent == Some(AgentProgram::Codex),
+            Self::AlwaysAntigravity => agent == Some(AgentProgram::Antigravity),
         }
     }
 }

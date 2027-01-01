@@ -11,10 +11,16 @@ pub enum AgentProgram {
     Codex,
     #[serde(rename = "opencode")]
     OpenCode,
+    Antigravity,
 }
 
 impl AgentProgram {
-    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::OpenCode];
+    pub const ALL: [Self; 4] = [
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::OpenCode,
+        Self::Antigravity,
+    ];
 
     /// As the user knows it.
     pub fn name(self) -> &'static str {
@@ -22,6 +28,7 @@ impl AgentProgram {
             Self::ClaudeCode => "Claude Code",
             Self::Codex => "Codex",
             Self::OpenCode => "OpenCode",
+            Self::Antigravity => "Antigravity",
         }
     }
 
@@ -53,6 +60,7 @@ impl AgentProgram {
             Self::ClaudeCode => Some(&["claude", "mcp", "add", "--scope", "user"]),
             Self::Codex => Some(&["codex", "mcp", "add"]),
             Self::OpenCode => None,
+            Self::Antigravity => Some(&["agy", "mcp", "add"]),
         }
     }
 

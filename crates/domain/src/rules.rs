@@ -20,6 +20,7 @@ const DEPTH: &str = "##";
 pub struct RulesSettings {
     pub claude_code: RulesFile,
     pub codex: RulesFile,
+    pub antigravity: RulesFile,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +37,8 @@ impl RulesSettings {
     pub const CLAUDE_CODE: &str = "~/.claude/CLAUDE.md";
     /// The same for Codex.
     pub const CODEX: &str = "~/.codex/AGENTS.md";
+    /// An [always-active global rules file](https://antigravity.google/docs/rules/#global-rules).
+    pub const ANTIGRAVITY: &str = "~/.gemini/AGENTS.md";
 
     /// The user's choice for this agent, and the usual file; none if Riggy has no section for it.
     pub fn of(&self, agent: AgentProgram) -> Option<(&RulesFile, &'static str)> {
@@ -43,6 +46,7 @@ impl RulesSettings {
             AgentProgram::ClaudeCode => Some((&self.claude_code, Self::CLAUDE_CODE)),
             AgentProgram::Codex => Some((&self.codex, Self::CODEX)),
             AgentProgram::OpenCode => None,
+            AgentProgram::Antigravity => Some((&self.antigravity, Self::ANTIGRAVITY)),
         }
     }
 

@@ -13,12 +13,13 @@ use crate::settings::desk::Desk;
 use crate::settings::entries::Server;
 use crate::settings::rows::{Page, Part, SharedDesk, label, option_button, row};
 
-const USES: [(&str, SkillUse); 5] = [
+const USES: [(&str, SkillUse); 6] = [
     ("Off", SkillUse::Off),
     ("When needed", SkillUse::WhenNeeded),
     ("Always", SkillUse::Always),
     ("Always in Claude Code", SkillUse::AlwaysClaudeCode),
     ("Always in Codex", SkillUse::AlwaysCodex),
+    ("Always in Antigravity", SkillUse::AlwaysAntigravity),
 ];
 /// As much of a description as fits into two lines.
 const DESCRIPTION: usize = 110;
@@ -41,6 +42,12 @@ pub fn page(desk: SharedDesk) -> Page {
         (AgentProgram::Codex, RulesSettings::CODEX),
         |s| &mut s.rules.codex.on,
         |s| &mut s.rules.codex.path,
+    );
+    rules(
+        &mut page,
+        (AgentProgram::Antigravity, RulesSettings::ANTIGRAVITY),
+        |s| &mut s.rules.antigravity.on,
+        |s| &mut s.rules.antigravity.path,
     );
 
     page.group("Library");

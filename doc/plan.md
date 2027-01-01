@@ -8,9 +8,9 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
-	- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
-	- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans).
+1. [ ] **Try Google Antigravity in Zed and check whether it can wait for tasks**
+	- Try a signed-in ACP session with Riggy.
+	- Its [terms](https://antigravity.google/terms/) permit use through ACP, as a tool of another agent, and with hooks. Try whether a [`Stop` hook](https://antigravity.google/docs/hooks/) can hold the end of a turn and wake it. Try whether the end of a background shell command wakes it too.
 2. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
 3. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
