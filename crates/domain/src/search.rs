@@ -35,16 +35,36 @@ const fn engine(name: &'static str, keys: &'static [&'static str], is_first: boo
 }
 
 /// Which search engines get what agents search for.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
     /// The names of those that get nothing.
     pub without: BTreeSet<String>,
     /// Riggy looks for a new version of the program behind it by itself.
     pub updates: bool,
+    /// The user can search too, on SearXNG's own page in the browser.
+    pub in_browser: bool,
+    /// Where that page is on this computer.
+    pub port: u16,
+}
+
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self {
+            without: BTreeSet::new(),
+            updates: false,
+            in_browser: false,
+            port: 8888,
+        }
+    }
 }
 
 impl SearchSettings {
+    /// The port of the page for the user, if there is to be one.
+    pub fn page(&self) -> Option<u16> {
+        self.in_browser.then_some(self.port)
+    }
+
     pub fn uses(&self, engine: &str) -> bool {
         !self.without.contains(engine)
     }
@@ -70,6 +90,17 @@ impl SearchSettings {
             both => both,
         }
     }
+}
+
+/// Whether the page on which the user can search is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageState {
+    #[default]
+    Closed,
+    Open,
+    /// Its port cannot be had, and why.
+    Blocked(String),
 }
 
 /// The program that asks the search engines, on this computer.

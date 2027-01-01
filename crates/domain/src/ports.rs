@@ -13,7 +13,7 @@ use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, Query, SearchProgram};
+use crate::search::{Found, PageState, Query, SearchProgram};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -134,6 +134,12 @@ pub trait SearchDownload: Send + Sync {
     fn stop(&self);
     /// Looks for a new version if that was long ago. Does nothing while there is no program at all.
     fn keep_new(&self);
+}
+
+/// The page on which the user can search in the browser.
+pub trait SearchPage: Send + Sync {
+    /// Keeps it at this port, or closes it without one. Tries again if the port could not be had before.
+    fn keep(&self, port: Option<u16>) -> PageState;
 }
 
 /// The browser the agents use, with a profile of its own.

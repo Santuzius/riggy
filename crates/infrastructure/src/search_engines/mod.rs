@@ -1,21 +1,25 @@
-//! The search engines of the web, asked through [SearXNG](https://docs.searxng.org). Riggy starts it with the first search and ends it when nobody has searched for a while. It listens on a file that only this user can reach.
+//! The search engines of the web, asked through [SearXNG](https://docs.searxng.org). Riggy starts it with the first search and ends it when nobody has searched for a while. It listens on a file that only this user can reach, and for the browser of the user also on a port, if they want that.
 
 mod client;
 mod pack;
+mod page;
 
 use std::fs::File;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::rand;
 use riggy_domain::ports::SearchEngines;
 use riggy_domain::search::{ENGINES, Found, Query};
 use serde_json::json;
 
 pub use self::pack::SearchPack;
+pub use self::page::SearchPage;
 use crate::files::replace;
 use crate::processes::child::bound_child;
 
@@ -37,12 +41,15 @@ pub struct SearxNg {
     /// For what it reports.
     log: PathBuf,
     idle: Duration,
+    /// Whether the user searches with it too.
+    in_browser: AtomicBool,
     running: Arc<Mutex<Option<Running>>>,
 }
 
 /// SearXNG while it runs.
 struct Running {
     program: PathBuf,
+    in_browser: bool,
     last_used: Instant,
     /// How many searches wait for an answer.
     open: usize,
@@ -62,6 +69,7 @@ impl SearxNg {
             folder,
             log,
             idle: IDLE,
+            in_browser: AtomicBool::new(false),
             running: Arc::default(),
         }
     }
@@ -74,12 +82,15 @@ impl SearxNg {
     fn used(&self) -> Result<Use<'_>, String> {
         let mut running = self.running.lock().unwrap();
         let program = (self.program)().ok_or(MISSING)?;
-        // A new version waits until no search needs the old one any more.
-        let is_old = |running: &Running| running.program != program && running.open == 0;
+        let in_browser = self.in_browser.load(Ordering::Relaxed);
+        // A new version, or other settings, wait until no search needs the old ones any more.
+        let is_old = |running: &Running| {
+            (running.program != program || running.in_browser != in_browser) && running.open == 0
+        };
         // Nothing listens any more if it has crashed.
         if running.as_ref().is_none_or(is_old) || UnixStream::connect(self.socket()).is_err() {
             *running = None;
-            *running = Some(self.started(program)?);
+            *running = Some(self.started(program, in_browser)?);
         }
         if let Some(running) = running.as_mut() {
             running.open += 1;
@@ -87,9 +98,9 @@ impl SearxNg {
         Ok(Use(&self.running))
     }
 
-    fn started(&self, program: PathBuf) -> Result<Running, String> {
+    fn started(&self, program: PathBuf, in_browser: bool) -> Result<Running, String> {
         (self.tidy)();
-        let mut command = command(&program, &self.folder, &self.log)?;
+        let mut command = command(&program, in_browser, &self.folder, &self.log)?;
         let (sender, ready) = mpsc::channel();
         let (end, ended) = mpsc::channel::<()>();
         let (socket, running, idle) = (self.socket(), self.running.clone(), self.idle);
@@ -117,6 +128,7 @@ impl SearxNg {
         ready.recv().map_err(|err| err.to_string())??;
         Ok(Running {
             program,
+            in_browser,
             last_used: Instant::now(),
             open: 0,
             _end: end,
@@ -149,7 +161,7 @@ fn socket(folder: &Path) -> PathBuf {
 
 /// Whether this SearXNG starts and listens; `folder` is only for that.
 fn trial(program: &Path, folder: &Path) -> Result<(), String> {
-    let mut command = command(program, folder, &folder.join("log"))?;
+    let mut command = command(program, false, folder, &folder.join("log"))?;
     let mut child = start(&mut command, &socket(folder))?;
     let _ = child.kill();
     let _ = child.wait();
@@ -158,7 +170,7 @@ fn trial(program: &Path, folder: &Path) -> Result<(), String> {
 }
 
 /// Starts SearXNG with Riggy's settings, which go into `folder` like its socket.
-fn command(program: &Path, folder: &Path, log: &Path) -> Result<Command, String> {
+fn command(program: &Path, in_browser: bool, folder: &Path, log: &Path) -> Result<Command, String> {
     let fault = |err: std::io::Error| err.to_string();
     let settings = folder.join("searxng.json");
     // Nothing else may have written a log yet.
@@ -166,7 +178,7 @@ fn command(program: &Path, folder: &Path, log: &Path) -> Result<Command, String>
         std::fs::create_dir_all(folder).map_err(fault)?;
     }
     // JSON is YAML too.
-    replace(&settings, &settings_text()).map_err(fault)?;
+    replace(&settings, &settings_text(in_browser)?).map_err(fault)?;
     let _ = std::fs::remove_file(socket(folder));
     let log = File::create(log).map_err(fault)?;
     let mut command = Command::new(program);
@@ -204,13 +216,30 @@ fn start(command: &mut Command, socket: &Path) -> Result<Child, String> {
     }
 }
 
-/// SearXNG's settings. It knows only the engines of Riggy, and none is asked unless Riggy names it: for an engine that it does not know it would ask its usual ones instead, among them those that the user has switched off.
-fn settings_text() -> String {
+/// Asks nobody and finds nothing. Agents' searches name it along with the others: if SearXNG knew none of the engines they name, it would ask its usual ones instead, among them those that the user has switched off.
+const NOBODY: &str = "riggy nobody";
+
+/// SearXNG's settings. Agents name the engines that they ask, so none of them has to be on. It knows others only if the user searches with it too; then the usual ones are on, and the user chooses on SearXNG's own page, which keeps the choice in the browser.
+fn settings_text(in_browser: bool) -> Result<String, String> {
     let keys = ENGINES.iter().flat_map(|engine| engine.keys);
     let keys: Vec<_> = keys.collect();
-    let engines = keys
+    let mut engines: Vec<_> = keys
         .iter()
-        .map(|key| json!({ "name": key, "disabled": true, "inactive": false }));
+        .map(|key| match in_browser {
+            // Some have been taken out by SearXNG itself.
+            true => json!({ "name": key, "inactive": false }),
+            false => json!({ "name": key, "disabled": true, "inactive": false }),
+        })
+        .collect();
+    engines.push(
+        json!({ "name": NOBODY, "engine": "dummy", "shortcut": "riggynobody", "disabled": true }),
+    );
+    let (known, formats) = if in_browser {
+        let never = ["yandex", "yandex api", "yandex images", "yandex music"];
+        (json!({ "remove": never }), json!(["html", "json"]))
+    } else {
+        (json!({ "keep_only": keys }), json!(["json"]))
+    };
     // A blocked engine is asked again after minutes, instead of an hour or, with some captchas, 15 days.
     let blocked_for = json!({
         "SearxEngineCaptcha": 600,
@@ -219,13 +248,19 @@ fn settings_text() -> String {
         "cf_SearxEngineAccessDenied": 180,
     });
     let settings = json!({
-        "use_default_settings": { "engines": { "keep_only": keys } },
-        // It wants one of its own, though nobody but Riggy reaches it.
-        "server": { "secret_key": "riggy", "limiter": false, "image_proxy": false },
-        "search": { "formats": ["json"], "suspended_times": blocked_for },
-        "engines": engines.collect::<Vec<_>>(),
+        "use_default_settings": { "engines": known },
+        "server": { "secret_key": secret()?, "limiter": false, "image_proxy": false },
+        "search": { "formats": formats, "suspended_times": blocked_for },
+        "engines": engines,
     });
-    settings.to_string()
+    Ok(settings.to_string())
+}
+
+/// With it SearXNG signs addresses that it may fetch for its page.
+fn secret() -> Result<String, String> {
+    let mut bytes = [0; 32];
+    rand::fill(&mut bytes).map_err(|_| "the system has no random numbers")?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -254,7 +289,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
 "#;
 
     /// `script` is what the shell does instead of SearXNG; without one there is no program.
-    fn searxng(name: &str, script: Option<&str>) -> SearxNg {
+    pub(super) fn searxng(name: &str, script: Option<&str>) -> SearxNg {
         let folder = std::env::temp_dir().join(format!("riggy-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let program = script.map(|script| {
@@ -270,6 +305,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
             log: folder.join("logs/searxng.log"),
             folder,
             idle: IDLE,
+            in_browser: AtomicBool::new(false),
             running: Arc::default(),
         }
     }
@@ -297,7 +333,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
             });
             for Found { hits, silent } in found {
                 assert_eq!(hits[0].title, "Größe & mehr");
-                assert_eq!(hits[0].excerpt, "brave,mojeek");
+                assert_eq!(hits[0].excerpt, "brave,mojeek,riggy nobody");
                 assert_eq!(hits[0].date.as_deref(), Some("2026-12-31"));
                 assert_eq!(silent[0].reason, "CAPTCHA");
             }
@@ -324,12 +360,23 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
     }
 
     #[test]
-    fn searxng_knows_only_the_engines_of_riggy() {
-        let settings: serde_json::Value = serde_json::from_str(&settings_text()).unwrap();
-        let kept = &settings["use_default_settings"]["engines"]["keep_only"];
+    fn searxng_knows_only_the_engines_of_riggy_unless_the_user_searches_too() {
+        let settings = |in_browser| -> serde_json::Value {
+            serde_json::from_str(&settings_text(in_browser).unwrap()).unwrap()
+        };
+        let for_agents = settings(false);
+        let kept = &for_agents["use_default_settings"]["engines"]["keep_only"];
         assert_eq!(kept[0], "google cse");
-        let engines = settings["engines"].as_array().unwrap();
-        assert_eq!(engines.len(), kept.as_array().unwrap().len());
+        let engines = for_agents["engines"].as_array().unwrap();
+        assert_eq!(engines.len(), kept.as_array().unwrap().len() + 1);
         assert!(engines.iter().all(|engine| engine["disabled"] == true));
+        let for_both = settings(true);
+        let removed = &for_both["use_default_settings"]["engines"]["remove"];
+        assert_eq!(removed[0], "yandex");
+        assert_eq!(for_both["search"]["formats"][0], "html");
+        assert_ne!(
+            for_agents["server"]["secret_key"],
+            for_both["server"]["secret_key"]
+        );
     }
 }

@@ -8,14 +8,17 @@ use std::time::Duration;
 use riggy_domain::search::{Found, Hit, Period, Query, Silent};
 use serde_json::Value;
 
+use super::NOBODY;
+
 /// SearXNG itself gives slow engines a few seconds.
 const PATIENCE: Duration = Duration::from_secs(30);
 
 pub(super) fn ask(socket: &Path, query: &Query, engines: &[&str]) -> Result<Found, String> {
-    let engines = engines.join(",");
+    let words = without_bangs(&query.words);
+    let engines = [engines, &[NOBODY]].concat().join(",");
     let mut parameters = vec![
         ("format", "json"),
-        ("q", query.words.as_str()),
+        ("q", &words),
         ("engines", &engines),
         ("language", query.language.as_deref().unwrap_or("all")),
     ];
@@ -49,6 +52,19 @@ fn get(socket: &Path, path: &str) -> io::Result<Vec<u8>> {
         return Err(io::Error::other(format!("status {status}")));
     }
     Ok(answer.split_off(end + 4))
+}
+
+/// The words without a `!` in front of any, with which SearXNG would let them choose the engine, as in "!google words", whatever the user has switched off.
+fn without_bangs(words: &str) -> String {
+    let words = words.split_whitespace().map(|word| {
+        let bare = word.trim_start_matches('!');
+        if bare.starts_with(char::is_alphanumeric) {
+            bare
+        } else {
+            word
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// `text` as a value in an address.
@@ -87,5 +103,17 @@ fn found(answer: &Value) -> Found {
     Found {
         hits: hits.filter(|hit| !hit.url.is_empty()).collect(),
         silent: silent.collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_do_not_choose_the_engine() {
+        assert_eq!(without_bangs("!go riggy"), "go riggy");
+        assert_eq!(without_bangs("riggy !!g"), "riggy g");
+        assert_eq!(without_bangs("!= in Rust"), "!= in Rust");
     }
 }

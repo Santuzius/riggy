@@ -438,12 +438,13 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Everywhere else Riggy fetches it, see 4
 	3. [x] What has proven itself so far stays: other engines step in below 5 results, `site:` returns only that website, and the agent is told how long to wait when engines are blocked. Yandex stays off.
 		- [x] Tried on 2027-01-01 from the user's computer: Google and Mojeek answer, DuckDuckGo sometimes; Brave, Qwant, Yahoo and Startpage are blocked or broken. SearXNG has switched Mojeek and Startpage off by itself, and answers for such an engine with its usual ones, so Riggy's own settings name every engine.
-	4. [ ] Updates apart from Riggy's (built, not published yet): when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
+	4. [x] Updates apart from Riggy's: when a search engine changes its page, it gives no results until SearXNG has followed. A workflow in this repository packs and tries the newest version once a week, and Riggy offers it like a voice model. It is the first part with a signature, see "Riggy in parts" in step 18.
 		- [x] Pack of 53 MB with a Python of its own, tried on Ubuntu 22.04, Debian 12 and Fedora 42
 		- [x] Riggy fetches it, checks the signature and tries it before it takes the place of the old one, so going back is not needed
-		- [ ] First run of the weekly workflow, with the key as a secret of the repository
+		- [x] First run of the weekly workflow, with the key as a secret of the repository
 	5. [x] Page "Search" in the settings: the switch, which search engines get the words, and the update, by click or once a day by itself (off by default)
 	6. [x] `riggy search "WORDS"` shows the results on the command line.
+	7. [x] The user can search with the same SearXNG in the browser, so no second one in Docker is needed. Off by default, at the same address as with Docker, `http://localhost:8888`. Both have settings of their own: the page keeps the user's in the browser, and agents name their search engines with each search.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [ ] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
 	2. [ ] The same way for every page

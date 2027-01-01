@@ -7,7 +7,7 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
-use crate::search::{Query, SearchProgram};
+use crate::search::{PageState, Query, SearchProgram};
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
@@ -199,6 +199,8 @@ pub struct Offer {
     pub voice_files: VoiceFiles,
     #[serde(default)]
     pub search: SearchProgram,
+    #[serde(default)]
+    pub search_page: PageState,
     /// Builds for developers may have none.
     pub has_room: bool,
     /// Riggy can make quieter what other programs play.

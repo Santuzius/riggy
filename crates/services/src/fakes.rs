@@ -10,9 +10,9 @@ use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::{
     AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, Playback, SearchDownload,
-    SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
-use riggy_domain::search::{SearchProgram, Update};
+use riggy_domain::search::{PageState, SearchProgram, Update};
 use riggy_domain::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -240,6 +240,19 @@ impl SearchDownload for FakeSearchDownload {
 
     fn keep_new(&self) {
         self.1.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// A page that gets every port but the low ones.
+pub struct FakeSearchPage;
+
+impl SearchPage for FakeSearchPage {
+    fn keep(&self, port: Option<u16>) -> PageState {
+        match port {
+            None => PageState::Closed,
+            Some(0..1024) => PageState::Blocked("not allowed".into()),
+            Some(_) => PageState::Open,
+        }
     }
 }
 

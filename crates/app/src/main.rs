@@ -30,7 +30,7 @@ use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::{self, PipedProgram};
 use riggy_infrastructure::processes::view::GodotView;
-use riggy_infrastructure::search_engines::{SearchPack, SearxNg};
+use riggy_infrastructure::search_engines::{SearchPack, SearchPage, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
@@ -122,6 +122,7 @@ fn core(asleep: bool) -> Outcome {
     let models = folders::data().join("qwentts/models");
     let app_image = std::env::var_os("APPIMAGE");
     let search_pack = Arc::new(search_pack());
+    let search_engines = Arc::new(search_engines(search_pack.clone()));
     let riggy = Riggy::started(
         Ports {
             store: Arc::new(settings_files()),
@@ -141,7 +142,8 @@ fn core(asleep: bool) -> Outcome {
                 app_image.clone().map(Into::into),
             )),
             download: Box::new(QwenDownload::new(models)),
-            search: search_pack.clone(),
+            search: search_pack,
+            search_page: Box::new(SearchPage::new(search_engines.clone())),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -149,10 +151,7 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
-    let agents = Arc::new(Agents::new(
-        programs(),
-        Box::new(search_engines(search_pack)),
-    ));
+    let agents = Arc::new(Agents::new(programs(), search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();

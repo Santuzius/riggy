@@ -14,7 +14,7 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, McpServer, Offer, Servers};
 use riggy_domain::ports::{
     AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, SearchDownload,
-    SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
+    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::rules;
 use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
@@ -44,6 +44,7 @@ pub struct Ports {
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
     pub search: Arc<dyn SearchDownload>,
+    pub search_page: Box<dyn SearchPage>,
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
     pub agent_files: Box<dyn AgentFiles>,
@@ -57,6 +58,7 @@ pub struct Riggy {
     autostart: Box<dyn Autostart>,
     download: Box<dyn VoiceDownload>,
     search: Arc<dyn SearchDownload>,
+    search_page: Box<dyn SearchPage>,
     browser: Box<dyn AgentBrowser>,
     agents: Box<dyn AgentPrograms>,
     agent_files: Box<dyn AgentFiles>,
@@ -113,6 +115,7 @@ impl Riggy {
             voices: ports.server.voices(),
             voice_files: ports.download.files(&settings.speech),
             search: ports.search.state(),
+            search_page: ports.search_page.keep(settings.search.page()),
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
@@ -139,6 +142,7 @@ impl Riggy {
             autostart: ports.autostart,
             download: ports.download,
             search: ports.search,
+            search_page: ports.search_page,
             browser: ports.browser,
             agents: ports.agents,
             agent_files: ports.agent_files,
@@ -512,7 +516,7 @@ impl Riggy {
             servers,
             ..
         } = self.settings();
-        if servers.searching && search.updates {
+        if (servers.searching || search.in_browser) && search.updates {
             self.search.keep_new();
         }
         self.change_offer(|offer| {
@@ -523,6 +527,13 @@ impl Riggy {
             offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
         });
+        self.keep_search_page(&self.settings.lock().unwrap());
+    }
+
+    /// Opens or closes the page on which the user can search. The settings stay locked, so that an older choice cannot win.
+    fn keep_search_page(&self, settings: &Settings) {
+        let state = self.search_page.keep(settings.search.page());
+        self.change_offer(|offer| offer.search_page = state);
     }
 
     /// The user's skills as they are now.
@@ -681,6 +692,9 @@ impl Riggy {
             && let Err(err) = self.autostart.set(settings.start.at_login)
         {
             self.complain(err);
+        }
+        if settings.search.page() != before.search.page() {
+            self.keep_search_page(settings);
         }
     }
 
@@ -981,6 +995,7 @@ mod tests {
 
     use riggy_domain::agent::{PageReason, Visit};
     use riggy_domain::agent_browser::InstalledBrowser;
+    use riggy_domain::search::PageState;
     use riggy_domain::settings::{Bubbles, VoiceSettings, Words};
     use riggy_domain::skills::SkillUse;
     use riggy_domain::speech::{Delivery, VoiceEffect, VoiceFiles};
@@ -988,7 +1003,7 @@ mod tests {
     use super::*;
     use crate::fakes::{
         FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakeSearchDownload,
-        FakeServer, FakeSound, FakeStore, FakeSwitch,
+        FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch,
     };
 
     struct Scene {
@@ -1044,6 +1059,7 @@ mod tests {
                 autostart: Box::new(autostart.clone()),
                 download: Box::new(FakeDownload::default()),
                 search: search.clone(),
+                search_page: Box::new(FakeSearchPage),
                 browser: Box::new(browser.clone()),
                 agents: Box::new(FakeAgents),
                 agent_files: Box::new(files.clone()),
@@ -2089,6 +2105,21 @@ mod tests {
         let before = asked();
         riggy.change_settings(|settings| settings.servers.searching = false);
         assert_eq!(asked(), before);
+        riggy.change_settings(|settings| settings.search.in_browser = true);
+        assert_ne!(asked(), before);
+    }
+
+    #[test]
+    fn the_page_for_searching_follows_the_settings() {
+        let Scene { riggy, .. } = scene(false);
+        let page = || riggy.offer.lock().unwrap().search_page.clone();
+        assert_eq!(page(), PageState::Closed);
+        riggy.change_settings(|settings| settings.search.in_browser = true);
+        assert_eq!(page(), PageState::Open);
+        riggy.change_settings(|settings| settings.search.port = 80);
+        assert!(matches!(page(), PageState::Blocked(_)));
+        riggy.change_settings(|settings| settings.search.in_browser = false);
+        assert_eq!(page(), PageState::Closed);
     }
 
     #[test]

@@ -60,7 +60,7 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 /// The agents that are connected, and the programs behind their tools.
 pub struct Agents {
     programs: Programs,
-    search_engines: Box<dyn SearchEngines>,
+    search_engines: Arc<dyn SearchEngines>,
     employees: Employees,
     connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
@@ -72,7 +72,7 @@ struct Connected {
 }
 
 impl Agents {
-    pub fn new(programs: Programs, search_engines: Box<dyn SearchEngines>) -> Self {
+    pub fn new(programs: Programs, search_engines: Arc<dyn SearchEngines>) -> Self {
         Self {
             programs,
             search_engines,

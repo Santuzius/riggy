@@ -1,13 +1,16 @@
-//! Searching the web: which search engines get the words.
+//! Searching the web: which search engines get the words, and whether the user searches with Riggy too.
 
+use godot::classes::control::SizeFlags;
+use godot::classes::{HBoxContainer, Os};
+use godot::obj::{NewAlloc, Singleton};
 use riggy_domain::messages::{McpServer, Request};
-use riggy_domain::search::{ENGINES, SearchProgram, Update};
+use riggy_domain::search::{ENGINES, PageState, SearchProgram, Update};
 
 use super::fetching::{Stand, fetching};
 use super::setup::{agents, finding};
 use crate::settings::desk::Desk;
 use crate::settings::entries::Server;
-use crate::settings::rows::{Page, SharedDesk, label};
+use crate::settings::rows::{Page, SharedDesk, button, label};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
@@ -18,9 +21,21 @@ pub fn page(desk: SharedDesk) -> Page {
         "Riggy asks GitHub once a day for a new version. Search engines change their pages often, and an old version finds less and less",
         |s| &mut s.search.updates,
     );
-    page.only_while(|desk| is_on(desk) && is_own(desk));
+    page.only_while(|desk| (is_on(desk) || in_browser(desk)) && is_own(desk));
 
-    page.group("Search engines");
+    page.group("Your own searches");
+    page.switch(
+        "Search in your browser too",
+        "Opens SearXNG's own page on this computer, without ads or an account. It runs only while you or your agents search",
+        |s| &mut s.search.in_browser,
+    );
+    // Without agents that search it is not further up.
+    program(&mut page);
+    page.only_while(|desk| in_browser(desk) && !is_on(desk));
+    own_page(&mut page);
+    page.only_while(in_browser);
+
+    page.group("Search engines for your AI agents");
     page.group_while(is_on);
     page.add(&label(
         "One that blocks Riggy for a while is left out until it answers again.",
@@ -48,6 +63,44 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     agents(&mut page, |desk| vec![searching(desk)]);
     page
+}
+
+/// Where the page is on which the user can search, and the button that opens it.
+fn own_page(page: &mut Page) {
+    let mut state = label("", "Hint");
+    state.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    state.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    let desk = page.desk();
+    let mut open = button("Open", move || {
+        let address = address(&desk.borrow());
+        Os::singleton().shell_open(&address);
+    });
+    let mut line = HBoxContainer::new_alloc();
+    line.add_child(&state);
+    line.add_child(&open);
+    page.add(&line);
+    page.keep_fresh(move |desk| {
+        let port = desk.settings().search.port;
+        let page = &desk.offer().search_page;
+        state.set_text(&match page {
+            PageState::Blocked(reason) => format!(
+                "Port {port} cannot be used: {reason}. Riggy tries it again every few seconds."
+            ),
+            _ => format!(
+                "Your page is {}. You choose its search engines there, under \"Preferences\".",
+                address(desk)
+            ),
+        });
+        open.set_visible(*page == PageState::Open);
+    });
+}
+
+fn address(desk: &Desk) -> String {
+    format!("http://localhost:{}", desk.settings().search.port)
+}
+
+fn in_browser(desk: &Desk) -> bool {
+    desk.settings().search.in_browser
 }
 
 /// Whether the program that asks the search engines is here, or how far it is.

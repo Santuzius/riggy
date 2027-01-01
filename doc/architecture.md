@@ -12,7 +12,7 @@ agents (Claude Code, Codex, …)
 riggy (core) ──┬── MCP servers, one for each connected agent
    │           ├── tray icon
    │           ├── speech server (child process)
-   │           ├── SearXNG (child process), one for all agents, only while someone searches
+   │           ├── SearXNG (child process), one for all agents and the user, only while someone searches
    │           ├── agent-web-renderer (child process), one for all agents
    │           ├── Browser MCP (child process), one per agent
    │           └── agent browser (started by agent-web-renderer)
@@ -70,7 +70,7 @@ And those of the adapters:
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
-| `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `pack.rs` fetches and updates it |
+| `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `page.rs` opens it to the user's browser, `pack.rs` fetches and updates it |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |

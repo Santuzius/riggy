@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{Event, Offer, Request, Servers};
-use riggy_domain::search::SearchProgram;
+use riggy_domain::search::{PageState, SearchProgram};
 use riggy_domain::settings::{Settings, WordChange, Words};
 use riggy_domain::speech::{ServerState, VoiceFiles};
 
@@ -48,6 +48,7 @@ impl Default for Desk {
                 voices: Vec::new(),
                 voice_files: VoiceFiles::Missing(0),
                 search: SearchProgram::default(),
+                search_page: PageState::default(),
                 has_room: false,
                 can_dim: false,
                 servers: Servers::default(),
