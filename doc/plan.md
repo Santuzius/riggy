@@ -166,7 +166,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [x] Working: a slideshow of generic holograms with random content and durations: lines of code, trees, flow diagrams, neural networks, dialog windows, charts. Text is never legible.
 			- [x] A short loading animation of random length (at least 50 to 100 ms) between two pictures: the default ring, rotating.
 			- [x] Question mark, plan and tick are drawn the same way.
-7. [ ] **Room, 16:9 and 9:16**
+7. [ ] **Room, 16:9 and 9:16**. Stays as it is, its open points are paused (user, 2027-01-01): it costs much work and makes little easier. A common window takes its place, see the late game.
 	1. [x] Derive the room by script, so every developer gets the same one
 		- [x] Source: ["Sci-fi Starter Kit" by Creepy Cat in the Godot Asset Store](https://store.godotengine.org/asset/creepy-cat/scifi-starter-kit/), v1.0.0, downloaded by the script (no login needed), SHA-256 `dea7d2e4625bfdc1a9649f6aa2ec5cb2a4c88432e3d86b3bd0b21f59bc61afc9`, which the script checks. A copy already downloaded is used again.
 		- [x] The store names MIT as its licence, but the `LICENSE.txt` in the download forbids passing the assets on or uploading them to a repository; use in a finished program is allowed. The stricter text counts: neither the kit nor anything made from its files is committed, only the script and our layout.
@@ -473,7 +473,10 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] The browser without a window: on NixOS it comes with the package, elsewhere an installed Chrome, Chromium, Brave or Edge does it. Whoever has none of them has to be able to fetch it with a click, like SearXNG (step 14.4).
 		- [ ] Riggy no longer needs agent-web-renderer for reading. It still starts the agent browser; that part has to move into Riggy too. Then agent-web-renderer stays for computers without Riggy, such as those with Windows.
 	10. [ ] [`agent-browser`](https://github.com/vercel-labs/agent-browser) by Vercel clicks and types instead of Browser MCP: one program, without Node.js, extension and the click on "Allow"
-		- [ ] First a trial, since it has not been tried yet: Vivaldi, several agents at once, sign-ins and bot checks have to work as well as now. Otherwise Browser MCP stays.
+		- [x] First a trial: Vivaldi, several agents at once, sign-ins and bot checks have to work as well as now. Otherwise Browser MCP stays.
+		- Result (2027-01-01, version 0.45.1 with a new Vivaldi in an invisible session): not usable as it is. Vivaldi's new tabs do not answer at first, and `agent-browser` hangs on them for 30 seconds. With a relay that waits a second it opens pages, and two agents at once stay apart. But in a minimised window text fields stay empty although it reports "Done", each click takes 5 seconds, and pictures hang; its own `tab keep live` does not help.
+		- The browser itself is able to do it: with `Emulation.setFocusEmulationEnabled`, typing and clicking over DevTools arrive in a minimised Vivaldi within milliseconds.
+		- [ ] Clicking and typing by Riggy itself, over the DevTools connection that reads pages already, instead of Browser MCP: no Node.js, no extension, no click on "Allow" (suggestion, needs the user's word)
 	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes only after `search` and `read_page`, since until then agents would be left without a search.
 16. [ ] **Library of skills**: `riggy-library`
 	1. [ ] A trial first: do Claude Code and Codex load the skills that the instructions name, at the beginning and after compacting? Since 13.4 those that always apply stand in the rules, so it only concerns the others and agents without such a section.
@@ -508,6 +511,10 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
 
 ## Late game
+
+- [ ] A common window instead of the room (user, 2027-01-01): an ordinary interface in which the mascots are the avatars of their agents, as Riggy is in the settings window today
+	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
+	- [ ] What it shows and when it is built is still to be discussed, also whether the room then leaves the program (about half of the AppImage).
 
 In descending priority:
 
