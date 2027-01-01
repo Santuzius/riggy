@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::messages::McpServer;
-use crate::settings::{Role, Settings};
+use crate::roles::Role;
+use crate::settings::Settings;
 use crate::skills::Skill;
 
 /// Claude Code [leaves such comments out](https://code.claude.com/docs/en/memory).

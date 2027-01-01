@@ -23,7 +23,7 @@ riggy-view (Godot): desktop mascots | settings window
 ```
 
 - **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
-- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands.rs`), and knows nothing of the others and of the user's.
+- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands/mod.rs`), and knows nothing of the others and of the user's.
 - **Sleep concerns voice and view only.** Each Riggy can sleep independently. The core drops its speech from the shared queue and stops the server when every Riggy sleeps. The tools work while Riggy sleeps. Before it quits, it closes the tabs the agents have opened.
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. One process shows all desktop mascots. The settings open in their own `riggy-view` process.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states.
@@ -47,15 +47,38 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 - Services know ports, never adapters, so their tests run with fakes.
 - Godot nodes hold no rules. They show what the core reports and send requests.
 
-A folder holds what belongs together; its `mod.rs` says what that is. The parts of the view:
+A folder holds what belongs together; its `mod.rs` says what that is. A file that grows beyond about 500 lines becomes a folder with one file per topic, and tests of more than about 150 lines go into a `tests.rs` beside the code.
+
+The parts of the services:
+
+| Part | Does |
+|---|---|
+| `riggy/` | the core: takes what agents say and tells the views what to show; one file each for what is spoken, how Riggies come and go, the windows, the settings, what the settings offer, and the entries in the agents' files |
+| `sessions/`, `presence.rs`, `sleep.rs` | which agents are there, which Riggies exist, and who of them is seen or asleep |
+| `speech.rs`, `pronunciation/` | the queue of texts to speak, and how they are written out for the voice |
+| `audience.rs` | the views and windows that hear of every change |
+| `employees/` | agents that work for others: tasks, reports, and how both sides wait |
+| `search/`, `reading/` | searching the web, and reading pages in parts, with pauses and ways around blocks |
+
+Those of `inbound`:
+
+| Part | Does |
+|---|---|
+| `mcp/` | one file or folder per MCP server; `relay.rs` is what an agent starts, `instructions/` holds the texts that agents get |
+| `mcp/roles/` | the server `riggy-agents`: one file per role with its tools, the texts of the roles beside them, and `waiting.rs`, how agents wait for each other |
+| `socket.rs` | the connections of views, agents and the command line |
+| `tray/` | one icon per Riggy |
+| `command_line/` | what `riggy` understands |
+
+Those of the view:
 
 | Part | Does |
 |---|---|
 | `start.rs` | chooses the adapters, among them the one behind `WindowManager`: hints, bringing a window to the front, free areas of the screens, screen lock; and behind `DesktopLight`, the colours around the mascot |
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
-| `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself, `camera.rs`, how it focuses, `iris.rs`, how wide its pupil is, `lids.rs`, how far its eyelids can close, and `mood.rs`, what it does while its agent is at a state |
+| `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone/`, Riggy itself, `camera.rs`, how it focuses, `iris.rs`, how wide its pupil is, `lids.rs`, how far its eyelids can close, and `mood.rs`, what it does while its agent is at a state |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `games/` one per game, `projection.rs` makes their meshes and light, `shares.rs` divides them among the projectors |
-| `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
+| `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `travelling.rs`, `flight.rs` and `passage.rs` its ways, `handling.rs` what the mouse does with it, `surroundings.rs` what it notices, `placement.rs` where it stands, `zoom.rs` how it changes its size |
 | `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
 | `themes.rs` | light or dark colours of the bubble and the settings; they are in `godot/themes/`, two files that differ only in colours (a test compares them). |
 | `window.rs` | X11 window handles and drawing rate shared by the mascot and settings windows |
@@ -71,17 +94,17 @@ And those of the adapters:
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
 | `search_engines/` | `mod.rs` runs SearXNG and keeps its settings for searches already using it. A VPN search waits briefly for a process with the current proxy. `client.rs` asks it and `page.rs` opens it to the user's browser |
-| `vpn.rs` | keeps wireproxy alive while a tool uses it. Its local SOCKS gate checks the user, limits concurrent connections and authenticates with wireproxy for the browser |
-| `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
+| `vpn/` | keeps wireproxy alive while a tool uses it. Its local SOCKS gate checks the user, limits concurrent connections and authenticates with wireproxy for the browser |
+| `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab/` is one page in it, `hands/` and `sheet/` use a page for an agent, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |
-| `packs.rs` | the parts that are updated apart from Riggy: SearXNG and the plugins, which Riggy signs, and the browser for reading, which comes from Google |
+| `packs/` | the parts that are updated apart from Riggy: SearXNG and the plugins, which Riggy signs, and the browser for reading, which comes from Google |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 
 The browser for reading uses a separate proxy setting for each page. In "Always", a near page gets a proxy with bypass rules for near destinations. If no VPN works, the proxy is an address that refuses everything. Refetches in `web_pages/files.rs` check the destination of every redirect. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 
-The agent browser's `vpn.rs` gives Chromium a name-based PAC script and resolver rules that block direct DNS for the same names. The launch's names and shared loopback SOCKS port are kept with the browser's DevTools address so a new core can resume listening for that browser. For every SOCKS connection the gate checks the local user and chooses the file from the current settings using the requested name and the launch's list. The chosen tunnel stays open for the connection. When the VPN setting is "Always", only an explicit named read can use the agent browser. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
+The agent browser's `vpn/` gives Chromium a name-based PAC script and resolver rules that block direct DNS for the same names. The launch's names and shared loopback SOCKS port are kept with the browser's DevTools address so a new core can resume listening for that browser. For every SOCKS connection the gate checks the local user and chooses the file from the current settings using the requested name and the launch's list. The chosen tunnel stays open for the connection. When the VPN setting is "Always", only an explicit named read can use the agent browser. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 
 ## States
 
@@ -113,8 +136,10 @@ Each gap is a trait or a manifest without unused code behind it:
 | A new state of Riggy | rule in `domain`, movement in Godot files, instruction for the agents in the MCP server |
 | A new setting | type and default in `domain` (the file follows by itself), a row on a page in `view/src/settings/pages/`; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
+| Another agent program | an entry in `AgentProgram` in `domain/src/agent_programs.rs`, whose table holds everything that tells programs apart; its usual colours in `look.rs`, and how it takes in an MCP server in `infrastructure/src/processes/` |
+| Another role | `Role` in `domain/src/roles.rs`, a file with its tools and its text in `inbound/src/mcp/roles/` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
-| How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks and how far, its wings, the light of its voice (`view/src/avatar/drone.rs`) |
+| How something looks or moves | Godot scene, shader or animation, not Rust. Exceptions depend on what happens or on chance: where Riggy looks and how far, its wings, the light of its voice (`view/src/avatar/drone/`) |
 | Another hologram | a file in `view/src/hologram/pictures/` with a function that returns glowing strokes; when it is shown is decided in `hologram/mod.rs`. It has to stay inside the glass dome (`DOME` in `pictures/mod.rs`), which a test checks |
 | Another game for Riggy | a file in `view/src/hologram/games/` with a type that implements `Game`, and an entry in `Kind` |
 
@@ -124,7 +149,8 @@ Tried out on Plasma 6.8 (KWin 6.8.4, drawing with an Intel chip) with a second N
 
 ### Mascot window
 
-The desktop instances share `godot/mascot.tscn` in one view process. Each further mascot, of Codex, OpenCode or Antigravity, has a window with its own 3D world from Godot, so that lights and cameras are separate while the model and textures come from the same scene. The stage routes the agent's state and bubble by program and attaches the voice and loudness to the mascot that starts speaking. If that mascot leaves, the remaining speech does not animate the other one.
+All mascots share `godot/mascot.tscn` in one view process. Each has a window with its own 3D world, so that lights and cameras are separate while the model and textures come from the same scene. Godot opens one window by itself, which Claude Code's mascot uses; apart from that all are alike. The stage routes the agent's state and bubble by program and attaches the voice and loudness to the mascot that starts speaking. If that mascot leaves, the remaining speech does not animate the other one.
+
 - **Transparency** works in X11 mode through Xwayland on both chips. The mascot runs on the power-saving chip by default, on which the core starts it with `VK_DRIVER_FILES`: the picture is the same, and the NVIDIA card's memory stays free for the voice (there the mascot takes 281 MiB).
 - **Nothing is cut off:** the window is square, and the camera stands as far away as a sphere around the whole space Riggy moves in needs. The size of the window only changes the scale. In 20,000 random poses Riggy filled at most 92 % of the way to the edge.
 - **No focus at start:** Godot shows its window before any scene runs, and KWin then gives it the keyboard focus. The extension therefore starts at the level `Servers`, before the window exists, waits for the window's `CreateNotify` in a thread and sets `_NET_WM_USER_TIME` to 0. Godot's own `no_focus` is no alternative: it takes the window out of the window manager's hands.
@@ -135,7 +161,7 @@ The desktop instances share `godot/mascot.tscn` in one view process. Each furthe
 - **Main hologram:** the ring, the ring that turns while something loads, and every picture consist of the same strokes. They lie on the glass dome in front of the camera, drawn so that the user in front of Riggy sees them flat and with right angles; from the side they bend with the glass. The graphics card does this for every corner (`dome.gdshaderinc`), so the picture itself only changes when something else is shown. The light is as orange as chosen and lets the dark camera shine through, which makes it clear enough on a white desktop too.
 - **Projectors:** three of them sit in the ring of the camera, and each draws what lies in the third of the circle around it. The thirds turn with the ring while the picture stands still, so the projectors hand its pieces over to each other. `view/src/hologram/shares.rs` calculates once per picture who draws which piece at which focus; the shader fades between them.
 - **Camera:** one number, the focus, moves everything: the ring turns by a quarter, slanted slots in its sleeve push the barrel in or out, and the circle gets smaller the further Riggy looks. It is all the way in for Riggy's own pictures 13 cm away, in the middle for the user, and all the way out for 5 m (`view/src/avatar/camera.rs`). The slots in `riggy.blend` are cut for exactly this way.
-- **Iris:** nine blades that `main_lens.gdshader` draws, open as wide as a human pupil would be. The light sets the size: the theme of the desktop or the colours around the mascot if "Light from the desktop" is on (`view/src/avatar/studio.rs`). It narrows faster than it widens, is a bit wider for what is far away, and widens for a moment at a new question, plan or result (`view/src/avatar/iris.rs`). `main_lens.png` shows it half open for Blender. The same light makes the main hologram brighter, up to twice as bright in front of a white screen (`BRIGHTER` in `drone.rs`).
+- **Iris:** nine blades that `main_lens.gdshader` draws, open as wide as a human pupil would be. The light sets the size: the theme of the desktop or the colours around the mascot if "Light from the desktop" is on (`view/src/avatar/studio.rs`). It narrows faster than it widens, is a bit wider for what is far away, and widens for a moment at a new question, plan or result (`view/src/avatar/iris.rs`). `main_lens.png` shows it half open for Blender. The same light makes the main hologram brighter, up to twice as bright in front of a white screen (`BRIGHTER` in `drone/`).
 - **Eyelids:** they are half closed in all moods, as wide open eyes seem to stare. They keep their animations, and `view/src/avatar/lids.rs` only stops them before they cover what is shown. For that it looks once at the mesh of each eyelid from the front. Looking 10° from above costs the upper one 3.5° of its way.
 - **Mouse:** while Riggy is dragged or turned, the view asks the X server for the place of the mouse and its buttons in every picture. The distances in Godot's mouse events depend on the window under the mouse and on where Godot saw it last, and the window manager can swallow the release of a button.
 - **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/mascot/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.

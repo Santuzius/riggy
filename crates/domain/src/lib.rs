@@ -12,6 +12,7 @@ pub mod outline;
 pub mod packs;
 pub mod ports;
 pub mod reading;
+pub mod roles;
 pub mod rules;
 pub mod screens;
 pub mod search;

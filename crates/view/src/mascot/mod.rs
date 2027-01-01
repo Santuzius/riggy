@@ -4,27 +4,26 @@ mod attention;
 mod bubble;
 mod carrier;
 mod flight;
+mod handling;
 mod moves;
 mod outline;
 mod passage;
 mod placement;
+mod surroundings;
+mod travelling;
 mod windows;
 mod zoom;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use godot::classes::{
-    Camera3D, DisplayServer, INode, InputEvent, InputEventMouseButton, Node3D, RenderingServer,
-    Window,
-};
-use godot::global::{MouseButton, MouseButtonMask};
+use godot::classes::{Camera3D, INode, InputEvent, InputEventMouseButton, Node3D, Window};
 use godot::prelude::*;
 use riggy_domain::agent::Present;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
-use riggy_domain::screens::{Area, Scheme, Surroundings};
+use riggy_domain::screens::{Area, Surroundings};
 use riggy_domain::settings::{
     Bubbles, Change, Colours, MascotPlace, MascotSettings, SpeechSettings, ViewSettings,
 };
@@ -32,14 +31,13 @@ use riggy_domain::speech::{ServerState, Spoken};
 
 use self::attention::Attention;
 use self::bubble::Bubble;
-use self::carrier::{Carrier, Course};
+use self::carrier::Carrier;
 use self::flight::Flight;
 use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
-use self::zoom::Step;
-use crate::avatar::{Noticed, Studio, Travel};
-use crate::motion::{Turn, eased};
+use crate::avatar::Studio;
+use crate::motion::Turn;
 use crate::start;
 
 /// Pictures per second while the user handles Riggy, while something happens and while Riggy only floats.
@@ -48,20 +46,8 @@ const LIVELY_RATE: i32 = 30;
 const CALM_RATE: i32 = 20;
 /// How often the program looks around while the screen is locked and nothing is drawn.
 const LOCKED_RATE: i32 = 2;
-
-/// How fast Riggy grows and shrinks to a new size.
-const ZOOM_RATE: f32 = 12.0;
-/// How far Riggy flies in one `flight_time` when it comes or leaves, in its own sizes.
-const FLYING: f32 = 4.0;
-
-/// How far the desktop shines on Riggy: the side of the square around it that counts, in its own sizes.
-const SHINING: f32 = 1.8;
-
 /// How long the user has to leave the mascot alone until the core learns about the change.
 const SETTLED: Duration = Duration::from_millis(600);
-
-/// How long the wheel has to rest until the window gets the new size.
-const WHEEL_RESTS: Duration = Duration::from_millis(250);
 
 #[derive(GodotClass)]
 #[class(base = Node, init)]
@@ -232,42 +218,6 @@ impl MascotWindow {
         }
     }
 
-    /// Leaves the desktop through its closest side. Afterwards nothing is shown any more, unless Riggy is wanted again before that.
-    pub(crate) fn leave(&mut self) {
-        if self.exit.is_some() {
-            return;
-        }
-        let place = match self.carrier.flight() {
-            Some(flight) if self.by_hand => flight.goal(),
-            _ => self.middle(),
-        };
-        let screens = &self.surroundings.screens;
-        if self.changed.take().is_some() && self.settings.is_some() {
-            placement::remember(&mut self.place, whole(place), screens);
-            self.farewell = Some(self.place.clone());
-        }
-        let size = self.place.size as i32;
-        let from = self.middle();
-        let exit = if self.figure.is_visible() && self.windows.exist() {
-            Exit::from(whole(from), size, screens)
-        } else {
-            Exit::AtOnce
-        };
-        self.entrance = None;
-        self.turning = None;
-        self.by_hand = false;
-        self.hurries = !self.windows.rest();
-        // Until it has turned to the side, Riggy ends what it was doing.
-        self.carrier.change(Flight::release);
-        self.exit = Some(exit);
-    }
-
-    pub(crate) fn is_gone(&self) -> bool {
-        let flight = || self.carrier.flight().map(|flight| flight.middle());
-        let middle = || flight().unwrap_or_else(|| self.middle());
-        self.exit.is_some_and(|exit| exit.is_passed(middle().x))
-    }
-
     /// Whether something happens that needs smooth pictures.
     pub(crate) fn frame_rate(&self, lively: bool) -> i32 {
         if self.surroundings.locked {
@@ -283,63 +233,6 @@ impl MascotWindow {
 
     pub(crate) fn is_turned(&self) -> bool {
         self.turning.is_some()
-    }
-
-    /// How Riggy crosses the screen: it hovers unless it comes or leaves.
-    pub(crate) fn travel(&self) -> Travel {
-        let flight = self.carrier.flight();
-        let speed = match flight {
-            Some(flight) if self.windows.rest() => {
-                flight.speed() * Vector2::new(1.0, -1.0) / self.size
-            }
-            _ => Vector2::ZERO,
-        };
-        let flies_to_the_right = match (self.exit, self.entrance, flight) {
-            (Some(Exit::Through { to_the_right, .. }), ..) => Some(to_the_right),
-            (_, Some(entrance), _) => Some(entrance.to_the_right),
-            (.., Some(flight)) => flight.arrives_to_the_right(),
-            _ => None,
-        };
-        match flies_to_the_right {
-            Some(to_the_right) => Travel::Flying {
-                speed,
-                to_the_right,
-                leaves: self.exit.is_some(),
-            },
-            None => Travel::Hovering(speed),
-        }
-    }
-
-    pub(crate) fn noticed(&self) -> Option<Noticed> {
-        let speed = self.settings.as_ref()?.pointer_speed;
-        self.noticed.map(|place| Noticed { place, speed })
-    }
-
-    pub(crate) fn brightness(&self) -> f32 {
-        self.studio.bind().brightness()
-    }
-
-    /// Riggy looks to where it comes or leaves, so it flies there now.
-    pub(crate) fn set_off(&mut self) {
-        let Some(mascot) = &self.settings else {
-            return;
-        };
-        let speed = FLYING * self.size / mascot.flight_time;
-        let middle = self.middle();
-        if let (Some(entrance), Some(home)) = (self.entrance, self.home())
-            && entrance.is_reached(self.middle_of_window())
-        {
-            self.entrance = None;
-            self.by_hand = false;
-            self.figure.set_visible(true);
-            self.carrier.start(Flight::arriving(middle, home, speed));
-        }
-        let Some(Exit::Through { to_the_right, .. }) = self.exit else {
-            return;
-        };
-        let speed = if to_the_right { speed } else { -speed };
-        self.carrier
-            .change_or_start(middle, |flight| flight.leave(speed));
     }
 
     pub(crate) fn hear(&mut self, event: &Event) {
@@ -443,14 +336,6 @@ impl MascotWindow {
         Some(self.place.clone())
     }
 
-    /// The user moves, turns or resizes Riggy, or has just done so.
-    fn is_handled(&self) -> bool {
-        self.changed.is_some()
-            || self.turning.is_some()
-            || self.carrier.flies()
-            || self.exit.is_some()
-    }
-
     /// Gives the window its size and its place, and turns the figure.
     fn arrange(&mut self) {
         self.figure.set_basis(Turn::of(&self.place).basis());
@@ -465,156 +350,6 @@ impl MascotWindow {
         if !seen {
             self.entrance = Entrance::to(middle, size as i32, &self.surroundings.screens);
         }
-    }
-
-    /// Keeps Riggy at the side of the desktop until it flies in.
-    fn enter(&mut self) {
-        let Some(mut entrance) = self.entrance.take() else {
-            return;
-        };
-        if !self.windows.have_places() {
-            self.figure.set_visible(true);
-            return;
-        }
-        if !entrance.is_reached(self.middle_of_window()) {
-            self.windows.shift(entrance.outside);
-        }
-        entrance.wait();
-        self.entrance = Some(entrance);
-    }
-
-    /// The place the settings name.
-    fn home(&self) -> Option<Vector2> {
-        let (x, y) = self.home_pixel()?;
-        Some(Vector2::new(x as f32, y as f32))
-    }
-
-    fn home_pixel(&self) -> Option<(i32, i32)> {
-        self.settings.as_ref()?;
-        let screens = &self.surroundings.screens;
-        placement::beside(&self.place, &self.beside, screens)
-    }
-
-    /// Flies to the place the settings name.
-    fn fly_home(&mut self) {
-        if let (Some(home), true) = (self.home(), self.carrier.flies()) {
-            self.by_hand = false;
-            self.carrier.change(|flight| flight.head_for(home));
-        }
-    }
-
-    fn middle_of_window(&self) -> (i32, i32) {
-        // The window lags behind a flight.
-        let flight = self.carrier.flight();
-        let flight = flight.map(|flight| whole(flight.middle()));
-        flight.unwrap_or_else(|| self.windows.middle())
-    }
-
-    /// Lets Riggy grow or shrink to the size the user wants, and gives the windows what they need for it.
-    fn change_size(&mut self, delta: f32) {
-        if self.settings.is_none() {
-            return;
-        }
-        let goal = self.place.size as f32;
-        if !self.windows.rest() {
-            if self.windows.are_free() {
-                // The hand is quicker than the animation.
-                self.size = if self.hurries {
-                    goal
-                } else {
-                    eased(self.size, goal, ZOOM_RATE, delta)
-                };
-            }
-            let rests = self.changed.is_none_or(|time| time.elapsed() > WHEEL_RESTS);
-            let settled = (rests || self.hurries) && (self.size - goal).abs() < 0.5;
-            if settled {
-                self.size = goal;
-            }
-            let seen = self.figure.is_visible();
-            match self.windows.go_on_resizing(settled, goal as i32, seen) {
-                Some(Step::PlaceUsual) => self.outline.forget(),
-                Some(Step::ParkLarge) => self.hurries = false,
-                Some(Step::PlaceLarge) | None => {}
-            }
-        }
-        if self.windows.fit_cameras(self.size) {
-            self.take_clicks();
-        }
-    }
-
-    fn watch_surroundings(&mut self) {
-        let surroundings = self.windows.surroundings();
-        if surroundings == self.surroundings {
-            return;
-        }
-        if surroundings.locked != self.surroundings.locked {
-            RenderingServer::singleton().set_render_loop_enabled(!surroundings.locked);
-        }
-        let moved = surroundings.screens != self.surroundings.screens;
-        self.surroundings = surroundings;
-        self.colour_bubble();
-        if moved && !self.is_handled() {
-            self.arrange();
-        } else if moved && !self.by_hand && self.exit.is_none() {
-            self.fly_home();
-        }
-    }
-
-    /// Lets the desktop shine on Riggy, if the user wants that.
-    fn take_light(&mut self, delta: f32) {
-        let is_wanted = self
-            .settings
-            .as_ref()
-            .is_some_and(|kept| kept.desktop_light)
-            && self.figure.is_visible()
-            && !self.surroundings.locked;
-        let area = is_wanted.then(|| {
-            let side = (self.size * SHINING) as i32;
-            Area::around(whole(self.middle()), side)
-        });
-        if area != self.lit_from {
-            self.lit_from = area;
-            self.desktop.watch(area);
-        }
-        let light = area.and_then(|_| self.desktop.light());
-        // A desktop that does not say what colours it has is taken for a light one.
-        let scheme = self.surroundings.scheme.unwrap_or(Scheme::Light);
-        self.studio.bind_mut().go_on(scheme, light, delta);
-    }
-
-    /// Looks where the mouse pointer is, if the user wants that, unless it is on the bubble, which stays then. Only a Riggy that stays where it is does, so the area seldom changes.
-    fn look_around(&mut self, delta: f32) {
-        let settings = self.settings.as_ref();
-        let near = settings.map_or(0.0, |kept| kept.pointer_distance);
-        let looks = settings.is_some_and(|kept| kept.look_at_pointer);
-        let stays = self.figure.is_visible()
-            && self.windows.rest()
-            && self.entrance.is_none()
-            && !self.is_handled()
-            && !self.surroundings.locked;
-        let middle = self.middle();
-        let around = (stays && looks).then(|| {
-            let side = (self.size * 2.0 * near) as i32;
-            Area::around(whole(middle), side)
-        });
-        let bubble = self.bubble.bind().area().filter(|_| stays);
-        let area = match (around, bubble) {
-            (Some(around), Some(bubble)) => Some(around.joined_with(bubble)),
-            (around, bubble) => around.or(bubble),
-        };
-        if area != self.noticed_in {
-            self.noticed_in = area;
-            self.pointer.watch(area);
-        }
-        let mut place = self.pointer.place();
-        if let (Some(at), Some(bubble)) = (place, bubble)
-            && bubble.closest(at) == at
-        {
-            self.bubble.bind_mut().hold();
-            place = None;
-        }
-        let place = place.filter(|_| looks);
-        self.noticed = self.attention.after(place, middle, self.size, near, delta);
     }
 
     fn colour_bubble(&mut self) {
@@ -635,129 +370,4 @@ impl MascotWindow {
         let screens = &self.surroundings.screens;
         self.bubble.bind_mut().go_on(riggy, screens, delta);
     }
-
-    fn press(&mut self, event: &Gd<InputEventMouseButton>) {
-        if self.exit.is_some() {
-            return;
-        }
-        let pressed = event.is_pressed();
-        let point = self.windows.point_from_middle(event);
-        match event.get_button_index() {
-            MouseButton::LEFT if pressed => {
-                self.hurries = !self.windows.rest();
-                self.hold(point);
-            }
-            MouseButton::RIGHT if pressed => self.turning = Some(self.middle() + point),
-            MouseButton::WHEEL_UP if pressed => self.resize(1.0),
-            MouseButton::WHEEL_DOWN if pressed => self.resize(-1.0),
-            _ => {}
-        }
-    }
-
-    /// Riggy follows the mouse until the user lets go.
-    fn hold(&mut self, point: Vector2) {
-        let middle = self.middle();
-        self.carrier
-            .change_or_start(middle, |flight| flight.hold(point));
-        self.by_hand = true;
-    }
-
-    /// The middle of Riggy on the screens.
-    fn middle(&self) -> Vector2 {
-        let (x, y) = if self.windows.rest() {
-            self.middle_of_window()
-        } else {
-            self.windows.anchor()
-        };
-        Vector2::new(x as f32, y as f32)
-    }
-
-    /// Tells the window how to fly after the mouse. While the size changes, Riggy waits where it is.
-    fn fly(&mut self) {
-        let (Some(flight), Some(mascot)) = (self.carrier.flight(), &self.settings) else {
-            return;
-        };
-        if flight.has_arrived() {
-            self.carrier.land();
-            self.outline.forget();
-            return;
-        }
-        if self.by_hand && flight.speed() != Vector2::ZERO {
-            self.changed = Some(Instant::now());
-        }
-        let course = Course {
-            mouse: mouse(),
-            pressed: is_pressed(MouseButtonMask::LEFT),
-            rate: 4.0 / mascot.flight_time,
-            window: self.windows.to_carry(),
-        };
-        self.carrier.steer(self.windows.rest().then_some(course));
-    }
-
-    /// Turns Riggy with the mouse. What Godot tells about the way of the mouse is not used: it depends on the window the mouse is over, and on where it was seen last.
-    fn turn(&mut self) {
-        let Some(before) = self.turning else {
-            return;
-        };
-        let pressed = is_pressed(MouseButtonMask::RIGHT);
-        let now = mouse();
-        self.turning = pressed.then_some(now);
-        let pixels = now - before;
-        if pixels != Vector2::ZERO && self.settings.is_some() {
-            let turn = Turn::of(&self.place).by(pixels);
-            (self.place.turn, self.place.tilt) = (turn.side, turn.tilt);
-            self.figure.set_basis(turn.basis());
-            self.changed = Some(Instant::now());
-        }
-    }
-
-    /// Changes the size around the middle of the window.
-    fn resize(&mut self, notches: f32) {
-        if !self.windows.can_resize() {
-            return;
-        }
-        let largest = DisplayServer::singleton().screen_get_size();
-        let largest = largest.x.min(largest.y);
-        if self.settings.is_none() {
-            return;
-        }
-        self.place.size = placement::resized(self.place.size, notches, largest.unsigned_abs());
-        self.changed = Some(Instant::now());
-        let middle = self.middle_of_window();
-        self.windows.begin_resizing(middle, largest);
-    }
-
-    /// Lets only Riggy itself take clicks, not the empty parts of the window.
-    fn adapt_outline(&mut self) {
-        let picture = self.base().get_viewport().and_then(|v| v.get_texture());
-        if let Some(picture) = picture.and_then(|texture| texture.get_image()) {
-            self.outline.take(picture, self.size);
-            self.take_clicks();
-        }
-    }
-
-    /// Lets the windows take clicks where the outline lies now.
-    fn take_clicks(&mut self) {
-        let outline = self.outline.points();
-        if !self.click_through && !outline.is_empty() {
-            self.windows.take_clicks(outline, self.size);
-        }
-    }
-}
-
-/// Where the mouse is on the screens.
-fn mouse() -> Vector2 {
-    let place = DisplayServer::singleton().mouse_get_position();
-    Vector2::new(place.x as f32, place.y as f32)
-}
-
-/// Whether the button is pressed at this moment, even if nobody has told Godot that it was released.
-fn is_pressed(button: MouseButtonMask) -> bool {
-    let pressed = DisplayServer::singleton().mouse_get_button_state();
-    pressed.is_set(button)
-}
-
-/// The closest pixel.
-fn whole(point: Vector2) -> (i32, i32) {
-    (point.x.round() as i32, point.y.round() as i32)
 }

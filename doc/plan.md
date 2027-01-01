@@ -9,7 +9,6 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 ## Next, in this order
 
 1. [ ] **Clean-up before the common window** (user, 2027-01-01), without new features. Claude Code's Riggy is one of several in the settings, the view and the tray already.
-	- [ ] Roles: the code of `mcp/delegating.rs` goes into files for each role in `mcp/roles/`, where its texts are already; `Role` in the domain gets a file of its own, and the way an agent waits too
 	- [ ] Settings window: look at every page for unclear texts and doubles, above all for what sounds as if it were for Claude Code alone; look at the lower halves of "Avatar" and "View" with one group for each agent
 	- [ ] Docs: compare `architecture.md`, `interfaces.md` and `development.md` with the code, e.g. the "further" mascots
 2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.

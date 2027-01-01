@@ -21,9 +21,9 @@ use riggy_services::{Riggy, Silence};
 use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
-use crate::mcp::delegating::{self, Delegating};
 use crate::mcp::desktop::{NewDesktop, OnDesktop};
 use crate::mcp::library::Library;
+use crate::mcp::roles::{self, Delegating};
 use crate::mcp::searching::{self, Searching};
 use crate::mcp::speaking::Speaking;
 use crate::mcp::{self, Agent, Changes};
@@ -253,18 +253,18 @@ fn serve_terminal(
                 send(stream, &answer)?;
             }
             Request::WaitForReports(employer) => {
-                delegating::wait_for(employees, &employer, |news| {
+                roles::wait_for(employees, &employer, |news| {
                     send(stream, &Event::News(news)).is_ok()
                 });
             }
             Request::WaitForTasks(employee) => {
                 let is_there = || send(stream, &Event::NoNews).is_ok();
-                let news = delegating::wait_for_tasks(employees, &employee, is_there);
+                let news = roles::wait_for_tasks(employees, &employee, is_there);
                 send(stream, &Event::News(news))?;
             }
             Request::HoldCodex(thread) => {
                 let is_there = || send(stream, &Event::NoNews).is_ok();
-                let news = delegating::hold(employees, riggy, &thread, is_there);
+                let news = roles::hold(employees, riggy, &thread, is_there);
                 send(stream, &Event::News(news))?;
             }
             Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,

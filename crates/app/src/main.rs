@@ -15,7 +15,7 @@ use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::browsing::{self, Programs};
 use riggy_inbound::mcp::relay::relay;
-use riggy_inbound::mcp::{delegating, desktop, library, searching, speaking};
+use riggy_inbound::mcp::{desktop, library, roles, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::{self, AgentsBrowser};
@@ -83,7 +83,7 @@ fn main() -> ExitCode {
                 McpServer::Speaking => speaking::help(&present_settings()),
                 McpServer::Browsing => browsing::help(),
                 McpServer::Searching => searching::help(),
-                McpServer::Delegating => delegating::help(),
+                McpServer::Delegating => roles::help(),
                 McpServer::Desktop => desktop::help(),
                 McpServer::Library => {
                     let settings = present_settings();

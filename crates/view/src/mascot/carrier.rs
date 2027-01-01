@@ -9,7 +9,7 @@ use riggy_domain::ports::WindowManager;
 use riggy_domain::screens::Area;
 
 use super::flight::Flight;
-use super::whole;
+use super::handling::whole;
 
 /// How long the window rests between two moves: about half a picture of a usual screen, so that each of them shows another place.
 const PAUSE: Duration = Duration::from_millis(7);

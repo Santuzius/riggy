@@ -290,7 +290,9 @@ The page Avatar keeps them as `holo_color` and `paint_secondary` under `[view.ag
 | View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
 | Agents | which servers agents can use, and what Riggy tells them |
 | Skills | the section in the agents' rules, the folder of the user's skills, when agents get each skill, and the entries for the library |
+| Search | whether agents search with Riggy, the search page for the user, which search engines are asked and how those with conditions are reached, and the update of SearXNG |
 | Browser | web pages for agents, which browser they use, signing in, hiding it from the taskbar, its extensions, and the entries for the browser server |
+| VPN | the user's WireGuard files and their order, when they are used, and the websites that always or never take one |
 | Start | whether Riggy wakes with a greeting and with the first agent, start at login |
 | About | version, authors and licenses |
 
@@ -333,7 +335,7 @@ When a Riggy has no visible figure, its ring dims and brightens with the loudnes
 ## Files
 | File | Content |
 |---|---|
-| `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
+| `~/.config/riggy/settings.toml` | all [settings](../crates/domain/src/settings/mod.rs). Edits count within two seconds; a file with a mistake is ignored, and put aside as `settings.toml.broken` when Riggy writes the next change. |
 | `~/.config/riggy/words.toml`, `words_small.toml` | the user's word lists for the large and the small voice model: how words are pronounced, per language. The settings change single entries and leave remarks as they are. A file may be a symbolic link: the settings then change its target. `words_small.toml` begins as a copy of `words.toml`, unless that is a link. |
 | `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
 | `~/.local/share/qwentts/models/` | the voice model; files that end in `.part` are not complete yet |
