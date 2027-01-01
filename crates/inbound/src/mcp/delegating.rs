@@ -67,6 +67,8 @@ impl Waiting {
 
 /// What the user sees of an employee that waits no more.
 const STOPS: &str = "Stops waiting for tasks";
+/// Agents are told to speak with every final message, and would say a second time that they wait.
+const HEARD: &str = "Do not call `speak` for this: the user knows already that you wait.";
 /// How long an employee with a task may be silent before `riggy wait` tells its employer.
 const SILENT: Duration = Duration::from_secs(20 * 60);
 
@@ -208,11 +210,11 @@ impl<'a> Delegating<'a> {
                 self.handed(&task)
             ),
             Next::Nothing(idle) if idle >= longest => "There is no task for you now. Stop waiting and end your turn, since waiting would use up tokens. Tell the user to write \"Work for the Riggy Collective\" to you when you should do another one.".into(),
-            Next::Nothing(_) if way == Waiting::AtTheEnd => "No task yet. End your turn now: when a task comes, you go on by yourself, and until then nothing is used up. Tell the user in one short sentence that you wait, and that they have to press stop before they write to you.".into(),
+            Next::Nothing(_) if way == Waiting::AtTheEnd => format!("No task yet. End your turn now: when a task comes, you go on by yourself, and until then nothing is used up. {HEARD} Write only this to the user, in their language: \"I'm waiting for tasks. Press stop before you write to me or compact my context. If I should wait again after that, write: Work for the Riggy Collective\""),
             Next::Nothing(_) => {
                 let name = self.employees.name(caller.id).unwrap_or(caller.name);
                 match self.way_to_wait(&format!("tasks as {}", quoted(&name))) {
-                    Some(way) => format!("No task yet. To wait for one, {way}; then call `wait_for_task` again, without `report`."),
+                    Some(way) => format!("No task yet. To wait for one, {way}; then call `wait_for_task` again, without `report`. {HEARD}"),
                     None => "No task yet. Call `wait_for_task` again now, without `report` and without writing anything.".into(),
                 }
             }
@@ -426,7 +428,7 @@ pub fn hold(
 ) -> String {
     match employees.hold(thread, is_there) {
         Released::Task(sender) => format!(
-            "{sender} has a task for you. Call `wait_for_task` now, without `report`, to get it."
+            "{sender} has a task for you. Call `wait_for_task` now, without `report`, to get it, and do not call `speak` for that."
         ),
         Released::Stopped(caller) => {
             events.helps(&caller, AgentState::Done, STOPS.into());
