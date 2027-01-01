@@ -97,8 +97,9 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `language` | only pages in this language, as a code such as `de`; without it all |
 | `website` | only pages of this website, with or without a path, such as `github.com`; `site:` among the words does the same |
 | `period` | only pages from the last `day`, `week`, `month` or `year` |
+| `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPN |
 
-It returns up to 20 pages with title, address and excerpt. Google, Brave and DuckDuckGo are asked every time; if they find fewer than 5 pages, Mojeek, Startpage, Qwant and Yahoo are asked too. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search.
+It returns up to 20 pages with title, address and excerpt. Google, Brave and DuckDuckGo are asked every time; if they find fewer than 5 pages, Mojeek, Startpage, Qwant and Yahoo are asked too. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides, as [Brave does](https://github.com/searxng/searxng/issues/6967), are left out.
 
 Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
 
@@ -113,9 +114,15 @@ without = ["Google"]
 updates = true
 in_browser = true
 port = 8888
+
+[search.vpn]
+file = "~/Downloads/vpn.conf"
+by_itself = false
 ```
 
 With `in_browser`, off by default, the user can search too: SearXNG's own page is then at `http://localhost:8888`. Only programs on this computer reach it, but all of them, also those of other users. Riggy keeps the port itself and passes everything on to the same SearXNG that the agents use, so it starts with the first visit and ends after 10 minutes without one. It then knows all its usual search engines except Yandex. The user chooses among them on that page, which keeps the choice in the browser; agents still ask only those named on Riggy's page "Search". If another program uses the port, Riggy tries again every few seconds; another `port` can be set in the file. The page works also while `searching` is off.
+
+With a WireGuard file under `vpn`, search engines that block this computer are asked through that VPN, each group of them only if it has found fewer than 5 pages without it. Any provider with such files will do; [Proton VPN](https://protonvpn.com/support/wireguard-configurations) has them too. With `by_itself` off, the default, the agent first names the engines that do not answer and [asks the user](../crates/inbound/src/mcp/needs_vpn.md), then searches again with `through_vpn`; nothing but its word keeps it to that. Behind it is [wireproxy](https://github.com/windtf/wireproxy), a program that comes with Riggy and needs no rights. It gets only what SearXNG sends, looks up names through the VPN as well, and runs from the first such search until SearXNG ends. The system and its other programs notice nothing of it. It listens on a free port of this computer, with a password that is new each time. Riggy hands it the file by its path and keeps no copy. The user's own searches in the browser do not use the VPN.
 
 SearXNG has to follow the search engines when they change their pages, so it is a part of its own with updates apart from Riggy's. It comes from the release [`searxng`](https://github.com/Santuzius/riggy/releases/tag/searxng) of Riggy's repository, brings its own Python, and lies in `~/.local/share/riggy/search`, in a folder named after its day. Riggy looks for a new version when the user presses "Download" or "Update", or once a day with `updates`, which is off by default. It takes only a pack with Riggy's signature, never an older one, and only one that has started on this computer; until then the present one stays. A search that runs meanwhile keeps the old one, the next takes the new one.
 
@@ -155,7 +162,7 @@ A test core writes into the real files too if its settings name none and its `HO
 | `riggy --asleep` | starts with every Riggy asleep, including those whose agents connect later |
 | `riggy settings` | opens the settings, like "Settings" in the tray |
 | `riggy browse [URL]` | brings the agent browser to the front, like "Agent browser" in the tray, with URL in a new tab if given; starts it if needed and works without a running core |
-| `riggy search "WORDS" [in LANGUAGE]` | searches the web like an agent and prints what was found; without a language in all of them. It works also while the server for agents is switched off, and needs a running core |
+| `riggy search "WORDS" [in LANGUAGE] [through VPN]` | searches the web like an agent and prints what was found; without a language in all of them. It works also while the server for agents is switched off, and needs a running core |
 | `riggy show STATE` | shows Riggy as it is at `working`, `waiting`, `question`, `plan`, `done` or `idle`, until an agent speaks again |
 | `riggy show speaking ["TEXT"] [in LANGUAGE]` | the same as `say`, with a text of its own if there is none |
 | `riggy "AGENT" appear`, `riggy "AGENT" show up` | wakes and shows that Riggy in its current state, even before its agent starts a session |

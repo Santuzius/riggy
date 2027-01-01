@@ -26,6 +26,8 @@ install -m755 "$server/tts-server" "$bin/"
 find "$server" -name 'libggml*.so*' -exec cp -P {} "$bin/" \;
 strip --strip-unneeded "$bin"/libggml*.so "$bin/tts-server"
 
+install -m755 /src/wireproxy "$bin/"
+
 echo "== View"
 # Godot finds the pack by the name of the program and the extension next to it.
 install -m755 /src/view/riggy-view "$bin/"

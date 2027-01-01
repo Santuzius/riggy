@@ -20,6 +20,7 @@
   libxrender,
   playwright-driver,
   vulkan-loader,
+  wireproxy,
 }:
 
 let
@@ -62,12 +63,13 @@ stdenv.mkDerivation {
   # The programs are stripped already.
   dontStrip = true;
 
-  # Each program looks for the others next to itself, so they stay in one folder. SearXNG, behind the search, and the browser that reads pages come from nixpkgs and are updated with it. As riggy-mcp and riggy-browser the core is one of the MCP servers, for entries of agents made before 0.14.
+  # Each program looks for the others next to itself, so they stay in one folder. SearXNG and wireproxy, behind the search, and the browser that reads pages come from nixpkgs and are updated with it. As riggy-mcp and riggy-browser the core is one of the MCP servers, for entries of agents made before 0.14.
   installPhase = ''
     runHook preInstall
     mkdir -p $out/libexec $out/bin $out/share
     cp -r usr/bin $out/libexec/riggy
     ln -s ${searxng}/bin/searxng-run $out/libexec/riggy/searxng-run
+    ln -sf ${wireproxy}/bin/wireproxy $out/libexec/riggy/wireproxy
     ln -s ${playwright-driver.components.chromium-headless-shell}/chrome-headless-shell-*/chrome-headless-shell $out/libexec/riggy/chrome-headless-shell
     ln -s $out/libexec/riggy/riggy $out/bin/riggy
     ln -s $out/libexec/riggy/riggy $out/bin/riggy-mcp

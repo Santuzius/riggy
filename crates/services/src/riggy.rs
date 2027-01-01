@@ -123,6 +123,8 @@ impl Riggy {
             plugins: ports.plugins.state(),
             reader: ports.reader.state(),
             search_page: ports.search_page.keep(settings.search.page()),
+            // Looked up with the first round.
+            vpn_fault: None,
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
@@ -551,7 +553,19 @@ impl Riggy {
     /// Opens or closes the page on which the user can search. The settings stay locked, so that an older choice cannot win.
     fn keep_search_page(&self, settings: &Settings) {
         let state = self.search_page.keep(settings.search.page());
-        self.change_offer(|offer| offer.search_page = state);
+        let vpn_fault = self.vpn_fault(settings);
+        self.change_offer(|offer| {
+            offer.search_page = state;
+            offer.vpn_fault = vpn_fault;
+        });
+    }
+
+    fn vpn_fault(&self, settings: &Settings) -> Option<String> {
+        let file = settings.search.vpn.file.trim();
+        if file.is_empty() {
+            return None;
+        }
+        self.search_page.vpn_fault(file)
     }
 
     /// The user's skills as they are now.
@@ -733,7 +747,8 @@ impl Riggy {
         {
             self.complain(err);
         }
-        if settings.search.page() != before.search.page() {
+        let (new, old) = (&settings.search, &before.search);
+        if new.page() != old.page() || new.vpn.file != old.vpn.file {
             self.keep_search_page(settings);
         }
     }
@@ -2188,6 +2203,20 @@ mod tests {
         assert!(matches!(page(), PageState::Blocked(_)));
         riggy.change_settings(|settings| settings.search.in_browser = false);
         assert_eq!(page(), PageState::Closed);
+    }
+
+    #[test]
+    fn a_vpn_that_cannot_be_used_is_named() {
+        let Scene { riggy, .. } = scene(false);
+        for (file, fault) in [
+            ("missing.conf", Some("it is missing")),
+            ("vpn.conf", None),
+            ("missing.conf", Some("it is missing")),
+            ("", None),
+        ] {
+            riggy.change_settings(|settings| settings.search.vpn.file = file.into());
+            assert_eq!(riggy.offer.lock().unwrap().vpn_fault.as_deref(), fault);
+        }
     }
 
     #[test]

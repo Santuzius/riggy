@@ -14,6 +14,7 @@ use std::time::Duration;
 use riggy_domain::agent::AgentId;
 use riggy_domain::messages::{Client, Event, McpServer, PROTOCOL, Request};
 use riggy_domain::ports::{AgentEvents, SearchEngines};
+use riggy_domain::search::Fault;
 use riggy_services::employees::Employees;
 use riggy_services::search::search;
 use riggy_services::{Riggy, Silence};
@@ -223,6 +224,9 @@ fn serve_terminal(
                 let found = search(&*agents.search_engines, &settings, &query);
                 let answer = match found {
                     Ok(found) => Event::Found(searching::listed(&found, &query)),
+                    Err(Fault::NeedsVpn(reason)) => Event::Trouble(format!(
+                        "{reason} With \"through VPN\" at the end they are asked through yours."
+                    )),
                     Err(reason) => Event::Trouble(reason.to_string()),
                 };
                 send(stream, &answer)?;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the AppImage's three programs in bare containers of other distributions: the core through the AppImage itself, the view without a window, and the speech server.
+# Starts the AppImage's programs in bare containers of other distributions: the core through the AppImage itself, the view without a window, the speech server, and the program that connects with a VPN.
 #   scripts/check-appimage.sh temp/release/Riggy-X.Y.Z-x86_64.AppImage
 set -euo pipefail
 file="$1"
@@ -19,6 +19,7 @@ for room in "$PWD"/squashfs-root/usr/bin/rooms/*.pck; do
   view="$(RIGGY_ROOM="$room" squashfs-root/usr/bin/riggy-view --headless --quit-after 100 2>&1)" || { echo "$view"; exit 1; }
   case "$view" in *ERROR*) echo "$view"; exit 1 ;; esac
 done
+squashfs-root/usr/bin/wireproxy --version >/dev/null
 server="$(squashfs-root/usr/bin/tts-server --help 2>&1 || true)"
 case "$server" in *--model*) ;; *) echo "$server"; exit 1 ;; esac
 '

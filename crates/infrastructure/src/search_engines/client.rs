@@ -101,14 +101,32 @@ fn found(answer: &Value) -> Found {
             reason: written(&engine[1]),
         });
     Found {
-        hits: hits.filter(|hit| !hit.url.is_empty()).collect(),
+        hits: hits.filter(|hit| leads_somewhere(&hit.url)).collect(),
         silent: silent.collect(),
     }
+}
+
+/// Whether the address names a website. Brave and Google hide some from programs; SearXNG then makes `http:///go/v1/…` of them, which nobody can open.
+fn leads_somewhere(address: &str) -> bool {
+    let rest = address.split_once("://").map(|(_, rest)| rest);
+    rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_addresses_are_left_out() {
+        let answer = serde_json::json!({ "results": [
+            { "title": "Hidden", "url": "http:///go/v1/AZtUHVCQ" },
+            { "title": "Riggy", "url": "https://example.org/riggy" },
+            { "title": "None" },
+        ] });
+        let hits = found(&answer).hits;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Riggy");
+    }
 
     #[test]
     fn words_do_not_choose_the_engine() {

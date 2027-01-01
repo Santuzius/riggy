@@ -99,6 +99,7 @@ fn an_agent_works_asks_and_finishes() {
     let search_pack = Arc::new(search_pack);
     let search_engines = Arc::new(SearxNg::new(
         search_pack.clone(),
+        folder.join("wireproxy"),
         folder.join("search"),
         folder.join("log"),
     ));

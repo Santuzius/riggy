@@ -16,7 +16,7 @@ use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
 use crate::reading::{Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, PageState, Query};
+use crate::search::{Found, PageState, Query, Way};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -143,6 +143,8 @@ pub trait PackDownload: Send + Sync {
 pub trait SearchPage: Send + Sync {
     /// Keeps it at this port, or closes it without one. Tries again if the port could not be had before.
     fn keep(&self, port: Option<u16>) -> PageState;
+    /// What is wrong with this WireGuard file, without a full stop; nothing if the search can use it.
+    fn vpn_fault(&self, file: &str) -> Option<String>;
 }
 
 /// The browser the agents use, with a profile of its own.
@@ -163,7 +165,7 @@ pub trait AgentBrowser: Send + Sync {
 /// The search engines of the web.
 pub trait SearchEngines: Send + Sync {
     /// Asks all `engines` at once, by their keys. An error is the reason without a full stop. One that does not answer is no error.
-    fn ask(&self, query: &Query, engines: &[&str]) -> Result<Found, String>;
+    fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, String>;
 }
 
 /// What is on the web, as a browser shows it.

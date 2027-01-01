@@ -41,6 +41,15 @@ done >"$src/licenses/SPEECH-SERVER.txt"
 for license in crates/infrastructure/src/web_pages/scripts/libraries/*-LICENSE; do
   echo "== $(basename "$license" -LICENSE)"; cat "$license"; echo
 done >"$src/licenses/PAGE-READER.txt"
+# The program that connects the search with a VPN, and the Go libraries in it.
+install -m755 "$(nix build --no-link --print-out-paths .#wireproxy)/bin/wireproxy" "$src/wireproxy"
+modules="$(nix build --no-link --print-out-paths .#wireproxy.goModules)"
+{
+  echo "== wireproxy"; cat "$(nix build --no-link --print-out-paths .#wireproxy.src)/LICENSE"; echo
+  find -L "$modules" -iname 'license*' | sort | while read -r license; do
+    echo "== ${license#"$modules/"}"; cat "$license"; echo
+  done
+} >"$src/licenses/WIREPROXY.txt"
 
 echo "== View"
 # The editor loads the extension while it exports. The one that is packed comes from the container.

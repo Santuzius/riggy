@@ -298,6 +298,7 @@ fn search_pack() -> Pack {
 fn search_engines(pack: Arc<Pack>) -> SearxNg {
     SearxNg::new(
         pack,
+        child::own_program("wireproxy"),
         folders::runtime().join("search"),
         folders::state().join("search.log"),
     )

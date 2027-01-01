@@ -55,6 +55,10 @@ pub fn page(desk: SharedDesk) -> Page {
         );
     }
 
+    page.group("VPN for the search");
+    page.group_while(is_on);
+    vpn(&mut page);
+
     page.group("Tell your AI agents");
     page.group_while(is_on);
     page.add(&label(
@@ -63,6 +67,34 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     agents(&mut page, |desk| vec![searching(desk)]);
     page
+}
+
+/// The way around search engines that block this computer.
+fn vpn(page: &mut Page) {
+    page.add(&label(
+        "Search engines sometimes block your computer for a while. Riggy can then ask them through a VPN. Only these searches go through it, nothing else on your computer.",
+        "Hint",
+    ));
+    page.text(
+        "WireGuard file",
+        "From your VPN provider. At Proton VPN: Downloads, then WireGuard configuration",
+        "~/Downloads/vpn.conf",
+        |s| &mut s.search.vpn.file,
+    );
+    let mut state = label("", "Hint");
+    page.add_below(&state);
+    page.keep_fresh(move |desk| {
+        let fault = desk.offer().vpn_fault.as_ref();
+        state.set_visible(fault.is_some());
+        let told = fault.map(|fault| format!("The VPN cannot be used: {fault}."));
+        state.set_text(&told.unwrap_or_default());
+    });
+    page.switch(
+        "Use it without asking",
+        "When this is off, your agents ask you before they search through the VPN",
+        |s| &mut s.search.vpn.by_itself,
+    );
+    page.only_while(|desk| !desk.settings().search.vpn.file.trim().is_empty());
 }
 
 /// Where the page is on which the user can search, and the button that opens it.

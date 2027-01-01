@@ -451,8 +451,11 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	8. [ ] When search engines block (user, 2027-01-01), in this order:
 		- [x] Agents use Riggy's search in the first place. The instructions, the tool and the rules say so.
 		- [ ] Seen in use: Claude Code and Codex keep to it
-		- [ ] The search through a VPN: [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider and names on the page "Search". Only the search goes through it, not the whole computer as with Proton's own programs. With the switch on by itself when engines are blocked; with it off, the default, the agent asks the user first.
-			- [ ] Measured first: do the search engines answer Proton's addresses at all?
+		- [x] The search through a VPN: [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider and names on the page "Search". Only the search goes through it, not the whole computer as with Proton's own programs. With the switch on by itself when engines are blocked; with it off, the default, the agent asks the user first.
+			- [x] Measured on 2027-01-01 with a free server of Proton in the USA: Google, DuckDuckGo, Mojeek and Yahoo answer there as without it. Brave, which blocked the user's address at that time, answered 10 searches in a row. Qwant and Startpage answer neither way.
+			- [ ] Seen in use: an agent asks first, and then searches through it
+			- [ ] From the AppImage on another distribution
+		- [ ] Brave hides most of its addresses from programs ([report](https://github.com/searxng/searxng/issues/6967)): only 6 of 26 could be opened. Riggy leaves the others out and does not undo the hiding itself. SearXNG [works on an answer](https://github.com/searxng/searxng/pull/7035), for Google too, which would come with the weekly pack.
 		- [x] If nothing helps, the agent tells the user which search engines do not answer, and asks whether it may use its own search, unless that is switched off.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [x] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.

@@ -13,6 +13,8 @@ use super::{Agent, Effect, Present, Tools, annotations, failed, text};
 const SEARCHING: &str = include_str!("searching.md");
 /// What the agent is to do when the search engines do not answer.
 const UNANSWERED: &str = include_str!("unanswered.md");
+/// What it is to do when the user's VPN could help.
+const NEEDS_VPN: &str = include_str!("needs_vpn.md");
 /// The longest excerpt of a page, in characters.
 const EXCERPT: usize = 400;
 
@@ -53,6 +55,7 @@ impl<'a> Searching<'a> {
             Err(Fault::Unanswered(reason)) => {
                 failed(format!("{reason}\n\n{}", UNANSWERED.trim_end()))
             }
+            Err(Fault::NeedsVpn(reason)) => failed(format!("{reason}\n\n{}", NEEDS_VPN.trim_end())),
         }
     }
 }
@@ -102,6 +105,7 @@ fn tool() -> Value {
                 "language": { "type": "string", "description": "Only pages in this language, as a code such as `de`. Without it, all languages." },
                 "website": { "type": "string", "description": "Only pages of this website, for example `github.com`." },
                 "period": { "type": "string", "enum": Period::ALL.map(Period::name), "description": "Only pages from the last day, week, month or year." },
+                "through_vpn": { "type": "boolean", "description": "Ask search engines that block this computer through the user's VPN. Only after this tool has told you to ask the user for it and they have agreed." },
             },
             "required": ["words"],
         },
@@ -128,6 +132,7 @@ fn query(arguments: &Value) -> Result<Query, String> {
         language: given("language").map(Into::into),
         website: given("website").map(Into::into),
         period: period.transpose()?,
+        through_vpn: arguments["through_vpn"] == true,
     })
 }
 
@@ -153,7 +158,7 @@ pub fn listed(found: &Found, query: &Query) -> String {
 /// The help of `riggy mcp search`.
 pub fn help() -> String {
     format!(
-        "riggy mcp search: MCP server (stdio) with the tool `search(words, language?, website?, period?)`, which finds web pages with several search engines.\n\nUsage: riggy mcp search [--help]\n\n# Instructions for the agent\n\n{SEARCHING}"
+        "riggy mcp search: MCP server (stdio) with the tool `search(words, language?, website?, period?, through_vpn?)`, which finds web pages with several search engines.\n\nUsage: riggy mcp search [--help]\n\n# Instructions for the agent\n\n{SEARCHING}"
     )
 }
 
@@ -162,7 +167,7 @@ mod tests {
     use std::sync::Mutex;
 
     use riggy_domain::agent::AgentId;
-    use riggy_domain::search::Hit;
+    use riggy_domain::search::{Hit, Silent, Way};
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST, conversation};
@@ -174,7 +179,7 @@ mod tests {
     struct OnePage(Mutex<Vec<Query>>);
 
     impl SearchEngines for OnePage {
-        fn ask(&self, query: &Query, _: &[&str]) -> Result<Found, String> {
+        fn ask(&self, query: &Query, _: &[&str], _: Way<'_>) -> Result<Found, String> {
             self.0.lock().unwrap().push(query.clone());
             let hit = Hit {
                 title: "Riggy".into(),
@@ -243,7 +248,7 @@ mod tests {
     struct Silence;
 
     impl SearchEngines for Silence {
-        fn ask(&self, _: &Query, _: &[&str]) -> Result<Found, String> {
+        fn ask(&self, _: &Query, _: &[&str], _: Way<'_>) -> Result<Found, String> {
             Err("it does not start".into())
         }
     }
@@ -267,6 +272,47 @@ mod tests {
         assert!(silent.contains("it does not start"));
         assert!(silent.ends_with(UNANSWERED.trim_end()));
         assert!(!told(json!({ "words": "" })).contains(UNANSWERED.trim_end()));
+    }
+
+    /// Blocks this computer, but not the VPN.
+    struct Blocking;
+
+    impl SearchEngines for Blocking {
+        fn ask(&self, query: &Query, _: &[&str], way: Way<'_>) -> Result<Found, String> {
+            if way != Way::Direct {
+                return OnePage::default().ask(query, &[], way);
+            }
+            let brave = Silent {
+                engine: "brave".into(),
+                reason: "CAPTCHA".into(),
+            };
+            Ok(Found {
+                silent: vec![brave],
+                ..Found::default()
+            })
+        }
+    }
+
+    #[test]
+    fn an_agent_asks_the_user_before_it_uses_their_vpn() {
+        let events = FakeEvents::default();
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.servers.searching = true;
+            settings.search.vpn.file = "proton.conf".into();
+            settings
+        };
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let searching = Searching::new(agent, &settings, &Blocking);
+        let answer = |arguments: Value| {
+            let result = searching.search(&arguments);
+            result["content"][0]["text"].as_str().unwrap().to_owned()
+        };
+        let asking = answer(json!({ "words": "riggy" }));
+        assert!(asking.contains("Brave (CAPTCHA)"));
+        assert!(asking.ends_with(NEEDS_VPN.trim_end()));
+        let found = answer(json!({ "words": "riggy", "through_vpn": true }));
+        assert!(found.starts_with("1. Riggy"));
     }
 
     #[test]

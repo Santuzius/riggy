@@ -25,6 +25,12 @@
         default = pkgs.callPackage ./nix/package-bin.nix { };
         # For scripts/build-appimage.sh.
         speech-server-source = qwentts-nix.packages.${system}.default.src;
+        # Without the C library, so it runs on any distribution.
+        wireproxy = pkgs.wireproxy.overrideAttrs (old: {
+          env = (old.env or { }) // {
+            CGO_ENABLED = "0";
+          };
+        });
       };
 
       nixosModules.default = import ./nix/module.nix self;

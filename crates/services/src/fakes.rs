@@ -249,6 +249,10 @@ impl PackDownload for FakePackDownload {
 pub struct FakeSearchPage;
 
 impl SearchPage for FakeSearchPage {
+    fn vpn_fault(&self, file: &str) -> Option<String> {
+        file.contains("missing").then(|| "it is missing".into())
+    }
+
     fn keep(&self, port: Option<u16>) -> PageState {
         match port {
             None => PageState::Closed,
