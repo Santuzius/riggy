@@ -8,14 +8,18 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+1. [ ] **All Riggies equal** (user, 2027-01-01): nothing in the code is made for the Riggy of Claude Code any more, and nothing changes for the user.
+	- [ ] The common settings for looks, voice and place belong to no agent; each agent only keeps what differs from them
+	- [ ] The view treats all mascots alike, instead of a "first" and "further" ones
+	- [ ] What a program can do, such as waiting in the background, stands in one place, apart from its Riggy and its role
+2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
-	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
+	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer". Each agent program has one role, as it has one Riggy; "employer" and "employee" are the first two.
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-2. [ ] **Pre-release** with the window, after the user's approval
+3. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
@@ -60,7 +64,7 @@ Small points:
 
 In descending priority; most of it appears in the common window.
 
-1. [ ] One Riggy per session instead of one per agent program
+1. [ ] One Riggy and one role per session instead of one per agent program, so that one Codex develops while another reviews. Not before one per program works well: several threads, models and mascots at once are hard to manage (user, 2027-01-01).
 	- [ ] Mascot mode: either one mascot per agent, or one that takes on the colour of the agent it shows
 2. [ ] Riggy as [ACP proxy](https://agentclientprotocol.com/rfds/proxy-chains) between Zed and the agents: exact states without the agent's help
 3. [ ] Agents send each other messages like a user, marked as coming from an agent, visible to the user and with a limit against endless loops
