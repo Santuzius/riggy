@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use riggy_domain::reading::PART_WIDTH;
+use riggy_domain::reading::{PART_HEIGHT, PART_WIDTH};
 use serde_json::{Value, json};
 
 use super::browser::Browser;
@@ -21,8 +21,15 @@ const QUIET: Duration = Duration::from_millis(500);
 /// Something that takes longer than this is a connection that stays open.
 const ENDLESS: Duration = Duration::from_secs(6);
 const LOOK: Duration = Duration::from_millis(50);
+/// A window this small in both directions, in pixels, is only reported while there is none.
+const SMALLEST: u32 = 300;
+/// How long a website may take to let the agent browser in.
+const ADMISSION: Duration = Duration::from_secs(30);
+/// How long a page has to be there until it counts as let in.
+const ADMITTED: Duration = Duration::from_secs(1);
 /// Scripts run in a world of their own, in which the page cannot change them, nor they the page's own.
 const WORLD: &str = "riggy";
+const JOIN: &str = include_str!("scripts/join.js");
 
 /// A document: the page itself, or one within it.
 #[derive(Clone, Debug)]
@@ -46,6 +53,8 @@ pub(super) struct Tab<'a> {
     session: String,
     target: String,
     events: Receiver<Event>,
+    /// How much of a page can be drawn at once, in pixels. A browser with a window draws no more than fits in, and repeats it below.
+    sheet: (u32, u32),
     /// Frames of other websites, which the browser keeps apart: the session of each, and the one around it.
     apart: Vec<(Frame, String)>,
     /// What is on its way, since when.
@@ -77,27 +86,54 @@ impl<'a> Tab<'a> {
         let refuse = json!({ "behavior": "deny", "browserContextId": context });
         call("Browser.setDownloadBehavior", refuse)?;
         let wanted = json!({ "url": "about:blank", "browserContextId": context, "width": PART_WIDTH, "height": HEIGHT });
+        let target = text(&call("Target.createTarget", wanted)?["targetId"]);
         let private = Private {
             context,
             name: &browser.name,
             language,
         };
-        Self::attached(&browser.devtools, Some(private), wanted)
+        Self::attached(&browser.devtools, Some(private), target)
     }
 
-    /// An empty one in the agent browser, in front of its others, since some browsers draw no tab behind them.
-    pub fn in_agent_browser(devtools: &'a DevTools) -> Result<Self, String> {
-        let wanted = json!({ "url": "about:blank", "background": false });
-        Self::attached(devtools, None, wanted)
+    /// A page in the agent browser, in front of its others, since some browsers draw no tab behind them. Nothing touches it before the website has let it in: whoever looks whether a human is there also looks for tools of developers.
+    pub fn in_agent_browser(
+        devtools: &'a DevTools,
+        address: &str,
+        is_check: fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        let call = |method, parameters| devtools.call(None, method, parameters, PATIENCE);
+        let wanted = json!({ "url": address, "background": false });
+        let target = text(&call("Target.createTarget", wanted)?["targetId"]);
+        let until = Instant::now() + ADMISSION;
+        let mut since = Instant::now();
+        while Instant::now() < until && since.elapsed() < ADMITTED {
+            std::thread::sleep(LOOK);
+            let info = call("Target.getTargetInfo", json!({ "targetId": target }))?;
+            let title = text(&info["targetInfo"]["title"]);
+            if title.is_empty() || title == "about:blank" || is_check(&title) {
+                since = Instant::now();
+            }
+        }
+        let mut tab = Self::attached(devtools, None, target)?;
+        let about = "() => { const [answer] = performance.getEntriesByType('navigation'); return [answer?.responseStatus ?? 0, document.contentType, location.protocol]; }";
+        let about = tab.script(&tab.page(), about, &[])?;
+        if about[2] == "chrome-error:" {
+            return Err("the page does not open".into());
+        }
+        let status = about[0].as_u64().and_then(|status| status.try_into().ok());
+        tab.response = Response {
+            status: status.unwrap_or_default(),
+            kind: text(&about[1]),
+        };
+        Ok(tab)
     }
 
     fn attached(
         devtools: &'a DevTools,
         private: Option<Private<'a>>,
-        wanted: Value,
+        target: String,
     ) -> Result<Self, String> {
         let call = |method, parameters| devtools.call(None, method, parameters, PATIENCE);
-        let target = text(&call("Target.createTarget", wanted)?["targetId"]);
         let attached = call(
             "Target.attachToTarget",
             json!({ "targetId": target, "flatten": true }),
@@ -105,12 +141,13 @@ impl<'a> Tab<'a> {
         let session = text(&attached["sessionId"]);
         let (sender, events) = mpsc::channel();
         devtools.listen(&session, sender);
-        let tab = Self {
+        let mut tab = Self {
             devtools,
             private,
             session,
             target,
             events,
+            sheet: (PART_WIDTH, PART_HEIGHT),
             apart: Vec::new(),
             open: HashMap::new(),
             changed: Instant::now(),
@@ -118,9 +155,13 @@ impl<'a> Tab<'a> {
             worlds: HashMap::new(),
         };
         if tab.private.is_none() {
-            // A new tab of Vivaldi answers nothing else before it has gone somewhere.
-            let nowhere = json!({ "url": "about:blank" });
-            tab.call(&tab.session, "Page.navigate", nowhere)?;
+            let size = tab.call(&tab.session, "Page.getLayoutMetrics", json!({}))?;
+            let seen = |name| size["cssVisualViewport"][name].as_f64().unwrap_or_default() as u32;
+            let (width, height) = (seen("clientWidth"), seen("clientHeight"));
+            tab.sheet = (
+                width.clamp(SMALLEST, PART_WIDTH),
+                height.clamp(SMALLEST, PART_HEIGHT),
+            );
         }
         let size = json!({ "width": PART_WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": false });
         tab.call(&tab.session, "Emulation.setDeviceMetricsOverride", size)?;
@@ -139,6 +180,8 @@ impl<'a> Tab<'a> {
             // Many towns and utilities have certificates with gaps, and nothing secret is ever sent from here.
             let ignore = json!({ "ignore": true });
             call("Security.setIgnoreCertificateErrors", ignore)?;
+            // A page's rules for its own scripts would stop those of a plugin, too. In the agent browser they stay, since they protect the sign-ins there.
+            call("Page.setBypassCSP", json!({ "enabled": true }))?;
             // Videos and sounds are not read.
             let media = json!({ "patterns": [{ "resourceType": "Media" }] });
             call("Fetch.enable", media)?;
@@ -381,15 +424,32 @@ impl<'a> Tab<'a> {
     }
 
     /// A part of the page as a JPEG file in Base64.
-    pub fn picture(&self, top: u32, height: u32) -> Result<String, String> {
-        let wanted = json!({
-            "format": "jpeg",
-            "quality": 85,
-            "captureBeyondViewport": true,
-            "clip": { "x": 0, "y": top, "width": PART_WIDTH, "height": height, "scale": 1 },
-        });
-        let picture = self.call(&self.session, "Page.captureScreenshot", wanted)?;
-        Ok(text(&picture["data"]))
+    pub fn picture(&mut self, top: u32, height: u32) -> Result<String, String> {
+        let piece = |left: u32, down: u32, width: u32, height: u32| {
+            let wanted = json!({
+                "format": "jpeg",
+                "quality": 85,
+                "captureBeyondViewport": true,
+                "clip": { "x": left, "y": top + down, "width": width, "height": height, "scale": 1 },
+            });
+            let picture = self.call(&self.session, "Page.captureScreenshot", wanted)?;
+            Ok::<_, String>(text(&picture["data"]))
+        };
+        let (wide, high) = self.sheet;
+        if wide >= PART_WIDTH && high >= height {
+            return piece(0, 0, PART_WIDTH, height);
+        }
+        let mut pieces = Vec::new();
+        for down in (0..height).step_by(high as usize) {
+            for left in (0..PART_WIDTH).step_by(wide as usize) {
+                let (width, height) = (wide.min(PART_WIDTH - left), high.min(height - down));
+                pieces.push(json!([left, down, piece(left, down, width, height)?]));
+            }
+        }
+        let parts = [json!(PART_WIDTH), json!(height), json!(pieces)];
+        let whole = self.script(&self.page(), JOIN, &parts)?;
+        let whole = whole.as_str().ok_or("the picture could not be joined")?;
+        Ok(whole.to_owned())
     }
 
     /// Loads a library into the world of Riggy's scripts.

@@ -4,9 +4,10 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, Os};
 use godot::obj::{NewAlloc, Singleton};
 use riggy_domain::messages::{McpServer, Request};
-use riggy_domain::search::{ENGINES, PageState, SearchProgram, Update};
+use riggy_domain::packs::PackState;
+use riggy_domain::search::{ENGINES, PageState};
 
-use super::fetching::{Stand, fetching};
+use super::fetching::{Part, fetching};
 use super::setup::{agents, finding};
 use crate::settings::desk::Desk;
 use crate::settings::entries::Server;
@@ -106,48 +107,20 @@ fn in_browser(desk: &Desk) -> bool {
 /// Whether the program that asks the search engines is here, or how far it is.
 pub(super) fn program(page: &mut Page) {
     fetching(page, |desk| {
-        let (version, update) = match &desk.offer().search {
-            SearchProgram::OfSystem => {
-                return Stand::new(
-                    "The program for it, SearXNG, is part of your system and is updated with it.",
-                    None,
-                );
-            }
-            SearchProgram::Own { version, update } => (version, update),
+        let part = Part {
+            name: "SearXNG",
+            of_system: "The program for it, SearXNG, is part of your system and is updated with it.",
+            missing: "The program for it, SearXNG, is still to be downloaded from GitHub, about 50 MB.",
+            start: Request::UpdateSearch,
+            stop: Request::StopSearchUpdate,
         };
-        let stop = Some(("Stop", Request::StopSearchUpdate));
-        let act = |text| Some((text, Request::UpdateSearch));
-        match (update, version) {
-            (Update::Asking, _) => Stand::new("Looking for the newest version…", stop),
-            (Update::Coming { here, whole }, _) => {
-                Stand::coming(*here, *whole, Request::StopSearchUpdate)
-            }
-            (Update::Trying, _) => Stand::new("Unpacking and trying it…", None),
-            (Update::Failed(reason), None) => Stand::new(
-                format!("The download did not work: {reason}."),
-                act("Try again"),
-            ),
-            (Update::Failed(reason), Some(version)) => Stand::new(
-                format!("The update did not work: {reason}. Version {version} is still in use."),
-                act("Try again"),
-            ),
-            (_, None) => Stand::new(
-                "The program for it, SearXNG, is still to be downloaded from GitHub, about 50 MB.",
-                act("Download"),
-            ),
-            (Update::Newest, Some(version)) => {
-                Stand::new(format!("SearXNG {version}, the newest version."), None)
-            }
-            (Update::None, Some(version)) => {
-                Stand::new(format!("SearXNG {version}."), act("Update"))
-            }
-        }
+        part.stand(&desk.offer().search)
     });
 }
 
 /// Whether Riggy has to look after the program, and not the system.
 fn is_own(desk: &Desk) -> bool {
-    desk.offer().search != SearchProgram::OfSystem
+    desk.offer().search != PackState::OfSystem
 }
 
 pub(super) fn is_on(desk: &Desk) -> bool {

@@ -23,7 +23,7 @@ riggy-view (Godot): desktop mascot | window with the room
 ```
 
 - **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
-- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. One agent-web-renderer, for single websites, ends with the last of them. Browser MCP tells by its connection whose tabs are whose, so each agent has one of its own.
+- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. One agent-web-renderer ends with the last of them. Browser MCP tells by its connection whose tabs are whose, so each agent has one of its own.
 - **Sleep concerns voice and view only.** Each Riggy can sleep independently. The core drops its speech from the shared queue and stops the server when every Riggy sleeps. The tools work while Riggy sleeps. Before it quits, it closes the tabs the agents have opened.
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states and monitor content.
@@ -71,10 +71,11 @@ And those of the adapters:
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
-| `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `page.rs` opens it to the user's browser, `pack.rs` fetches and updates it |
-| `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites. `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
+| `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `page.rs` opens it to the user's browser |
+| `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |
+| `packs.rs` | the parts that are signed and updated apart from Riggy: SearXNG and the plugins |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 

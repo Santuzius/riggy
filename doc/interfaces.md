@@ -28,7 +28,7 @@ Every tool of Riggy's servers says what it can change ([hints](https://modelcont
 | Tools | From | Needs |
 |---|---|---|
 | `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge |
-| tools for single websites, such as `geizhals_list` and `ats_jobs`; without a browser for `read_page` also `render_page` and `render_pages` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
+| only without a browser for `read_page`: `render_page`, `render_pages` and tools for single websites, such as `geizhals_list` and `ats_jobs` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
 | `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
 | `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
 
@@ -41,15 +41,16 @@ Calls run side by side, so a slow page holds no other up. An agent waits at most
 | `address`, or `addresses` for up to 8 pages | a web page or a PDF file, `http://` or `https://`, or a key such as `L7` from an earlier text |
 | `part` | which part of the text (20,000 characters each) or of the pictures (1280 × 1900 pixels each) |
 | `as` | `text`, or `picture` for how the page looks |
-| `find` | only the lines with these words, or with what fits them as a regular expression, each with its heading |
+| `find` | only the lines with these words, or with what fits them as a regular expression, each with its heading and, in a table, the names of its columns; the footer of the page counts too |
 | `pages` | for a list that goes on on further pages: how many of them, up to 20 |
 | `anew` | load the page again although it is kept |
 
 - **What it does by itself:** it runs the page's scripts, scrolls to the end and presses "Load more" as long as that adds something, opens what is folded, reads frames, and turns menus into tables. If the website offers the page as Markdown, that is taken, unless much is missing in it.
 - **What the text lacks** is told in the notes before it: how many letters are left out and where they stand, and how many pictures there are. A picture leaves a mark such as `(picture 3: a map)` in the text, where 3 is the part of the page as pictures in which it can be seen. Symbols that stand alone in the cell of a table count too, with the name they have in the page's code, such as `check`.
 - **Kept for 10 minutes:** a page is loaded once for all its parts, and for all agents.
-- **Pause:** between two pages of the same website lies 1 second, whichever agents ask for them. Settings → Browser, or `pause` in `[reading]`.
-- **Who reads:** a browser without a window and with an empty profile, started with the first page and ended after 5 minutes without one. Each page gets a session of its own. Riggy talks to it over two pipes, so that no other program can reach it. If a website wants a proof that a human is there, the page is read in the agent browser, and if it asks there too, the agent is told to show it to the user. The next pages of this website go there at once.
+- **Single websites:** [plugins](plugins.md) know how to read some of them, such as shops and the job portals of employers, and return their lists as tables. The user downloads them on the page "Browser", and can add own ones.
+- **Pause:** between two pages of the same website lies 1 second, whichever agents ask for them, also for those that an agent opens with `browser`. Settings → Browser, or `pause` in `[reading]`; a plugin can ask for more. If a website answers that it was asked too often, no agent gets it for the next 10 minutes.
+- **Who reads:** a browser without a window and with an empty profile, started with the first page and ended after 5 minutes without one. Each page gets a session of its own. Riggy talks to it over two pipes, so that no other program can reach it. If a website wants a proof that a human is there, the page is read in the agent browser, and if it asks there too, the agent is told to show it to the user. The next pages of this website go there at once. Riggy touches a page there only after the website has let it in, since such checks also look for the tools of developers.
 
 | `show_page` | |
 |---|---|

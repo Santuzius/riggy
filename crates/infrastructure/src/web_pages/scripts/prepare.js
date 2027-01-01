@@ -1,6 +1,8 @@
-// Opens what is folded, marks what nobody can see, and brings the insides of web components into the page, where the libraries look for text. Returns how many there were.
+// Opens what is folded, makes addresses whole, marks what nobody can see, and brings the insides of web components into the page, where the libraries look for text. Returns how many there were.
 () => {
   for (const folded of document.querySelectorAll('details:not([open])')) folded.open = true;
+  // Whole addresses, since the text leaves the page.
+  for (const link of document.querySelectorAll('a[href]')) if (!link.getAttribute('href').startsWith('#') && /^https?:$/.test(link.protocol)) link.setAttribute('href', link.href);
   const each = (root, work) => {
     for (const element of root.querySelectorAll('*')) {
       work(element);

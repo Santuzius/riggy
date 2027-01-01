@@ -54,7 +54,7 @@ fn last_break(chars: &[char], break_chars: &[char], start: usize, end: usize) ->
     None
 }
 
-/// Like filter_lines without `exclude`; an invalid pattern is an error that names it.
+/// The lines that match, each with the heading above it and, in a table, with the names of the columns. An invalid pattern is an error that names it.
 pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<String, String> {
     if pattern.is_empty() {
         return Ok(body.to_owned());
@@ -78,6 +78,15 @@ pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<Strin
                 .min(lines.len());
             for kept in &mut keep[start..end] {
                 *kept = true;
+            }
+            let is_row = |index: &usize| lines[*index].starts_with('|');
+            if let Some(first) = (0..=index).rev().take_while(is_row).last()
+                && lines
+                    .get(first + 1)
+                    .is_some_and(|line| line.starts_with("|--"))
+            {
+                keep[first] = true;
+                keep[first + 1] = true;
             }
             for earlier in (0..index).rev() {
                 if lines[earlier].starts_with('#') {
@@ -106,6 +115,16 @@ pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_comes_with_the_names_of_its_columns() {
+        let table =
+            "## Lamps\n\n| Name | Price |\n|---|---|\n| One | 1 |\n| Two | 2 |\n| Three | 3 |";
+        assert_eq!(
+            matching_lines(table, "two|three", 0).unwrap(),
+            "## Lamps\n…\n| Name | Price |\n|---|---|\n…\n| Two | 2 |\n| Three | 3 |"
+        );
+    }
 
     #[test]
     fn a_short_text_is_one_part() {

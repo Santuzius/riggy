@@ -1,7 +1,6 @@
 //! The search engines of the web, asked through [SearXNG](https://docs.searxng.org). Riggy starts it with the first search and ends it when nobody has searched for a while. It listens on a file that only this user can reach, and for the browser of the user also on a port, if they want that.
 
 mod client;
-mod pack;
 mod page;
 
 use std::fs::File;
@@ -18,16 +17,35 @@ use riggy_domain::ports::SearchEngines;
 use riggy_domain::search::{ENGINES, Found, Query};
 use serde_json::json;
 
-pub use self::pack::SearchPack;
 pub use self::page::SearchPage;
 use crate::files::replace;
+use crate::packs::{Origin, Pack};
 use crate::processes::child::bound_child;
 
+/// Whose signature counts on a SearXNG that Riggy fetches.
+const KEY: &str = include_str!("pack.pub");
+/// The program in the pack.
+const PROGRAM: &str = "searxng-run";
 /// How long SearXNG may take until it listens. It needs a second, but a slow disk much more.
 const START_LIMIT: Duration = Duration::from_secs(30);
 const START_WATCH: Duration = Duration::from_millis(50);
 /// It ends when nobody has searched for this long.
 const IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// SearXNG as a part of its own in `folder`, unless the system has it. Each new version is tried in `trial_folder` first.
+pub fn pack(of_system: Option<PathBuf>, folder: PathBuf, trial_folder: PathBuf) -> Pack {
+    let origin = Origin {
+        key: "searxng",
+        name: "SearXNG",
+        format: 1,
+        ending: "-x86_64.tar.zst",
+        source: "https://github.com/Santuzius/riggy/releases/download/searxng".into(),
+        signer: KEY.into(),
+        trial: Arc::new(move |new| trial(&new.join(PROGRAM), &trial_folder)),
+        runs: true,
+    };
+    Pack::new(origin, of_system, folder)
+}
 
 /// Which program answers searches at the moment, if there is one.
 type Program = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
@@ -61,10 +79,13 @@ struct Running {
 const MISSING: &str = "The program for it is not on this computer yet. The user can download it in Riggy's settings, on the page \"Search\"";
 
 impl SearxNg {
-    pub fn new(pack: Arc<SearchPack>, folder: PathBuf, log: PathBuf) -> Self {
+    pub fn new(pack: Arc<Pack>, folder: PathBuf, log: PathBuf) -> Self {
         let tidied = pack.clone();
         Self {
-            program: Box::new(move || pack.program()),
+            program: Box::new(move || {
+                let own = || pack.present().map(|folder| folder.join(PROGRAM));
+                pack.of_system().map(Path::to_owned).or_else(own)
+            }),
             tidy: Box::new(move || tidied.tidy()),
             folder,
             log,

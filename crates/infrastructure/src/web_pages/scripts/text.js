@@ -56,10 +56,16 @@
     }
     return page.body ? markdown(page.body.innerHTML) : '';
   };
+  const footer = () => {
+    const parts = [...copy().querySelectorAll('footer, [role=contentinfo]')].filter((part) => !part.closest('article, main') && !part.parentElement.closest('footer, [role=contentinfo]'));
+    for (const part of parts) for (const element of part.querySelectorAll('script, style, noscript, svg, template, iframe')) element.remove();
+    return parts.map((part) => markdown(part.innerHTML)).join('\n\n');
+  };
   return {
     defuddle: tried(() => new Defuddle(copy(), { url: address, markdown: true }).parse().content),
     readability: tried(() => { const article = new Readability(copy()).parse(); return article && article.content && markdown(article.content); }),
     whole: tried(whole),
+    footer: tried(footer).content,
     dropped_sidebars: sidebars,
   };
 }

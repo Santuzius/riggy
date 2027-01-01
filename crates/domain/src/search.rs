@@ -103,53 +103,6 @@ pub enum PageState {
     Blocked(String),
 }
 
-/// The program that asks the search engines, on this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SearchProgram {
-    /// It has come with the system, which updates it too.
-    OfSystem,
-    /// Riggy fetches and updates it.
-    Own {
-        /// The day it was made, as in "2027.01.31"; none if it is missing.
-        version: Option<String>,
-        update: Update,
-    },
-}
-
-impl Default for SearchProgram {
-    fn default() -> Self {
-        Self::Own {
-            version: None,
-            update: Update::None,
-        }
-    }
-}
-
-/// How far a new version of the program is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Update {
-    /// Nobody has asked for one, or the user has stopped it.
-    None,
-    /// Riggy asks which version is the newest.
-    Asking,
-    /// So many bytes of the whole are here.
-    Coming { here: u64, whole: u64 },
-    /// It is all here, and Riggy sees whether it starts.
-    Trying,
-    /// The one that is here is the newest.
-    Newest,
-    /// It has not worked, and why.
-    Failed(String),
-}
-
-impl Update {
-    pub fn is_running(&self) -> bool {
-        matches!(self, Self::Asking | Self::Coming { .. } | Self::Trying)
-    }
-}
-
 /// What an agent or the user searches for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Query {

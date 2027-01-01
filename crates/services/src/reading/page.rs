@@ -17,7 +17,7 @@ static PICTURE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"!\[[^\]]*\]\(riggy-picture:(\d+)[^)]*\)"#).unwrap());
 /// Titles of pages that want to know first whether a human is there.
 static CHECK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("(?i)just a moment|nur einen moment|einen moment bitte|attention required|checking your browser|verify(ing)? you are human|access denied|zugriff verweigert").unwrap()
+    Regex::new("(?i)just a moment|nur einen moment|einen moment bitte|attention required|checking your browser|verify(ing)? you are human|security checkpoint|access denied|zugriff verweigert").unwrap()
 });
 static CHECK_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -51,7 +51,7 @@ pub fn is_check(loaded: &Loaded) -> bool {
     let texts = || sections.iter().map(|section| &section.found.whole.content);
     let size: usize = texts().map(|text| letters(text).len()).sum();
     size < SHORT
-        && (loaded.status == 403
+        && (matches!(loaded.status, 403 | 429)
             || is_check_title(&loaded.title)
             || texts().any(|text| CHECK_TEXT.is_match(text)))
 }
@@ -133,6 +133,12 @@ fn text(
                 format!("## Frame {frames}: {address}\n\n")
             }
         };
+        if section.is_from_plugin {
+            let text = heading + &section.found.whole.content;
+            wholes.push(text.clone());
+            bodies.push(text);
+            continue;
+        }
         let is_page = section.origin == Origin::Page;
         let (_, chosen) = choice(&section.found);
         let own = own_version
@@ -152,11 +158,18 @@ fn text(
             None => with_menus(chosen, &section.menus, is_page, notes),
         };
         let whole = &section.found.whole.content;
+        let footer = match section.found.footer.trim() {
+            "" => String::new(),
+            footer => format!(
+                "\n\n## Footer\n\n{}",
+                marked(footer, &section.counts.pictures)
+            ),
+        };
         if chosen != whole.trim() {
             let whole = with_menus(whole, &section.menus, is_page, &mut Vec::new());
-            wholes.push(heading.clone() + &marked(&whole, &section.counts.pictures));
+            wholes.push(heading.clone() + &marked(&whole, &section.counts.pictures) + &footer);
         } else {
-            wholes.push(heading.clone() + &marked(&body, &section.counts.pictures));
+            wholes.push(heading.clone() + &marked(&body, &section.counts.pictures) + &footer);
         }
         let body = marked(&body, &section.counts.pictures);
         bodies.push(heading + &body);
@@ -285,7 +298,8 @@ fn amounts(sections: &[Section], body: &str) -> Vec<String> {
 fn sentence(note: &str) -> String {
     let mut letters = note.chars();
     let first = letters.next().map(|first| first.to_uppercase().to_string());
-    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+    let rest = letters.as_str().trim_end_matches('.');
+    format!("{}{rest}.", first.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -298,6 +312,7 @@ mod tests {
         let content = whole.to_owned();
         Section {
             origin: Origin::Page,
+            is_from_plugin: false,
             found: Extractions {
                 whole: Extraction {
                     content,
@@ -363,6 +378,25 @@ mod tests {
             page.notes,
             ["The text has 400 letters. Not in it: the footer (100 letters)."]
         );
+    }
+
+    #[test]
+    fn the_footer_is_only_there_for_who_looks_for_something() {
+        let mut section = section("Text", Vec::new());
+        section.found.footer = "[Jobs](https://a.org/jobs)".into();
+        let page = read(loaded(vec![section]));
+        assert_eq!(page.body, "Text");
+        let whole = page.whole.unwrap();
+        assert!(whole.ends_with("\n\n## Footer\n\n[Jobs](https://a.org/jobs)"));
+    }
+
+    #[test]
+    fn the_text_of_a_plugin_stays_as_it_is() {
+        let mut section = section("| A |\n|---|\n| b |", Vec::new());
+        section.is_from_plugin = true;
+        let page = read(loaded(vec![section]));
+        assert_eq!(page.body, "| A |\n|---|\n| b |");
+        assert!(page.notes.is_empty() && page.whole.is_none());
     }
 
     #[test]

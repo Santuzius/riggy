@@ -19,6 +19,7 @@ base64 = "0.22"
 cpal = "0.18"
 pdf-extract = "0.12"
 realfft = "3.5"
+regex = "1"
 ruzstd = "0.9"
 rustix = { version = "1", features = ["fs", "process"] }
 signal-hook = "0.4"

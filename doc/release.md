@@ -34,6 +34,9 @@ SearXNG, the program behind the web search, has a release of its own with the fi
 2. `scripts/check-search.sh` searches with it through Riggy. Search engines often block GitHub's computers, so that alone is no failure.
 3. `scripts/sign-search.sh` signs it, in a job of its own that runs no foreign code. Its key is the repository's secret `SEARCH_KEY`; the public half is `crates/infrastructure/src/search_engines/pack.pub`. With another key, Riggys that are installed already take no updates any more.
 
+## The plugins
+The [plugins for websites](plugins.md) have a repository of their own, [riggy-plugins](https://github.com/Santuzius/riggy-plugins). A workflow there signs them after every change and puts them into its release `plugins`; the public half of that key is `crates/infrastructure/src/web_pages/plugins.pub`. A release of Riggy contains none of them.
+
 ## The Nix package
 On NixOS:
 

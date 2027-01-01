@@ -19,9 +19,9 @@ use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
-use riggy_infrastructure::search_engines::{SearchPack, SearchPage, SearxNg};
+use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
-use riggy_infrastructure::web_pages::PageReader;
+use riggy_infrastructure::web_pages::{self, PageReader};
 use riggy_services::reading::Reader;
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
@@ -94,7 +94,7 @@ fn an_agent_works_asks_and_finishes() {
 
     let path = folder.join("riggy.sock");
     let listener = socket::listener(&path).unwrap();
-    let search_pack = SearchPack::new(None, folder.join("pack"), folder.join("trial"));
+    let search_pack = search_engines::pack(None, folder.join("pack"), folder.join("trial"));
     let search_pack = Arc::new(search_pack);
     let search_engines = Arc::new(SearxNg::new(
         search_pack.clone(),
@@ -111,6 +111,7 @@ fn an_agent_works_asks_and_finishes() {
             autostart: Box::new(Silence),
             download: Box::new(QwenDownload::new(folder.join("models"))),
             search: search_pack,
+            plugins: Arc::new(web_pages::pack(folder.join("plugins"))),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
@@ -130,6 +131,7 @@ fn an_agent_works_asks_and_finishes() {
     };
     let reader = PageReader::new(
         std::env::temp_dir().join("riggy-conversation-reader"),
+        Box::new(Vec::new),
         Box::new(|_| Err("there is none".into())),
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));

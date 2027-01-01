@@ -12,9 +12,10 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
-use crate::reading::{Loaded, Pictures, Visit};
+use crate::packs::PackState;
+use crate::reading::{Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, PageState, Query, SearchProgram};
+use crate::search::{Found, PageState, Query};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -126,14 +127,14 @@ pub trait VoiceDownload: Send + Sync {
     fn stop(&self);
 }
 
-/// Gets the program that asks the search engines, and its new versions.
-pub trait SearchDownload: Send + Sync {
-    fn state(&self) -> SearchProgram;
+/// Gets a part of Riggy that is updated apart from it, and its new versions.
+pub trait PackDownload: Send + Sync {
+    fn state(&self) -> PackState;
     /// Gets the newest version unless it is here. Returns at once.
     fn start(&self);
     /// What has arrived stays for the next time.
     fn stop(&self);
-    /// Looks for a new version if that was long ago. Does nothing while there is no program at all.
+    /// Looks for a new version if that was long ago. Does nothing while there is no version at all.
     fn keep_new(&self);
 }
 
@@ -168,6 +169,8 @@ pub trait SearchEngines: Send + Sync {
 pub trait WebPages: Send + Sync {
     /// Whether this computer has a browser for it.
     fn is_ready(&self) -> bool;
+    /// How the website at this address wants to be visited.
+    fn manners(&self, address: &str) -> Manners;
     /// Loads the page with everything that belongs to it. An error is the reason without a full stop.
     fn load(&self, visit: &Visit) -> Result<Loaded, String>;
     /// How the page looks, loaded in the same way.

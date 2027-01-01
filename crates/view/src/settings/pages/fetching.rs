@@ -4,6 +4,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, ProgressBar, VBoxContainer};
 use godot::obj::NewAlloc;
 use riggy_domain::messages::Request;
+use riggy_domain::packs::{PackState, Update};
 
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, button, label};
@@ -33,6 +34,51 @@ impl Stand {
                 format!("{} of {}", amount(here), amount(whole)),
                 Some(("Stop", stop)),
             )
+        }
+    }
+}
+
+/// A part of Riggy that is updated apart from it, in words.
+pub struct Part {
+    pub name: &'static str,
+    /// What is said if it has come with the system.
+    pub of_system: &'static str,
+    /// What is said while there is none.
+    pub missing: &'static str,
+    pub start: Request,
+    pub stop: Request,
+}
+
+impl Part {
+    pub fn stand(self, state: &PackState) -> Stand {
+        let (version, update) = match state {
+            PackState::OfSystem => return Stand::new(self.of_system, None),
+            PackState::Own { version, update } => (version, update),
+        };
+        // The time of the day says nothing to people.
+        let version = version.as_deref().map(|it| it.get(..10).unwrap_or(it));
+        let name = self.name;
+        let stop = Some(("Stop", self.stop.clone()));
+        let act = |text| Some((text, self.start));
+        match (update, version) {
+            (Update::Asking, _) => Stand::new("Looking for the newest version…", stop),
+            (Update::Coming { here, whole }, _) => Stand::coming(*here, *whole, self.stop),
+            (Update::Trying, _) => Stand::new("Unpacking and trying it…", None),
+            (Update::Failed(reason), None) => Stand::new(
+                format!("The download did not work: {reason}."),
+                act("Try again"),
+            ),
+            (Update::Failed(reason), Some(version)) => Stand::new(
+                format!("The update did not work: {reason}. Version {version} is still in use."),
+                act("Try again"),
+            ),
+            (_, None) => Stand::new(self.missing, act("Download")),
+            (Update::Newest, Some(version)) => {
+                Stand::new(format!("{name} {version}, the newest version."), None)
+            }
+            (Update::None, Some(version)) => {
+                Stand::new(format!("{name} {version}."), act("Update"))
+            }
         }
     }
 }

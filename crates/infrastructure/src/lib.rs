@@ -5,6 +5,7 @@ pub mod core_socket;
 pub mod desktop;
 mod download;
 pub mod files;
+pub mod packs;
 pub mod processes;
 pub mod search_engines;
 pub mod sound;

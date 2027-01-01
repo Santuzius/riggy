@@ -1,11 +1,11 @@
 //! Reading pages for all agents: each is loaded once and kept for a while, and no website gets several pages at once.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::WebPages;
-use riggy_domain::reading::{Pictures, Visit};
+use riggy_domain::reading::{Loaded, Manners, Pictures, Visit};
 use riggy_domain::settings::Settings;
 
 use super::links::LinkKeys;
@@ -21,14 +21,10 @@ const PART: usize = 20_000;
 /// How many pages of a list are read at once.
 pub const MOST_PAGES: u32 = 20;
 
-/// Geizhals locks out whoever asks a little too fast, all its countries at once. Until it has a plugin of its own, only the tools that wait for each other may go there.
-const GEIZHALS: [&str; 5] = [
-    "geizhals.de",
-    "geizhals.at",
-    "geizhals.eu",
-    "skinflint.co.uk",
-    "cenowarka.pl",
-];
+/// How long nobody asks a website again that has said that it was too often.
+const BANNED: Duration = Duration::from_secs(10 * 60);
+/// The answer of a website that was asked too often.
+const TOO_MANY: u16 = 429;
 
 /// What an agent wants to read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -97,18 +93,39 @@ impl<T> Shelf<T> {
 
 /// When each website may be asked again.
 #[derive(Default)]
-pub struct Pauses(Mutex<HashMap<String, Instant>>);
+pub struct Turns {
+    next: Mutex<HashMap<String, Instant>>,
+    /// Those that want one page at a time, and when the last one was read.
+    one_by_one: Mutex<HashMap<String, Arc<Mutex<Option<Instant>>>>>,
+}
 
-impl Pauses {
-    /// Waits for its turn: between two pages of a website lies this pause, whoever reads them.
-    pub fn wait(&self, address: &str, pause: Duration) {
-        let website = website(address);
+impl Turns {
+    /// Does this when it is the turn of this address: between two pages of a website lies a pause, whoever reads them.
+    pub fn take<T>(&self, address: &str, manners: &Manners, work: impl FnOnce() -> T) -> T {
+        let Some(name) = &manners.shared_by else {
+            self.wait(&website(address), manners.pause);
+            return work();
+        };
+        let queue = {
+            let mut queues = self.one_by_one.lock().unwrap();
+            queues.entry(name.clone()).or_default().clone()
+        };
+        let mut last = queue.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(last) = *last {
+            std::thread::sleep(manners.pause.saturating_sub(last.elapsed()));
+        }
+        let result = work();
+        *last = Some(Instant::now());
+        result
+    }
+
+    fn wait(&self, website: &str, pause: Duration) {
         let turn = {
-            let mut turns = self.0.lock().unwrap();
+            let mut turns = self.next.lock().unwrap();
             let now = Instant::now();
             turns.retain(|_, next| *next > now);
-            let turn = turns.get(&website).copied().unwrap_or(now);
-            turns.insert(website, turn + pause);
+            let turn = turns.get(website).copied().unwrap_or(now);
+            turns.insert(website.into(), turn + pause);
             turn
         };
         std::thread::sleep(turn.saturating_duration_since(Instant::now()));
@@ -140,9 +157,11 @@ pub struct Reader {
     texts: Shelf<Page>,
     pictures: Shelf<Pictures>,
     keys: Mutex<LinkKeys>,
-    pauses: Pauses,
+    turns: Turns,
     /// The websites that have asked whether a human is there, and would only do so again.
     asking: Mutex<HashSet<String>>,
+    /// The websites that were asked too often, and when they said so.
+    banned: Mutex<HashMap<String, Instant>>,
     /// In which websites are asked to answer, such as `de-DE`.
     language: String,
 }
@@ -155,8 +174,9 @@ impl Reader {
             texts: Shelf::default(),
             pictures: Shelf::default(),
             keys: Mutex::default(),
-            pauses: Pauses::default(),
+            turns: Turns::default(),
             asking: Mutex::default(),
+            banned: Mutex::default(),
         }
     }
 
@@ -183,13 +203,35 @@ impl Reader {
         if address.contains(|c: char| c.is_whitespace() || c.is_control()) {
             return Err(format!("{address:?} has a gap in it."));
         }
-        if GEIZHALS.contains(&&*website(&address)) {
-            return Err(
-                "Geizhals locks out whoever reads too fast. Use `geizhals_list` and `geizhals_product` for it."
-                    .into(),
-            );
-        }
         Ok(address)
+    }
+
+    fn is_banned(&self, website: &str) -> bool {
+        let banned = self.banned.lock().unwrap();
+        let since = banned.get(website);
+        since.is_some_and(|since| since.elapsed() < BANNED)
+    }
+
+    /// Waits until it is the turn of these addresses, which an agent wants to open itself. The error is a sentence for the agent.
+    pub fn wait_for_turn(&self, addresses: &[&str], settings: &Settings) -> Result<(), String> {
+        let mut shared = HashSet::new();
+        for address in addresses {
+            let mut manners = self.web.manners(address);
+            manners.pause = manners.pause.max(settings.reading.pause());
+            if let Some(name) = &manners.shared_by
+                && !shared.insert(name.clone())
+            {
+                return Err(format!(
+                    "{name} wants one page at a time. Open each in a call of its own. Nothing was done."
+                ));
+            }
+            let name = manners.shared_by.clone();
+            if self.is_banned(&name.unwrap_or_else(|| website(address))) {
+                return Err(Trouble::TooOften.told(address));
+            }
+            self.turns.take(address, &manners, || ());
+        }
+        Ok(())
     }
 
     /// What `load` finds at an address, in the agent browser if the website wants to know first whether a human is there. Also whether it was that one.
@@ -200,33 +242,66 @@ impl Reader {
         settings: &Settings,
         load: impl Fn(&Visit) -> Result<T, String>,
         is_question: impl Fn(&T) -> bool,
+        status: impl Fn(&T) -> u16,
     ) -> Result<(T, bool), Trouble> {
         let visit = Visit {
             address,
             pages,
             language: &self.language,
             agent_browser: None,
+            is_check: is_check_title,
         };
-        let pause = settings.reading.pause();
+        let mut manners = self.web.manners(address);
+        manners.pause = manners.pause.max(settings.reading.pause());
         let website = website(address);
-        if !self.asking.lock().unwrap().contains(&website) {
-            self.pauses.wait(address, pause);
-            let found = load(&visit).map_err(Trouble::Other)?;
+        // Websites that share their turns share a ban, too.
+        let name = manners.shared_by.as_ref().unwrap_or(&website);
+        // What is asked for in its turn, unless someone before has got a ban meanwhile.
+        let visited = |visit: &Visit| {
+            self.turns.take(address, &manners, || {
+                if self.is_banned(name) {
+                    return Err(Trouble::TooOften);
+                }
+                let found = load(visit).map_err(Trouble::Other)?;
+                let is_last = manners.shared_by.is_some() || visit.agent_browser.is_some();
+                if status(&found) == TOO_MANY && is_last {
+                    self.banned
+                        .lock()
+                        .unwrap()
+                        .insert(name.clone(), Instant::now());
+                    return Err(Trouble::TooOften);
+                }
+                Ok(found)
+            })
+        };
+        if !manners.in_agent_browser && !self.asking.lock().unwrap().contains(&website) {
+            let found = visited(&visit)?;
+            // Some also say that it was too often when they only want to know who is there.
             if !is_question(&found) {
+                if status(&found) == TOO_MANY {
+                    return Err(Trouble::TooOften);
+                }
                 return Ok((found, false));
             }
-            self.asking.lock().unwrap().insert(website);
+            // Of a website with a plugin that plugin says which pages are like that.
+            if manners.shared_by.is_none() {
+                self.asking.lock().unwrap().insert(website.clone());
+            }
         }
-        self.pauses.wait(address, pause);
         let agent_browser = Some(&settings.browser);
-        let found = load(&Visit {
+        let found = visited(&Visit {
             agent_browser,
             ..visit
         });
+        let found = match found {
+            Err(Trouble::Other(reason)) => Err(reason),
+            Err(trouble) => return Err(trouble),
+            Ok(found) => Ok(found),
+        };
         match found {
             Ok(found) if !is_question(&found) => Ok((found, true)),
             Ok(_) => Err(Trouble::Check),
-            Err(reason) => Err(Trouble::NoAgentBrowser(reason)),
+            Err(reason) => Err(Trouble::AgentBrowser(reason)),
         }
     }
 
@@ -244,8 +319,9 @@ impl Reader {
         let key = format!("{pages} {known}");
         self.texts.kept(&key, wanted.anew, || {
             let load = |visit: &Visit| self.web.load(visit);
+            let status = |loaded: &Loaded| loaded.status;
             let (mut loaded, by_agent) = self
-                .visited(&address, pages, settings, load, is_check)
+                .visited(&address, pages, settings, load, is_check, status)
                 .map_err(|trouble| trouble.told(&address))?;
             if by_agent {
                 let note = "read in the agent browser, since the website asks others whether a human is there";
@@ -263,7 +339,8 @@ impl Reader {
         self.pictures.kept(&address, wanted.anew, || {
             let load = |visit: &Visit| self.web.pictures(visit);
             let is_question = |pictures: &Pictures| is_check_title(&pictures.title);
-            self.visited(&address, 1, settings, load, is_question)
+            let status = |pictures: &Pictures| pictures.status;
+            self.visited(&address, 1, settings, load, is_question, status)
                 .map(|(pictures, _)| pictures)
                 .map_err(|trouble| trouble.told(&address))
         })
@@ -274,8 +351,10 @@ impl Reader {
 enum Trouble {
     /// It asks in the agent browser too.
     Check,
-    /// It asks, and the agent browser cannot be used for this reason.
-    NoAgentBrowser(String),
+    /// It lets in only the agent browser, where it could not be read for this reason.
+    AgentBrowser(String),
+    /// It was asked too often.
+    TooOften,
     Other(String),
 }
 
@@ -287,8 +366,12 @@ impl Trouble {
             Self::Check => format!(
                 "{address} {ASKS}, in the agent browser too. Show it to the user with `show_page` and the reason `check`, and read it again when they say that it is done."
             ),
-            Self::NoAgentBrowser(reason) => format!(
-                "{address} {ASKS}, and the agent browser, in which it might open, cannot be used: {reason}."
+            Self::AgentBrowser(reason) => format!(
+                "{address} {ASKS}, and it could not be read in the agent browser, which might get in: {reason}."
+            ),
+            Self::TooOften => format!(
+                "{address} could not be read: this website says that it was asked too often. Leave it alone for the next {} minutes, with every other tool, too. Go on without it, and tell the user.",
+                BANNED.as_secs() / 60
             ),
             Self::Other(reason) => format!("{address} could not be read: {reason}."),
         }
@@ -342,7 +425,7 @@ fn absolute(page: &str, address: &str) -> String {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use riggy_domain::reading::{Content, Loaded};
+    use riggy_domain::reading::Content;
 
     use super::*;
 
@@ -352,6 +435,15 @@ mod tests {
     impl WebPages for FakeWeb {
         fn is_ready(&self) -> bool {
             true
+        }
+
+        fn manners(&self, address: &str) -> Manners {
+            let is_slow = address.contains("slow");
+            Manners {
+                shared_by: is_slow.then(|| "Slow".into()),
+                in_agent_browser: address.contains("slow.org/signed"),
+                ..Manners::default()
+            }
         }
 
         fn load(&self, visit: &Visit) -> Result<Loaded, String> {
@@ -365,7 +457,7 @@ mod tests {
             Ok(Loaded {
                 address: address.into(),
                 title: if asks { "Just a moment..." } else { "A" }.into(),
-                status: 200,
+                status: if address.contains("often") { 429 } else { 200 },
                 content: if asks {
                     Content::Sections {
                         sections: Vec::new(),
@@ -386,6 +478,7 @@ mod tests {
             Ok(Pictures {
                 address: visit.address.into(),
                 title: String::new(),
+                status: 200,
                 parts: vec![vec![1]],
                 all: 1,
             })
@@ -451,7 +544,6 @@ mod tests {
             "",
             "https://a b",
             "L1",
-            "https://geizhals.de/?cat=a",
         ] {
             assert!(reader.page(&at(address), &settings).is_err(), "{address}");
         }
@@ -485,19 +577,69 @@ mod tests {
     }
 
     #[test]
+    fn a_website_that_was_asked_too_often_is_left_alone() {
+        let (reader, times, settings) = reader();
+        let fault = reader.page(&at("https://slow.org/often"), &settings);
+        assert!(fault.unwrap_err().contains("asked too often"));
+        // All that share their turns with it are left alone, too.
+        let other = reader.page(&at("https://slow.at/b"), &settings);
+        assert!(other.unwrap_err().contains("asked too often"));
+        assert_eq!(times.load(Ordering::Relaxed), 1);
+        reader.page(&at("https://a.org/b"), &settings).unwrap();
+    }
+
+    #[test]
+    fn what_an_agent_opens_itself_waits_for_its_turn_too() {
+        let (reader, _, mut settings) = reader();
+        settings.reading.pause = 1;
+        let start = Instant::now();
+        reader
+            .wait_for_turn(&["https://a.org/b", "https://c.org"], &settings)
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_millis(500));
+        reader
+            .wait_for_turn(&["https://a.org/d"], &settings)
+            .unwrap();
+        assert!(start.elapsed() > Duration::from_millis(900));
+        let both = ["https://slow.org/a", "https://slow.at/b"];
+        assert!(reader.wait_for_turn(&both, &settings).is_err());
+        let _ = reader.page(&at("https://slow.org/often"), &settings);
+        assert!(reader.wait_for_turn(&both[..1], &settings).is_err());
+    }
+
+    #[test]
+    fn some_pages_open_only_in_the_agent_browser() {
+        let (reader, times, settings) = reader();
+        let page = reader.page(&at("https://slow.org/signed-check"), &settings);
+        assert!(page.unwrap().notes[0].starts_with("Read in the agent browser"));
+        assert_eq!(times.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn a_website_gets_one_page_after_the_other() {
-        let pauses = Pauses::default();
+        let turns = Turns::default();
         let pause = Duration::from_millis(60);
+        let took = |address: &str, shared_by: Option<&str>| {
+            let manners = Manners {
+                shared_by: shared_by.map(Into::into),
+                pause,
+                ..Manners::default()
+            };
+            let start = Instant::now();
+            std::thread::scope(|scope| {
+                for _ in 0..3 {
+                    scope.spawn(|| turns.take(address, &manners, || std::thread::sleep(pause)));
+                }
+            });
+            start.elapsed()
+        };
+        let several = took("https://www.a.org/b", None);
+        assert!(several >= 3 * pause && several < 5 * pause, "{several:?}");
         let start = Instant::now();
-        std::thread::scope(|scope| {
-            for _ in 0..3 {
-                scope.spawn(|| pauses.wait("https://www.a.org/b", pause));
-            }
-        });
-        assert!(start.elapsed() >= 2 * pause);
-        let start = Instant::now();
-        pauses.wait("https://b.org", pause);
+        turns.take("https://b.org", &Manners::default(), || ());
         assert!(start.elapsed() < pause);
+        // One after the other, with the pause in between.
+        assert!(took("https://c.org", Some("C")) >= 5 * pause);
     }
 
     #[test]

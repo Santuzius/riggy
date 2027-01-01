@@ -22,7 +22,16 @@ const READING: &str = include_str!("reading.md");
 const RENDERED_PAGES: &str = include_str!("rendered_pages.md");
 const RENDERING: &str = include_str!("rendering.md");
 /// The tools of agent-web-renderer in whose place `read_page` comes.
-const REPLACED: [&str; 3] = ["render_page", "render_pages", "link_urls"];
+const REPLACED: [&str; 8] = [
+    "render_page",
+    "render_pages",
+    "link_urls",
+    "find_careers",
+    "ats_jobs",
+    "geizhals_categories",
+    "geizhals_list",
+    "geizhals_product",
+];
 const CLICKING: &str = include_str!("clicking.md");
 const SHOWING: &str = include_str!("showing.md");
 /// How long an agent waits for tools that are not known yet. What is not there by then is announced later. Codex gives a server [10 seconds](https://learn.chatgpt.com/docs/extend/mcp) to start.
@@ -208,6 +217,18 @@ impl Behind {
             browser_mcp.end();
         }
     }
+}
+
+/// The addresses that commands for Browser MCP open.
+fn opened(commands: &str) -> Vec<&str> {
+    let lines = commands.lines().map(str::trim);
+    let addresses = lines.filter_map(|line| {
+        let address = line
+            .strip_prefix("goto ")
+            .or_else(|| line.strip_prefix("tab new "))?;
+        Some(address.trim().trim_matches(['"', '\'']))
+    });
+    addresses.filter(|address| !address.is_empty()).collect()
 }
 
 pub struct Browsing<'a> {
@@ -400,6 +421,11 @@ impl Tools for Browsing<'_> {
         } else if tool == "show_page" && behind.renderer.is_some() {
             Some(self.show_page(arguments))
         } else {
+            let opened = opened(arguments["commands"].as_str().unwrap_or_default());
+            let reader = &self.programs.reader;
+            if let Err(reason) = reader.wait_for_turn(&opened, &(self.settings)()) {
+                return Some(failed(reason));
+            }
             self.passed_on(&behind, tool, arguments)
         }
     }
@@ -620,7 +646,7 @@ mod tests {
     use riggy_domain::agent::AgentId;
     use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
     use riggy_domain::ports::{Pipes, WebPages};
-    use riggy_domain::reading::{Loaded, Pictures, Visit};
+    use riggy_domain::reading::{Loaded, Manners, Pictures, Visit};
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
@@ -807,6 +833,10 @@ mod tests {
             self.0
         }
 
+        fn manners(&self, _: &str) -> Manners {
+            Manners::default()
+        }
+
         fn load(&self, visit: &Visit) -> Result<Loaded, String> {
             Err(format!("{} is not there", visit.address))
         }
@@ -818,7 +848,7 @@ mod tests {
 
     #[test]
     fn reading_comes_in_place_of_rendering_if_there_is_a_browser_for_it() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page", "geizhals_list"]));
+        let renderer = Arc::new(FakeProgram::new(&["render_page", "geizhals_list", "other"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let events = FakeEvents::default();
         let mut programs = programs(&renderer, &browser_mcp);
@@ -827,10 +857,7 @@ mod tests {
         let browsing = Browsing::new(agent, &Settings::default, &programs);
         let (tools, _) = browsing.tools();
         let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
-        assert_eq!(
-            names,
-            ["read_page", "geizhals_list", "browser", "show_page"]
-        );
+        assert_eq!(names, ["read_page", "other", "browser", "show_page"]);
         assert!(!browsing.instructions().unwrap().contains("render_page"));
         let answer = browsing.call("read_page", &json!({ "address": "https://a.org" }));
         let answer = answer.unwrap()["content"][0]["text"].to_string();
@@ -870,6 +897,13 @@ mod tests {
         reply(replies, id)["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
+    }
+
+    #[test]
+    fn the_addresses_in_commands_are_found() {
+        let commands =
+            "tab new https://a.org/b\nclick e12\n  goto \"c.org\"\ntab new\nfind \"goto d\"";
+        assert_eq!(opened(commands), ["https://a.org/b", "c.org"]);
     }
 
     #[test]

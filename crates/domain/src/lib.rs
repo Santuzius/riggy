@@ -8,6 +8,7 @@ pub mod light;
 pub mod look;
 pub mod messages;
 pub mod monitors;
+pub mod packs;
 pub mod ports;
 pub mod reading;
 pub mod rules;

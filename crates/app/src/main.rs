@@ -25,16 +25,17 @@ use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::files::{folders, rooms};
+use riggy_infrastructure::packs::Pack;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::child;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::{self, PipedProgram};
 use riggy_infrastructure::processes::view::GodotView;
-use riggy_infrastructure::search_engines::{SearchPack, SearchPage, SearxNg};
+use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
-use riggy_infrastructure::web_pages::PageReader;
+use riggy_infrastructure::web_pages::{self, PageReader};
 use riggy_services::reading::Reader;
 use riggy_services::{Ports, Riggy};
 
@@ -125,6 +126,7 @@ fn core(asleep: bool) -> Outcome {
     let app_image = std::env::var_os("APPIMAGE");
     let search_pack = Arc::new(search_pack());
     let search_engines = Arc::new(search_engines(search_pack.clone()));
+    let plugins = Arc::new(web_pages::pack(folders::data().join("riggy/plugins")));
     let riggy = Riggy::started(
         Ports {
             store: Arc::new(settings_files()),
@@ -145,6 +147,7 @@ fn core(asleep: bool) -> Outcome {
             )),
             download: Box::new(QwenDownload::new(models)),
             search: search_pack,
+            plugins: plugins.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
             browser: Box::new(RenderersBrowser),
             agents: Box::new(InstalledAgents),
@@ -153,7 +156,7 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
-    let agents = Arc::new(Agents::new(programs(), search_engines));
+    let agents = Arc::new(Agents::new(programs(plugins), search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();
@@ -223,7 +226,8 @@ fn mcp_server(server: McpServer) -> Outcome {
 }
 
 /// The programs behind the browser tools.
-fn programs() -> Programs {
+fn programs(fetched: Arc<Pack>) -> Programs {
+    let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
     Programs::new(
         Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
@@ -232,6 +236,7 @@ fn programs() -> Programs {
         Arc::new(Reader::new(
             Box::new(PageReader::new(
                 folders::runtime().join("reader"),
+                Box::new(move || fetched.present().into_iter().chain([own.clone()]).collect()),
                 Box::new(devtools_address),
             )),
             language(),
@@ -251,15 +256,15 @@ fn language() -> String {
 }
 
 /// SearXNG from the system, next to Riggy or in `PATH`, or else the one that Riggy fetches.
-fn search_pack() -> SearchPack {
-    SearchPack::new(
+fn search_pack() -> Pack {
+    search_engines::pack(
         tools::installed(&child::own_program("searxng-run")),
         folders::data().join("riggy/search"),
         folders::runtime().join("search/trial"),
     )
 }
 
-fn search_engines(pack: Arc<SearchPack>) -> SearxNg {
+fn search_engines(pack: Arc<Pack>) -> SearxNg {
     SearxNg::new(
         pack,
         folders::runtime().join("search"),

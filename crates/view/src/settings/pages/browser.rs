@@ -7,6 +7,7 @@ use godot::prelude::*;
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices, NONE};
 use riggy_domain::messages::Request;
 
+use super::fetching::{Part, fetching};
 use super::setup::{agents, browsing, web};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button, row};
@@ -35,6 +36,28 @@ pub fn page(desk: SharedDesk) -> Page {
         pause,
         |settings| settings.reading.pause as f32,
         |settings, pause| settings.reading.pause = pause as u32,
+    );
+
+    page.group("Plugins for websites");
+    page.group_while(is_on);
+    page.add(&label(
+        "With them, agents get more from some websites, such as whole lists from shops and job portals. They work only in pages, never with your files.",
+        "Hint",
+    ));
+    fetching(&mut page, |desk| {
+        let part = Part {
+            name: "Plugins of",
+            of_system: "They are part of your system and are updated with it.",
+            missing: "They are still to be downloaded from GitHub.",
+            start: Request::UpdatePlugins,
+            stop: Request::StopPluginsUpdate,
+        };
+        part.stand(&desk.offer().plugins)
+    });
+    page.switch(
+        "Update them by themselves",
+        "Riggy asks GitHub once a day for new ones. Websites change, and some plugins are removed",
+        |s| &mut s.reading.updates,
     );
 
     page.group("Browser for agents");

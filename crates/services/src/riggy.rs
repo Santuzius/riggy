@@ -13,7 +13,7 @@ use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, Event, McpServer, Offer, Servers};
 use riggy_domain::ports::{
-    AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, SearchDownload,
+    AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload,
     SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
 use riggy_domain::rules;
@@ -43,7 +43,8 @@ pub struct Ports {
     pub view: Box<dyn ViewProgram>,
     pub autostart: Box<dyn Autostart>,
     pub download: Box<dyn VoiceDownload>,
-    pub search: Arc<dyn SearchDownload>,
+    pub search: Arc<dyn PackDownload>,
+    pub plugins: Arc<dyn PackDownload>,
     pub search_page: Box<dyn SearchPage>,
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
@@ -57,7 +58,8 @@ pub struct Riggy {
     view: Box<dyn ViewProgram>,
     autostart: Box<dyn Autostart>,
     download: Box<dyn VoiceDownload>,
-    search: Arc<dyn SearchDownload>,
+    search: Arc<dyn PackDownload>,
+    plugins: Arc<dyn PackDownload>,
     search_page: Box<dyn SearchPage>,
     browser: Box<dyn AgentBrowser>,
     agents: Box<dyn AgentPrograms>,
@@ -115,6 +117,7 @@ impl Riggy {
             voices: ports.server.voices(),
             voice_files: ports.download.files(&settings.speech),
             search: ports.search.state(),
+            plugins: ports.plugins.state(),
             search_page: ports.search_page.keep(settings.search.page()),
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
@@ -142,6 +145,7 @@ impl Riggy {
             autostart: ports.autostart,
             download: ports.download,
             search: ports.search,
+            plugins: ports.plugins,
             search_page: ports.search_page,
             browser: ports.browser,
             agents: ports.agents,
@@ -513,17 +517,22 @@ impl Riggy {
         let Settings {
             speech,
             search,
+            reading,
             servers,
             ..
         } = self.settings();
         if (servers.searching || search.in_browser) && search.updates {
             self.search.keep_new();
         }
+        if servers.browsing && reading.updates {
+            self.plugins.keep_new();
+        }
         self.change_offer(|offer| {
             offer.server = self.server.state();
             offer.voices = self.server.voices();
             offer.voice_files = self.download.files(&speech);
             offer.search = self.search.state();
+            offer.plugins = self.plugins.state();
             offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
         });
@@ -600,6 +609,17 @@ impl Riggy {
 
     pub fn stop_search_update(&self) {
         self.search.stop();
+        self.look_around();
+    }
+
+    /// Gets the newest plugins for websites.
+    pub fn update_plugins(&self) {
+        self.plugins.start();
+        self.look_around();
+    }
+
+    pub fn stop_plugins_update(&self) {
+        self.plugins.stop();
         self.look_around();
     }
 
@@ -1002,7 +1022,7 @@ mod tests {
 
     use super::*;
     use crate::fakes::{
-        FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakeSearchDownload,
+        FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakePackDownload,
         FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch,
     };
 
@@ -1016,7 +1036,8 @@ mod tests {
         browser: FakeBrowser,
         others: FakeOthers,
         files: FakeAgentFiles,
-        search: Arc<FakeSearchDownload>,
+        search: Arc<FakePackDownload>,
+        plugins: Arc<FakePackDownload>,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -1045,7 +1066,8 @@ mod tests {
         let browser = FakeBrowser::default();
         let others = FakeOthers::default();
         let files = FakeAgentFiles::default();
-        let search = Arc::new(FakeSearchDownload::default());
+        let search = Arc::new(FakePackDownload::default());
+        let plugins = Arc::new(FakePackDownload::default());
         let riggy = Riggy::started(
             Ports {
                 store: store.clone(),
@@ -1059,6 +1081,7 @@ mod tests {
                 autostart: Box::new(autostart.clone()),
                 download: Box::new(FakeDownload::default()),
                 search: search.clone(),
+                plugins: plugins.clone(),
                 search_page: Box::new(FakeSearchPage),
                 browser: Box::new(browser.clone()),
                 agents: Box::new(FakeAgents),
@@ -1078,6 +1101,7 @@ mod tests {
             others,
             files,
             search,
+            plugins,
         }
     }
 
@@ -2092,7 +2116,12 @@ mod tests {
 
     #[test]
     fn riggy_asks_for_updates_only_if_the_user_wants_that() {
-        let Scene { riggy, search, .. } = scene(false);
+        let Scene {
+            riggy,
+            search,
+            plugins,
+            ..
+        } = scene(false);
         let asked = || {
             riggy.look_around();
             search.1.load(Ordering::Relaxed)
@@ -2107,6 +2136,14 @@ mod tests {
         assert_eq!(asked(), before);
         riggy.change_settings(|settings| settings.search.in_browser = true);
         assert_ne!(asked(), before);
+
+        let asked = || plugins.1.load(Ordering::Relaxed);
+        riggy.change_settings(|settings| settings.servers.browsing = true);
+        riggy.look_around();
+        assert_eq!(asked(), 0);
+        riggy.change_settings(|settings| settings.reading.updates = true);
+        riggy.look_around();
+        assert_ne!(asked(), 0);
     }
 
     #[test]

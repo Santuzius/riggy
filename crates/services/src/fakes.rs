@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex};
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
+use riggy_domain::packs::{PackState, Update};
 use riggy_domain::ports::{
-    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, Playback, SearchDownload,
+    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload, Playback,
     SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload,
 };
-use riggy_domain::search::{PageState, SearchProgram, Update};
+use riggy_domain::search::PageState;
 use riggy_domain::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -221,12 +222,12 @@ impl VoiceDownload for FakeDownload {
 
 /// Has a first version as soon as it is started, and counts how often it was to look for a new one.
 #[derive(Default)]
-pub struct FakeSearchDownload(AtomicBool, pub AtomicUsize);
+pub struct FakePackDownload(AtomicBool, pub AtomicUsize);
 
-impl SearchDownload for FakeSearchDownload {
-    fn state(&self) -> SearchProgram {
+impl PackDownload for FakePackDownload {
+    fn state(&self) -> PackState {
         let is_here = self.0.load(Ordering::Relaxed);
-        SearchProgram::Own {
+        PackState::Own {
             version: is_here.then(|| "2027.01.01".into()),
             update: Update::None,
         }

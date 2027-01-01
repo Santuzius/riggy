@@ -2193,6 +2193,7 @@ dependencies = [
  "cpal",
  "pdf-extract",
  "realfft",
+ "regex",
  "riggy-domain",
  "rustix",
  "ruzstd",

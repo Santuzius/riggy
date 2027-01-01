@@ -1,59 +1,64 @@
-//! SearXNG as a part of its own: fetched when the user wants it, and updated apart from Riggy, since it has to follow the search engines whenever they change their pages.
+//! Parts of Riggy that are fetched when the user wants them, and updated apart from Riggy, since they have to follow websites whenever those change.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
-use riggy_domain::ports::SearchDownload;
-use riggy_domain::search::{SearchProgram, Update};
+use riggy_domain::packs::{PackState, Update};
+use riggy_domain::ports::PackDownload;
 use ruzstd::decoding::StreamingDecoder;
 use serde::Deserialize;
 
-use super::trial;
 use crate::download::{self, RemoteFile, Transfer, make_room};
 
-/// The release whose files a workflow of Riggy's repository renews (`.github/workflows/search.yml`).
-const SOURCE: &str = "https://github.com/Santuzius/riggy/releases/download/searxng";
-/// Names the newest version and carries Riggy's signature.
-const LIST: &str = "searxng.json";
-/// Whose signature counts. The other half of the key is a secret of the repository.
-const KEY: &str = include_str!("pack.pub");
-/// The kind of pack this Riggy understands.
-const FORMAT: u32 = 1;
-/// The program in the pack.
-const PROGRAM: &str = "searxng-run";
 /// How long until Riggy looks by itself again.
 const LOOK: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long to wait after a fault.
+const PAUSE: Duration = Duration::from_secs(3);
 /// So much bigger than its pack is what is in it, together with the pack.
 const UNPACKED: u64 = 6;
 
-pub struct SearchPack {
-    source: Source,
+/// Whether what is in this folder works here.
+type Trial = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// What a pack holds and where it comes from.
+#[derive(Clone)]
+pub(crate) struct Origin {
+    /// The first word of its files. The list, `<key>.json`, names the newest version and carries Riggy's signature.
+    pub key: &'static str,
+    /// As people know it.
+    pub name: &'static str,
+    /// The kind of pack this Riggy understands.
+    pub format: u32,
+    /// How the names of its files end.
+    pub ending: &'static str,
+    /// The release whose files a workflow renews.
+    pub source: String,
+    /// Whose signature counts, in hexadecimal digits. The other half of the key is a secret of the repository.
+    pub signer: String,
+    pub trial: Trial,
+    /// An old version may still run when a new one comes, so it goes only with [`Pack::tidy`].
+    pub runs: bool,
+}
+
+pub struct Pack {
+    origin: Origin,
     /// The one that has come with the system, which looks after its updates too.
     of_system: Option<PathBuf>,
     /// Has a folder for each version.
     folder: PathBuf,
-    /// Where a new version is tried.
-    trial: PathBuf,
+    /// After a fault.
+    pause: Duration,
     /// The one that runs or has ended last.
     job: Mutex<Option<Arc<Job>>>,
     /// Held by the job at work, so that a stopped one has let go of the files before the next one takes them.
     at_work: Arc<Mutex<()>>,
 }
 
-#[derive(Clone)]
-struct Source {
-    address: String,
-    key: Vec<u8>,
-    /// How long to wait after a fault.
-    pause: Duration,
-}
-
 struct Job {
-    source: Source,
+    origin: Origin,
     folder: PathBuf,
-    trial: PathBuf,
     state: Mutex<Update>,
     transfer: Transfer,
 }
@@ -67,54 +72,41 @@ struct Signed {
 
 /// The newest version.
 #[derive(Deserialize)]
-struct Pack {
+struct Version {
     /// Another part of Riggy would have the same signature.
     program: String,
     format: u32,
-    /// The day it was made, as in "2027.01.31", so the later one is also the greater one.
+    /// The day it was made, as in "2027.01.31", maybe with the time, so the later one is also the greater one.
     version: String,
     size: u64,
     sha256: String,
 }
 
-impl SearchPack {
-    pub fn new(of_system: Option<PathBuf>, folder: PathBuf, trial: PathBuf) -> Self {
-        let source = Source {
-            address: SOURCE.into(),
-            key: bytes(KEY.trim()).expect("a test reads it"),
-            pause: Duration::from_secs(3),
-        };
-        Self::from(source, of_system, folder, trial)
-    }
-
-    fn from(source: Source, of_system: Option<PathBuf>, folder: PathBuf, trial: PathBuf) -> Self {
+impl Pack {
+    pub(crate) fn new(origin: Origin, of_system: Option<PathBuf>, folder: PathBuf) -> Self {
         Self {
-            source,
+            origin,
             of_system,
             folder,
-            trial,
+            pause: PAUSE,
             job: Mutex::default(),
             at_work: Arc::default(),
         }
     }
 
-    /// The program that answers searches, if there is one.
-    pub fn program(&self) -> Option<PathBuf> {
-        self.of_system
-            .clone()
-            .or_else(|| newest(&self.folder).map(|version| self.folder.join(version).join(PROGRAM)))
+    /// The one that has come with the system.
+    pub(crate) fn of_system(&self) -> Option<&Path> {
+        self.of_system.as_deref()
+    }
+
+    /// The folder with the newest version that Riggy has fetched.
+    pub fn present(&self) -> Option<PathBuf> {
+        newest(&self.folder).map(|version| self.folder.join(version))
     }
 
     /// Deletes the versions that a newer one has replaced. None of them may run.
-    pub(super) fn tidy(&self) {
-        let mut versions = versions(&self.folder);
-        versions.sort();
-        versions.pop();
-        for version in versions {
-            if let Err(err) = std::fs::remove_dir_all(self.folder.join(&version)) {
-                eprintln!("riggy: cannot delete SearXNG {version}: {err}");
-            }
-        }
+    pub(crate) fn tidy(&self) {
+        tidy(&self.folder, self.origin.name);
     }
 
     /// Says when it was asked for a new version last.
@@ -129,10 +121,10 @@ impl SearchPack {
     }
 }
 
-impl SearchDownload for SearchPack {
-    fn state(&self) -> SearchProgram {
+impl PackDownload for Pack {
+    fn state(&self) -> PackState {
         if self.of_system.is_some() {
-            return SearchProgram::OfSystem;
+            return PackState::OfSystem;
         }
         let job = self.job.lock().unwrap();
         let update = match job.as_ref().map_or(Update::None, |job| job.state()) {
@@ -140,7 +132,7 @@ impl SearchDownload for SearchPack {
             Update::Newest if self.is_due() => Update::None,
             update => update,
         };
-        SearchProgram::Own {
+        PackState::Own {
             version: newest(&self.folder),
             update,
         }
@@ -153,11 +145,10 @@ impl SearchDownload for SearchPack {
             return;
         }
         let job = Arc::new(Job {
-            source: self.source.clone(),
+            origin: self.origin.clone(),
             folder: self.folder.clone(),
-            trial: self.trial.clone(),
             state: Mutex::new(Update::Asking),
-            transfer: Transfer::new(0, self.source.pause),
+            transfer: Transfer::new(0, self.pause),
         });
         *present = Some(job.clone());
         let at_work = self.at_work.clone();
@@ -167,7 +158,7 @@ impl SearchDownload for SearchPack {
             let _ = std::fs::create_dir_all(&job.folder);
             let _ = std::fs::write(asked, "");
             let end = job.run().unwrap_or_else(|reason| {
-                eprintln!("riggy: download of SearXNG: {reason}");
+                eprintln!("riggy: download of {}: {reason}", job.origin.name);
                 Update::Failed(reason)
             });
             *job.state.lock().unwrap() = end;
@@ -205,11 +196,11 @@ impl Job {
 
     /// Gets the newest version unless it is here, and returns how that has ended.
     fn run(&self) -> Result<Update, String> {
-        let pack = self.source.newest()?;
+        let pack = self.origin.newest()?;
         if newest(&self.folder).is_some_and(|present| present >= pack.version) {
             return Ok(Update::Newest);
         }
-        let name = format!("searxng-{}-x86_64.tar.zst", pack.version);
+        let name = format!("{}-{}{}", self.origin.key, pack.version, self.origin.ending);
         let file = RemoteFile {
             name: &name,
             size: pack.size,
@@ -225,7 +216,7 @@ impl Job {
         });
         let archive = self.folder.join(&name);
         if !archive.exists() {
-            transfer.fetch(&self.source.address, &file, &self.folder)?;
+            transfer.fetch(&self.origin.source, &file, &self.folder)?;
         }
         if transfer.is_stopped() {
             return Ok(Update::None);
@@ -235,10 +226,14 @@ impl Job {
         let end = self.unpacked(&archive, &new, &pack.version);
         let _ = std::fs::remove_dir_all(&new);
         let _ = std::fs::remove_file(&archive);
-        end.map(|()| Update::Newest)
+        end?;
+        if !self.origin.runs {
+            tidy(&self.folder, self.origin.name);
+        }
+        Ok(Update::Newest)
     }
 
-    /// The version gets its folder only once it has started, so one that does not work never takes the place of one that does.
+    /// The version gets its folder only once it was tried, so one that does not work never takes the place of one that does.
     fn unpacked(&self, archive: &Path, new: &Path, version: &str) -> Result<(), String> {
         let fault = |err: std::io::Error| format!("cannot unpack version {version}: {err}");
         if new.exists() {
@@ -248,7 +243,7 @@ impl Job {
         let tar = StreamingDecoder::new(packed)
             .map_err(|err| format!("cannot unpack version {version}: {err}"))?;
         tar::Archive::new(tar).unpack(new).map_err(fault)?;
-        trial(&new.join(PROGRAM), &self.trial)
+        (self.origin.trial)(new)
             .map_err(|reason| format!("version {version} does not work here: {reason}"))?;
         // Its folder must not get its name before its files are really on the disk.
         let folder = std::fs::File::open(&self.folder).map_err(fault)?;
@@ -258,32 +253,46 @@ impl Job {
 
     /// Deletes what an earlier download of another version has left.
     fn forget_others(&self, name: &str) {
+        let start = format!("{}-", self.origin.key);
         for file in names(&self.folder) {
-            if file.starts_with("searxng-") && !file.starts_with(name) {
+            if file.starts_with(&start) && !file.starts_with(name) {
                 let _ = std::fs::remove_file(self.folder.join(file));
             }
         }
     }
 }
 
-impl Source {
+impl Origin {
     /// The newest version there is, if it is from Riggy.
-    fn newest(&self) -> Result<Pack, String> {
-        let list = download::text(&format!("{}/{LIST}", self.address))?;
+    fn newest(&self) -> Result<Version, String> {
+        let list = download::text(&format!("{}/{}.json", self.source, self.key))?;
         let unreadable = |_| "the list of versions cannot be read".to_owned();
         let signed: Signed = serde_json::from_str(&list).map_err(unreadable)?;
-        let key = UnparsedPublicKey::new(&ED25519, &self.key);
+        let signer = bytes(self.signer.trim()).unwrap_or_default();
+        let key = UnparsedPublicKey::new(&ED25519, &signer);
         let signature = bytes(&signed.signature).unwrap_or_default();
         key.verify(signed.pack.as_bytes(), &signature)
             .map_err(|_| "it is not signed by Riggy")?;
-        let pack: Pack = serde_json::from_str(&signed.pack).map_err(unreadable)?;
-        if pack.program != "searxng" || !is_version(&pack.version) {
-            return Err("the list of versions is not for SearXNG".into());
+        let pack: Version = serde_json::from_str(&signed.pack).map_err(unreadable)?;
+        if pack.program != self.key || !is_version(&pack.version) {
+            return Err(format!("the list of versions is not for {}", self.name));
         }
-        if pack.format != FORMAT {
+        if pack.format != self.format {
             return Err("the newest version needs a newer Riggy".into());
         }
         Ok(pack)
+    }
+}
+
+/// Deletes all versions in `folder` but the newest.
+fn tidy(folder: &Path, name: &str) {
+    let mut versions = versions(folder);
+    versions.sort();
+    versions.pop();
+    for version in versions {
+        if let Err(err) = std::fs::remove_dir_all(folder.join(&version)) {
+            eprintln!("riggy: cannot delete {name} {version}: {err}");
+        }
     }
 }
 
@@ -305,13 +314,13 @@ fn names(folder: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Whether it is a day such as "2027.01.31".
+/// Whether it is a day such as "2027.01.31", which the time may follow as in "2027.01.31.235959".
 fn is_version(name: &str) -> bool {
     let is_right = |(place, letter): (usize, u8)| match place {
-        4 | 7 => letter == b'.',
+        4 | 7 | 10 => letter == b'.',
         _ => letter.is_ascii_digit(),
     };
-    name.len() == 10 && name.bytes().enumerate().all(is_right)
+    matches!(name.len(), 10 | 17) && name.bytes().enumerate().all(is_right)
 }
 
 /// What hexadecimal digits stand for.
@@ -334,9 +343,9 @@ mod tests {
 
     use super::*;
 
-    /// Listens like SearXNG.
-    const WORKS: &str = "#!/bin/sh\nexec python3 -c 'import os, socket, time\ns = socket.socket(socket.AF_UNIX)\ns.bind(os.environ[\"SEARXNG_BIND_ADDRESS\"].removeprefix(\"unix://\"))\ns.listen()\ntime.sleep(60)'\n";
-    const BROKEN: &str = "#!/bin/sh\nexit 1\n";
+    const FILE: &str = "program";
+    const WORKS: &str = "works";
+    const BROKEN: &str = "does not";
 
     /// Names with what is in them.
     type Files = Vec<(String, Vec<u8>)>;
@@ -355,15 +364,15 @@ mod tests {
         let mut header = tar::Header::new_gnu();
         header.set_mode(0o755);
         header.set_size(program.len() as u64);
-        tar.append_data(&mut header, PROGRAM, program.as_bytes())
+        tar.append_data(&mut header, FILE, program.as_bytes())
             .unwrap();
         let tar = tar.into_inner().unwrap();
         let packed = compress_to_vec(&tar[..], CompressionLevel::Fastest);
-        let pack = serde_json::json!({ "program": "searxng", "format": 1, "version": version, "size": packed.len(), "sha256": hex(digest(&SHA256, &packed).as_ref()) }).to_string();
+        let pack = serde_json::json!({ "program": "part", "format": 1, "version": version, "size": packed.len(), "sha256": hex(digest(&SHA256, &packed).as_ref()) }).to_string();
         let signature = hex(key.sign(pack.as_bytes()).as_ref());
         let list = serde_json::json!({ "pack": pack, "signature": signature }).to_string();
-        let name = format!("searxng-{version}-x86_64.tar.zst");
-        vec![(LIST.into(), list.into()), (name, packed)]
+        let name = format!("part-{version}.tar.zst");
+        vec![("part.json".into(), list.into()), (name, packed)]
     }
 
     /// Where a server offers `files`, which may change later.
@@ -393,22 +402,33 @@ mod tests {
     }
 
     struct Scene {
-        pack: SearchPack,
+        pack: Pack,
         files: Arc<Mutex<Files>>,
         root: PathBuf,
     }
 
     impl Scene {
-        fn new(test: &str) -> Self {
+        fn new(test: &str, runs: bool) -> Self {
             let root = std::env::temp_dir().join(format!("riggy-{test}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let files = Arc::default();
-            let source = Source {
-                address: server(&files),
-                key: key(1).public_key().as_ref().into(),
-                pause: Duration::from_millis(1),
+            let origin = Origin {
+                key: "part",
+                name: "Part",
+                format: 1,
+                ending: ".tar.zst",
+                source: server(&files),
+                signer: hex(key(1).public_key().as_ref()),
+                trial: Arc::new(|folder| {
+                    let text = std::fs::read_to_string(folder.join(FILE)).unwrap();
+                    (text == WORKS)
+                        .then_some(())
+                        .ok_or_else(|| "it is broken".into())
+                }),
+                runs,
             };
-            let pack = SearchPack::from(source, None, root.join("search"), root.join("trial"));
+            let mut pack = Pack::new(origin, None, root.join("parts"));
+            pack.pause = Duration::from_millis(1);
             Self { pack, files, root }
         }
 
@@ -418,7 +438,7 @@ mod tests {
             let until = Instant::now() + Duration::from_secs(20);
             loop {
                 match self.pack.state() {
-                    SearchProgram::Own { version, update } if !update.is_running() => {
+                    PackState::Own { version, update } if !update.is_running() => {
                         return (version, update);
                     }
                     state => assert!(Instant::now() < until, "{state:?}"),
@@ -440,23 +460,15 @@ mod tests {
 
     #[test]
     fn a_new_version_takes_the_place_of_the_old_one_only_if_it_works() {
-        if std::process::Command::new("python3")
-            .arg("--version")
-            .output()
-            .is_err()
-        {
-            eprintln!("Without Python this is not tested.");
-            return;
-        }
-        let scene = Scene::new("pack");
+        let scene = Scene::new("pack", true);
         scene.pack.keep_new();
-        let nothing = SearchProgram::Own {
+        let nothing = PackState::Own {
             version: None,
             update: Update::None,
         };
         // Riggy fetches nothing by itself that the user has not wanted once.
         assert_eq!(scene.pack.state(), nothing);
-        assert_eq!(scene.pack.program(), None);
+        assert_eq!(scene.pack.present(), None);
 
         let first = Some("2027.01.01".to_owned());
         scene.offer("2027.01.01", WORKS, 1);
@@ -480,7 +492,7 @@ mod tests {
             .unwrap();
         let is_known = || {
             let state = scene.pack.state();
-            !matches!(state, SearchProgram::Own { update, .. } if update == Update::None)
+            !matches!(state, PackState::Own { update, .. } if update == Update::None)
         };
         assert!(!is_known());
         scene.pack.keep_new();
@@ -490,12 +502,12 @@ mod tests {
         let mut left = names(&scene.pack.folder);
         left.sort();
         assert_eq!(left, ["2027.01.15", "asked"]);
-        assert!(scene.pack.program().unwrap().exists());
+        assert!(scene.pack.present().unwrap().join(FILE).exists());
     }
 
     #[test]
     fn nothing_is_taken_that_riggy_has_not_signed() {
-        let scene = Scene::new("unsigned");
+        let scene = Scene::new("unsigned", true);
         scene.offer("2027.01.01", WORKS, 2);
         let refused = |reason: &str| {
             let (version, update) = scene.updated();
@@ -515,11 +527,41 @@ mod tests {
     }
 
     #[test]
-    fn the_key_and_the_versions_can_be_read() {
-        assert_eq!(bytes(KEY.trim()).unwrap().len(), 32);
-        assert!(is_version("2027.01.31"));
-        for wrong in ["2027.1.31", "../../../a", "2027-01-31", "new"] {
+    fn what_does_not_run_goes_as_soon_as_a_newer_version_is_here() {
+        let scene = Scene::new("replaced", false);
+        for version in ["2027.01.01", "2027.01.01.083000", "2027.01.01.170000"] {
+            scene.offer(version, WORKS, 1);
+            assert_eq!(scene.updated().0.unwrap(), version);
+        }
+        let mut left = names(&scene.pack.folder);
+        left.sort();
+        assert_eq!(left, ["2027.01.01.170000", "asked"]);
+    }
+
+    #[test]
+    fn a_version_is_a_day_maybe_with_the_time() {
+        for right in ["2027.01.31", "2027.01.31.235959"] {
+            assert!(is_version(right));
+        }
+        for wrong in [
+            "2027.1.31",
+            "../../../a",
+            "2027-01-31",
+            "new",
+            "2027.01.31.1",
+        ] {
             assert!(!is_version(wrong));
+        }
+    }
+
+    #[test]
+    fn the_keys_can_be_read() {
+        let folder = PathBuf::new;
+        for pack in [
+            crate::search_engines::pack(None, folder(), folder()),
+            crate::web_pages::pack(folder()),
+        ] {
+            assert_eq!(bytes(pack.origin.signer.trim()).unwrap().len(), 32);
         }
     }
 }

@@ -7,7 +7,8 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::monitors::Content;
-use crate::search::{PageState, Query, SearchProgram};
+use crate::packs::PackState;
+use crate::search::{PageState, Query};
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
@@ -120,6 +121,9 @@ pub enum Request {
     /// The user wants the newest version of the program that asks the search engines.
     UpdateSearch,
     StopSearchUpdate,
+    /// The user wants the newest plugins for websites.
+    UpdatePlugins,
+    StopPluginsUpdate,
     /// The user wants another browser for the agents, or other things about it.
     ChangeBrowser(BrowserChange),
     /// The user looks at what there is to choose, which may have changed: a browser was installed, for example.
@@ -198,7 +202,10 @@ pub struct Offer {
     /// Those of the model in the settings.
     pub voice_files: VoiceFiles,
     #[serde(default)]
-    pub search: SearchProgram,
+    pub search: PackState,
+    /// The plugins for websites.
+    #[serde(default)]
+    pub plugins: PackState,
     #[serde(default)]
     pub search_page: PageState,
     /// Builds for developers may have none.

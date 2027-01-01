@@ -456,20 +456,22 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [x] Tried out with the table above: the check marks can be read
 		4. [x] After a bot check the agent browser, and if only the user can help, `show_page`, as now
 			- [x] Frames and pictures work there too, tried with Vivaldi 8.3 in the invisible session
-			- [ ] To be tried out: a real bot check, and pictures while its window is minimised
+			- [x] A real bot check (Geizhals, 2027-01-01): it let nobody in while Riggy had already taken hold of the page. Now Riggy waits until the website has let the page in, and a new, empty browser gets in by itself.
+			- [x] Pictures, also with a minimised window: Vivaldi draws only as much as fits into its window and repeats it below, so Riggy takes pieces and joins them.
 	3. [x] The text marks where a picture is missing and in which part of the pictures it is, so that the agent does not have to look through all of them.
 	4. [x] Each page is loaded once and kept for 10 minutes, unless the agent asks for it anew. As pictures it is loaded once more.
-	5. [ ] One pause per domain for all agents, also for `browser` (this is still missing): 1 second between two pages by default, adjustable in the settings. A plugin can ask for more; Geizhals stays at one page at a time.
-	6. [ ] Plugins for single domains
-		- [ ] `read_page` uses them by itself, without extra tools. Lists come as tables, together with the addresses of their filters. Geizhals and the 13 job portals become the first plugins.
-		- [ ] A plugin is a folder with a short description (domains, pause, what to wait for, click or leave out) and, if needed, JavaScript that runs only inside the page, so that it cannot reach the user's files. Own plugins lie in the settings folder.
+	5. [x] One pause per domain for all agents, also for `browser`: 1 second between two pages by default, adjustable in the settings. A plugin can ask for more; Geizhals stays at one page at a time. If a website answers that it was asked too often, no agent gets it for 10 minutes.
+	6. [x] Plugins for single domains (2027-01-01), described in [plugins.md](plugins.md)
+		- [x] `read_page` uses them by itself, without extra tools. Lists come as tables, together with the addresses of their filters. A page that leads to such a portal says so in its notes.
+		- [x] A plugin is a folder with a short description (domains, pause, what to wait for, click or leave out) and, if needed, JavaScript that runs only inside the page, so that it cannot reach the user's files. Own plugins lie in the settings folder.
+		- [x] The plugins are in a repository of their own, [riggy-plugins](https://github.com/Santuzius/riggy-plugins), and no part of Riggy or its releases (user, 2027-01-01): if the owner of a website wants a plugin to go, it is removed there, and every Riggy loses it with its next update. Riggy fetches them signed, like the search engine: page "Browser", by click or once a day by itself (off by default).
 	7. [x] The 28 options of `render_page` are gone through one by one: what can happen by itself does, and what only a few pages need moves into plugins or to `browser`. Six are left.
 	8. [x] All notes and labels in English
 	9. [ ] The reader is written in Rust inside Riggy, without Node.js. The part that finds the text is JavaScript inside the page already; the rest replaces 3,800 lines of Python.
 		- [x] First a trial, before anything else of this step (by Codex, 2027-01-01): 318 lines of Rust read an endless list and a simple page exactly as the present reader does. It took twice as long, since it started all of Vivaldi for every page; so the browser has to stay open between pages. Codex expects 3,500 to 5,000 lines for everything. Not tried: frames of other websites, PDFs, the other test pages.
 		- [x] Built (2027-01-01), the part that works on the text by OpenCode: 74,264 comparisons with the original, all equal. All 17 test pages are read at least as completely as before, typically in 2 to 4 seconds; an endless list gives all 100 entries instead of 40, a PDF file that used to be refused opens, and all 88 check marks of the table above stand in the text.
 		- [ ] The browser without a window: on NixOS it comes with the package, elsewhere an installed Chrome, Chromium, Brave or Edge does it. Whoever has none of them has to be able to fetch it with a click, like SearXNG (step 14.4).
-		- [ ] As soon as the plugins (6) are there, Riggy no longer needs agent-web-renderer, which stays for computers without Riggy, such as those with Windows.
+		- [ ] Riggy no longer needs agent-web-renderer for reading. It still starts the agent browser; that part has to move into Riggy too. Then agent-web-renderer stays for computers without Riggy, such as those with Windows.
 	10. [ ] [`agent-browser`](https://github.com/vercel-labs/agent-browser) by Vercel clicks and types instead of Browser MCP: one program, without Node.js, extension and the click on "Allow"
 		- [ ] First a trial, since it has not been tried yet: Vivaldi, several agents at once, sign-ins and bot checks have to work as well as now. Otherwise Browser MCP stays.
 	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes only after `search` and `read_page`, since until then agents would be left without a search.
@@ -496,7 +498,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] The reader as part of the core. So far it is installed apart from Riggy with `uv tool install`, on NixOS too.
 	3. [ ] Riggy in parts (idea of the user): one program that fetches its other parts itself, instead of separate packages to install
 		- [ ] The AppImage holds core, speech server, view and room. Setup and settings are drawn by the view, so it cannot be left out. The room takes up about half of the AppImage today and stays in it for now (user, 2026-12-31); whether it becomes a part of its own is decided later.
-		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine, plugins for websites, voice model (built).
+		- [ ] Fetched when the user switches the feature on, and updated apart from Riggy: search engine (built), plugins for websites (built), voice model (built).
 		- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
 		- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
 	4. [ ] `CREDITS.md` and the About page: the four CC BY models, the room, Godot, Rust crates, Qwen3-TTS, and from steps 14 to 17 SearXNG, Python and what else is shipped then.

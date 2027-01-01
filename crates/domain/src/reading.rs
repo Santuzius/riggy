@@ -12,11 +12,16 @@ use crate::settings::BrowserSettings;
 pub struct ReadingSettings {
     /// How many seconds lie between two pages of the same website, whichever agents read them.
     pub pause: u32,
+    /// Riggy looks for new plugins by itself.
+    pub updates: bool,
 }
 
 impl Default for ReadingSettings {
     fn default() -> Self {
-        Self { pause: 1 }
+        Self {
+            pause: 1,
+            updates: false,
+        }
     }
 }
 
@@ -24,6 +29,17 @@ impl ReadingSettings {
     pub fn pause(&self) -> Duration {
         Duration::from_secs(self.pause.into())
     }
+}
+
+/// How a website wants to be visited.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Manners {
+    /// It wants one page at a time, together with all the websites that have this name, too.
+    pub shared_by: Option<String>,
+    /// The shortest time between two pages.
+    pub pause: Duration,
+    /// Only the agent browser gets in.
+    pub in_agent_browser: bool,
 }
 
 /// One way of finding the text of a page, and what it has found.
@@ -42,6 +58,8 @@ pub struct Extractions {
     pub defuddle: Extraction,
     pub readability: Extraction,
     pub whole: Extraction,
+    /// What stands below the page, as Markdown. Only worth a look for whoever looks for something.
+    pub footer: String,
     /// How many sidebars are missing in the whole page, since they were mostly links.
     pub dropped_sidebars: usize,
 }
@@ -118,6 +136,8 @@ pub enum Origin {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Section {
     pub origin: Origin,
+    /// A plugin has made the text, which is `found.whole` then and needs nothing added.
+    pub is_from_plugin: bool,
     pub found: Extractions,
     pub menus: Menus,
     pub counts: Counts,
@@ -133,6 +153,8 @@ pub struct Visit<'a> {
     pub language: &'a str,
     /// Go there in the agent browser of these settings, with the sign-ins that the user has made there. Otherwise nobody can tell who reads.
     pub agent_browser: Option<&'a BrowserSettings>,
+    /// Whether a page with this title only asks for a human. Some let the agent browser through after a while.
+    pub is_check: fn(&str) -> bool,
 }
 
 /// What is at an address.
@@ -169,6 +191,8 @@ pub struct Pictures {
     /// Where the browser has ended up.
     pub address: String,
     pub title: String,
+    /// The number with which the website has answered; 0 if there is none.
+    pub status: u16,
     /// JPEG files.
     pub parts: Vec<Vec<u8>>,
     /// How many parts the whole page has; more than there are here if it is very long.

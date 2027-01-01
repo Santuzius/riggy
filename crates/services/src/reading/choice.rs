@@ -234,6 +234,7 @@ mod tests {
                 content: "whole".into(),
                 error: None,
             },
+            footer: String::new(),
             dropped_sidebars: 0,
         };
         assert_eq!(choice(&found).0, Way::Readability);
@@ -251,6 +252,7 @@ mod tests {
                 content: "c".repeat(3500),
                 error: None,
             },
+            footer: String::new(),
             dropped_sidebars: 0,
         };
         assert_eq!(choice(&tied), (Way::Defuddle, same.as_str()));
@@ -271,6 +273,7 @@ mod tests {
                 content: "c".repeat(300),
                 error: None,
             },
+            footer: String::new(),
             dropped_sidebars: 2,
         };
         let (way, text) = choice(&found);
@@ -294,6 +297,7 @@ mod tests {
                 content: format!("# Intro\n{}\n# Other\n{filler}", "b".repeat(400)),
                 error: None,
             },
+            footer: String::new(),
             dropped_sidebars: 0,
         };
         let (way, _) = choice(&found);
@@ -311,6 +315,7 @@ mod tests {
                 content: "b".repeat(4000),
                 error: None,
             },
+            footer: String::new(),
             dropped_sidebars: 0,
         };
         let (way, _) = choice(&fragmented);

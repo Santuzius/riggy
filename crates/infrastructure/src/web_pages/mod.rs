@@ -4,6 +4,7 @@ mod browser;
 mod devtools;
 mod files;
 mod loading;
+mod plugins;
 mod tab;
 
 use std::path::PathBuf;
@@ -11,13 +12,15 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::WebPages;
-use riggy_domain::reading::{Content, Loaded, Origin, Pictures, Visit};
+use riggy_domain::reading::{Content, Loaded, Manners, Origin, Pictures, Visit};
 use riggy_domain::settings::BrowserSettings;
 
 use self::browser::{Browser, program};
 use self::devtools::DevTools;
 use self::loading::Reading;
-use self::tab::Tab;
+use self::plugins::Plugins;
+pub use self::plugins::pack;
+use self::tab::{Frame, Tab};
 
 /// How many pages are open at once.
 const AT_ONCE: usize = 4;
@@ -43,10 +46,14 @@ const MISSING: &str =
 /// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
 type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
 
+/// The folders that have plugins at the moment. The plugin in a later one takes the place of one with the same name.
+type PluginFolders = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
+
 pub struct PageReader {
     agent_browser: AgentBrowser,
     /// For the browser's profile.
     folder: PathBuf,
+    plugins: PluginFolders,
     shared: Arc<Shared>,
 }
 
@@ -67,10 +74,12 @@ struct State {
 }
 
 impl PageReader {
-    pub fn new(folder: PathBuf, agent_browser: AgentBrowser) -> Self {
+    /// `folder` is for the browser's profile.
+    pub fn new(folder: PathBuf, plugins: PluginFolders, agent_browser: AgentBrowser) -> Self {
         Self {
             agent_browser,
             folder,
+            plugins,
             shared: Arc::default(),
         }
     }
@@ -142,28 +151,31 @@ impl PageReader {
         visit: &Visit,
         work: impl Fn(Tab, Option<&str>) -> Result<T, String>,
     ) -> Result<T, String> {
+        let address = Plugins::present(&(self.plugins)()).completed(visit.address);
         if let Some(settings) = visit.agent_browser {
             let devtools = DevTools::over_socket(&(self.agent_browser)(settings)?)?;
-            let mut tab = Tab::in_agent_browser(&devtools)?;
-            go_to(&mut tab, visit.address)?;
+            let tab = Tab::in_agent_browser(&devtools, &address, visit.is_check)?;
+            is_page(&tab)?;
             return work(tab, None);
         }
         self.with_browser(|browser| {
             let mut tab = Tab::opened(browser, visit.language)?;
-            go_to(&mut tab, visit.address)?;
+            go_to(&mut tab, &address)?;
             work(tab, Some(&browser.name))
         })
     }
 
-    fn read(mut tab: Tab, name: Option<&str>, visit: &Visit) -> Result<Loaded, String> {
+    fn read(&self, mut tab: Tab, name: Option<&str>, visit: &Visit) -> Result<Loaded, String> {
         let &Visit { address, pages, .. } = visit;
+        let plugins = Plugins::present(&(self.plugins)());
         let until = Instant::now() + PATIENCE;
         let response = tab.response().clone();
         if response.kind == PDF {
             return files::pdf(address, name.unwrap_or_default());
         }
         // In the agent browser the user may be signed in, which a request without it would not show.
-        let name = name.filter(|_| pages <= 1);
+        // Nor is a website with a plugin asked twice.
+        let name = name.filter(|_| pages <= 1 && !plugins.is_known(address));
         let own_version = name.map(|name| {
             let (address, name) = (address.to_owned(), name.to_owned());
             std::thread::spawn(move || files::own_version(&address, &name))
@@ -171,22 +183,42 @@ impl PageReader {
         let mut reading = Reading {
             tab: &mut tab,
             until,
-            notes: Vec::new(),
+            plugins: &plugins,
+            notes: plugins.faults.clone(),
         };
         reading.settle();
         let page = reading.tab.page();
+        let html = reading.html(&page);
+        let (now, title) = about(&mut reading, &page)?;
+        let fitting = plugins
+            .fitting(&now, &html)
+            .filter(|_| !(visit.is_check)(&title));
+        if let Some(fitting) = fitting {
+            reading.prepare(&page, fitting);
+            let section = reading.section_of_plugin(&page, fitting, Origin::Page, &now, pages);
+            if let Some(section) = section {
+                return Ok(Loaded {
+                    address: now,
+                    title,
+                    status: response.status,
+                    content: Content::Sections {
+                        sections: vec![section],
+                        own_version: None,
+                    },
+                    notes: reading.notes,
+                });
+            }
+        }
+        reading.notes.extend(plugins.hints(&now, &html));
         reading.load_more(&page);
         reading.scroll(&page);
         let frames = reading.frames();
-        for frame in &frames {
-            reading.load_more(frame);
-        }
-        let about = "() => [location.href, document.title, (document.querySelector('link[rel~=alternate][type=\"text/markdown\"]') || {}).href || null]";
-        let about = reading.tab.script(&page, about, &[])?;
+        let (now, title) = about(&mut reading, &page)?;
+        let named = "() => (document.querySelector('link[rel~=alternate][type=\"text/markdown\"]') || {}).href || null";
+        let named = reading.tab.script(&page, named, &[])?;
         let mut sections = vec![reading.section(&page, Origin::Page)?];
         for frame in &frames {
-            let origin = Origin::Frame(frame.address.clone());
-            match reading.section(frame, origin) {
+            match reading.frame(frame) {
                 Ok(section) => sections.push(section),
                 Err(reason) => reading.notes.push(format!(
                     "the frame {} could not be read: {reason}",
@@ -211,16 +243,15 @@ impl PageReader {
             }
             sections.push(further);
         }
-        let text = |at: usize| about[at].as_str().unwrap_or_default().to_owned();
         let own_version = own_version
             .and_then(|own| own.join().ok().flatten())
             .or_else(|| {
-                let (named, name) = about[2].as_str().zip(name)?;
-                files::same_origin(named, &text(0)).then(|| files::own_version(named, name))?
+                let (named, name) = named.as_str().zip(name)?;
+                files::same_origin(named, &now).then(|| files::own_version(named, name))?
             });
         Ok(Loaded {
-            address: text(0),
-            title: text(1),
+            address: now,
+            title,
             status: response.status,
             content: Content::Sections {
                 sections,
@@ -229,6 +260,14 @@ impl PageReader {
             notes: reading.notes,
         })
     }
+}
+
+/// Where the browser is now, and the title of the page.
+fn about(reading: &mut Reading, page: &Frame) -> Result<(String, String), String> {
+    let about = "() => [location.href, document.title]";
+    let about = reading.tab.script(page, about, &[])?;
+    let text = |at: usize| about[at].as_str().unwrap_or_default().to_owned();
+    Ok((text(0), text(1)))
 }
 
 /// Whether a browser shows files of this kind as a page.
@@ -250,6 +289,11 @@ fn go_to(tab: &mut Tab, address: &str) -> Result<(), String> {
         tab.wait(Duration::from_secs(1));
         tab.go(address, PATIENCE)?;
     }
+    is_page(tab)
+}
+
+/// An error if it is something else.
+fn is_page(tab: &Tab) -> Result<(), String> {
     let kind = &tab.response().kind;
     if kind.is_empty() || kind == PDF || is_shown(kind) {
         Ok(())
@@ -263,8 +307,12 @@ impl WebPages for PageReader {
         program().is_some()
     }
 
+    fn manners(&self, address: &str) -> Manners {
+        Plugins::present(&(self.plugins)()).manners(address)
+    }
+
     fn load(&self, visit: &Visit) -> Result<Loaded, String> {
-        self.in_tab(visit, |tab, name| Self::read(tab, name, visit))
+        self.in_tab(visit, |tab, name| self.read(tab, name, visit))
     }
 
     fn pictures(&self, visit: &Visit) -> Result<Pictures, String> {
@@ -272,22 +320,28 @@ impl WebPages for PageReader {
             if tab.response().kind == PDF {
                 return Err("a PDF file can only be read as text".into());
             }
+            let status = tab.response().status;
+            let plugins = Plugins::present(&(self.plugins)());
             let mut reading = Reading {
                 tab: &mut tab,
                 until: Instant::now() + PATIENCE,
+                plugins: &plugins,
                 notes: Vec::new(),
             };
             reading.settle();
             let page = reading.tab.page();
+            let html = reading.html(&page);
+            let (address, title) = about(&mut reading, &page)?;
+            if let Some(fitting) = plugins.fitting(&address, &html) {
+                reading.prepare(&page, fitting);
+            }
             reading.load_more(&page);
             reading.scroll(&page);
-            let about = "() => [location.href, document.title]";
-            let about = reading.tab.script(&page, about, &[])?;
             let (parts, all) = reading.pictures()?;
-            let text = |at: usize| about[at].as_str().unwrap_or_default().to_owned();
             Ok(Pictures {
-                address: text(0),
-                title: text(1),
+                address,
+                title,
+                status,
                 parts,
                 all,
             })
@@ -325,6 +379,22 @@ mod tests {
 <div style="position: fixed; bottom: 0">A bar that floats over the page</div>
 <script>let n = 1; async function more() { if (n < 3) { await fetch('/b'); n++; list.insertAdjacentHTML('beforeend', `<li>Entry number ${n} of a long list of things to buy</li>`); } }</script>"#;
 
+    /// A page of which a plugin makes something else. Its own rules against scripts must not stop those of the plugin.
+    const LIST: &str = r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+<title>List</title><p class="advert">Buy this</p><button id="open" onclick="document.body.append('Opened')">Open</button>"#;
+    const PLUGIN: &str = r#"name = "Lists"
+websites = ["127.0.0.1"]
+[[pages]]
+address = '^/list\?broken'
+script = "broken.js"
+[[pages]]
+address = '^/list'
+press = ["button"]
+leave_out = [".advert"]
+script = "list.js"
+"#;
+    const SCRIPT: &str = "// A comment before it\nasync (page, tools) => ({ text: tools.table([{ Text: tools.text(document.body), More: '' }, { Text: await (await fetch('/b')).text() + page.pages }]), notes: ['made by a plugin'] })\n";
+
     /// The address of a small website.
     fn website() -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -340,6 +410,7 @@ mod tests {
                         "/" => ("200 OK", "text/html", SHOP),
                         "/frame" => ("200 OK", "text/html", "<p>Inside of the frame</p>"),
                         "/b" => ("200 OK", "text/plain", "b"),
+                        "/list" => ("200 OK", "text/html", LIST),
                         "/file" => ("200 OK", "application/zip", "PK"),
                         _ => ("404 Not Found", "text/html", "<p>Nothing here</p>"),
                     };
@@ -358,13 +429,19 @@ mod tests {
             return;
         }
         let folder = std::env::temp_dir().join(format!("riggy-pages-{}", std::process::id()));
-        let reader = PageReader::new(folder.clone(), Box::new(|_| Err("there is none".into())));
+        let plugins = folder.join("plugins");
+        let reader = PageReader::new(
+            folder.clone(),
+            Box::new(move || vec![plugins.clone()]),
+            Box::new(|_| Err("there is none".into())),
+        );
         let website = website();
         let visit = |address| Visit {
             address,
             pages: 1,
             language: "de-DE",
             agent_browser: None,
+            is_check: |_| false,
         };
         let loaded = reader.load(&visit(&website)).unwrap();
         assert_eq!((&*loaded.title, loaded.status), ("Shop", 200));
@@ -401,6 +478,27 @@ mod tests {
         let file = reader.load(&visit(&file));
         assert!(file.unwrap_err().contains("application/zip"));
         assert!(reader.load(&visit("http://127.0.0.1:1/")).is_err());
+
+        let own = folder.join("plugins/lists");
+        std::fs::create_dir_all(&own).unwrap();
+        for (name, text) in [
+            ("plugin.toml", PLUGIN),
+            ("list.js", SCRIPT),
+            ("broken.js", "() => { throw new Error('no list') }"),
+        ] {
+            std::fs::write(own.join(name), text).unwrap();
+        }
+        let [list, broken] = ["list", "list?broken"].map(|path| format!("{website}/{path}"));
+        let list = reader.load(&visit(&list)).unwrap();
+        assert_eq!(list.notes, ["made by a plugin"]);
+        let Content::Sections { sections, .. } = list.content else {
+            panic!("it is no PDF file");
+        };
+        assert!(sections[0].is_from_plugin);
+        let text = &sections[0].found.whole.content;
+        assert_eq!(text, "| Text |\n|---|\n| OpenOpened |\n| b1 |");
+        let broken = reader.load(&visit(&broken)).unwrap();
+        assert!(broken.notes[0].ends_with("Error: no list"), "{broken:?}");
         drop(reader);
         let _ = std::fs::remove_dir_all(folder);
     }

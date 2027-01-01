@@ -167,7 +167,7 @@ fn picture(reader: &Reader, wanted: &Wanted, settings: &Settings, part: usize) -
 #[cfg(test)]
 mod tests {
     use riggy_domain::ports::WebPages;
-    use riggy_domain::reading::{Content, Loaded, Pictures, Visit};
+    use riggy_domain::reading::{Content, Loaded, Manners, Pictures, Visit};
 
     use super::*;
 
@@ -176,6 +176,10 @@ mod tests {
     impl WebPages for FakeWeb {
         fn is_ready(&self) -> bool {
             true
+        }
+
+        fn manners(&self, _: &str) -> Manners {
+            Manners::default()
         }
 
         fn load(&self, visit: &Visit) -> Result<Loaded, String> {
@@ -209,6 +213,7 @@ mod tests {
             Ok(Pictures {
                 address: visit.address.into(),
                 title: "A page".into(),
+                status: 200,
                 parts: vec![vec![1, 2, 3], vec![4]],
                 all: 30,
             })
