@@ -55,19 +55,35 @@ pub fn choice(found: &Extractions) -> (Way, &str) {
     };
     let whole = text_weight(&found.whole.content);
     let content = way.extraction(found).content.as_str();
-    let way = if whole >= weight
-        && (weight < SHORT_EXTRACTION
-            || whole <= SMALL_PAGE
-            || whole as f64 <= FULL_PAGE_FACTOR * weight as f64
-            || whole > FRAGMENT_FACTOR * weight
-            || !emptied_sections(content, &found.whole.content).is_empty()
-            || !dropped_sections(content, &found.whole.content).is_empty())
-    {
+    let is_close_or_cut = || {
+        whole >= weight
+            && (weight < SHORT_EXTRACTION
+                || whole <= SMALL_PAGE
+                || whole as f64 <= FULL_PAGE_FACTOR * weight as f64
+                || whole > FRAGMENT_FACTOR * weight
+                || !emptied_sections(content, &found.whole.content).is_empty()
+                || !dropped_sections(content, &found.whole.content).is_empty())
+    };
+    let way = if is_from_footer(content, weight, &found.footer) || is_close_or_cut() {
         Way::Whole
     } else {
         way
     };
     (way, way.extraction(found).content.trim())
+}
+
+/// Whether the extractor took the small print at the end for the article, as with shops that write much of it.
+fn is_from_footer(extracted: &str, weight: usize, footer: &str) -> bool {
+    let plain = |text: &str| -> String {
+        let text = LINK_TARGET.replace_all(text, "]");
+        text.chars().filter(|sign| sign.is_alphanumeric()).collect()
+    };
+    let footer = plain(footer);
+    let lines = extracted.lines().filter(|line| {
+        let line = plain(line);
+        !line.is_empty() && footer.contains(&line)
+    });
+    lines.map(text_weight).sum::<usize>() * 2 > weight
 }
 
 /// Characters of real text, ignoring link targets and Markdown syntax, so a block of links does not outweigh a paragraph.
@@ -256,6 +272,25 @@ mod tests {
             dropped_sidebars: 0,
         };
         assert_eq!(choice(&tied), (Way::Defuddle, same.as_str()));
+    }
+
+    #[test]
+    fn the_small_print_at_the_end_is_no_article() {
+        let small_print = "All prices include the tax. ".repeat(300);
+        let extraction = |content: String| Extraction {
+            content,
+            error: None,
+        };
+        let mut found = Extractions {
+            defuddle: extraction(String::new()),
+            readability: extraction(small_print.clone()),
+            whole: extraction("# Headphones\n219 €".into()),
+            footer: format!("### App\n\n{small_print}"),
+            dropped_sidebars: 0,
+        };
+        assert_eq!(choice(&found).0, Way::Whole);
+        found.footer = "Imprint".into();
+        assert_eq!(choice(&found).0, Way::Readability);
     }
 
     #[test]

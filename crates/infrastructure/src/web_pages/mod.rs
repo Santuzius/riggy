@@ -543,6 +543,10 @@ mod tests {
 <div style="position: fixed; bottom: 0">A bar that floats over the page</div>
 <script>let n = 1; async function more() { if (n < 3) { await fetch('/b'); n++; list.insertAdjacentHTML('beforeend', `<li>Entry number ${n} of a long list of things to buy</li>`); } }</script>"#;
 
+    /// A page that asks something first, and marks what is behind the question as hidden.
+    const ASKING: &str = r#"<title>Asking</title><div aria-hidden="true"><h1>Lamp</h1><i aria-hidden="true">star</i><p id="long"></p></div>
+<div role="dialog" aria-modal="true">May we use cookies?</div><script>long.textContent = 'A lamp that gives light. '.repeat(20)</script>"#;
+
     /// A page of which a plugin makes something else. Its own rules against scripts must not stop those of the plugin.
     const LIST: &str = r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
 <title>List</title><p class="advert">Buy this</p><button id="open" onclick="document.body.append('Opened')">Open</button>"#;
@@ -593,6 +597,7 @@ script = "list.js"
             ("/b", "text/plain", "b"),
             ("/list", "text/html", LIST),
             ("/file", "application/zip", "PK"),
+            ("/asking", "text/html", ASKING),
             (
                 "/protected",
                 "text/html",
@@ -646,6 +651,18 @@ script = "list.js"
                 .all(|part| part.starts_with(b"\xff\xd8"))
         );
         const { assert!(PART_HEIGHT < 2500) };
+
+        let asking = format!("{website}/asking");
+        let Content::Sections { sections, .. } = reader.load(&visit(&asking)).unwrap().content
+        else {
+            panic!("it is no PDF file");
+        };
+        let text = &sections[0].found.whole.content;
+        assert!(text.contains("A lamp that"), "{text}");
+        assert!(
+            !text.contains("cookies") && !text.contains("star"),
+            "{text}"
+        );
 
         let [nothing, file] = ["c", "file"].map(|path| format!("{website}/{path}"));
         let missing = reader.load(&visit(&nothing)).unwrap();

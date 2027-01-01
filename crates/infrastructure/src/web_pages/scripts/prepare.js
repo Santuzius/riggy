@@ -9,9 +9,12 @@
       if (element.shadowRoot) each(element.shadowRoot, work);
     }
   };
+  // While a question is open, such as one about cookies, websites mark everything behind it like this. The user still sees it.
+  const isAsking = [...document.querySelectorAll('[aria-modal=true], dialog[open], [role=dialog], [role=alertdialog]')].some((dialog) => dialog.checkVisibility({ visibilityProperty: true }) && dialog.getClientRects().length > 0);
+  const isBehind = (element) => isAsking && (element.innerText || '').length > 200 && !element.closest('[aria-modal=true], dialog, [role=dialog], [role=alertdialog]');
   each(document, (element) => {
     const style = getComputedStyle(element);
-    if (style.display === 'none' || style.visibility === 'hidden' || element.getAttribute('aria-hidden') === 'true') element.setAttribute('data-riggy-hidden', '');
+    if (style.display === 'none' || style.visibility === 'hidden' || (element.getAttribute('aria-hidden') === 'true' && !isBehind(element))) element.setAttribute('data-riggy-hidden', '');
   });
   let components = 0;
   // Innermost first, as ordinary children of their host.
