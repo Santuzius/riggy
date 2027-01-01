@@ -548,19 +548,20 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	6. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 		- [x] `doc/release.md` and release script, as in Syncative
 	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
-	8. [ ] Another agent goes through the terms of everything that Riggy's tools use (user, 2027-01-01), once the web tools are updated: search engines, websites with plugins, Google's browser, VPN providers. With the exact passages and their addresses, so that they can be checked.
+	8. [ ] Another agent goes through the terms of everything that Riggy's tools use (user, 2027-01-01), once the pre-release with the new web tools is installed (user, 2027-01-01): they make the work easier, and it shows whether another agent gets along with them and follows their instructions. Search engines, websites with plugins, Google's browser, VPN providers. With the exact passages and their addresses, so that they can be checked.
 19. [ ] **The user's VPN for every tool of Riggy** (user, 2027-01-01), before 0.17.0
 	1. [x] [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider. Only Riggy's tools go through it, not the whole computer as with Proton's own programs.
 	2. [x] Page "VPN": "Ask me" (default), "When blocked" or "Always". With "Always" nothing falls back to the usual connection.
 	3. [x] Several files: if one is blocked, broken or expired, the next is tried. Only when none helps does the agent say so and ask for its own search.
 	4. [x] Reading pages, for each website on its own. For an hour Riggy remembers which ways a website has blocked. A website that only asks to slow down is waited for.
-		- [x] Order: directly, then through each VPN, then in the agent browser. With "Always" only the VPNs, and the agent browser only for websites that are allowed there (19.5).
+		- [x] Order: directly, then through each VPN, then in the agent browser. With "Always" only the VPNs, and the agent browser only if an agent asks for it and the user has named the website (19.5).
 		- [x] Each page is already in a context of its own, and [such a context can have its own proxy](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createBrowserContext). Chromium [knows no password for SOCKS 5](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md). wireproxy's HTTP proxy takes one, but leaves connections to websites that do not exist open without an answer. So Riggy opens a port of its own for the browser, lets in only programs of the same user, and tells wireproxy the password.
 		- [x] What Riggy fetches itself, such as PDF files and a website's own Markdown, goes the same way as the page.
 		- [x] WebRTC told websites the real address past the VPN; the browser for reading is now started without that.
 		- [ ] Seen in use: a website that really blocks this computer, and an agent that asks first
 	5. [ ] The agent browser with the user's sign-ins only for websites that the user names, never by itself: a sign-in from another country can look like a stolen account.
-		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. How it changes while the browser runs is open, and the browser can outlive Riggy.
+		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. The browser can outlive Riggy, so the port is remembered. Another list counts from the browser's next start.
+		- [ ] Always the first VPN of the list, so that an account does not change its country by itself. If it does not work, the named websites do not load. (suggestion)
 	6. [ ] Later tools too, such as papers from arXiv
 	7. [x] Proton's free plan allows several connections at once: tried with three countries (2027-01-01).
 	8. [x] Review of 19.1 to 19.4 by Codex (user, 2027-01-01): 12 findings, one of them about something that was never released. Fixed by Codex as well:
