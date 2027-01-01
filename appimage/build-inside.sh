@@ -32,7 +32,6 @@ echo "== View"
 # Godot finds the pack by the name of the program and the extension next to it.
 install -m755 /src/view/riggy-view "$bin/"
 install -m644 /src/view/riggy-view.pck "$bin/"
-[ ! -d /src/rooms ] || cp -r /src/rooms "$bin/"
 
 echo "== AppImage"
 install -m755 appimage/AppRun "$app/AppRun"
@@ -43,7 +42,7 @@ install -Dm644 assets/icons/riggy.svg "$app/usr/share/icons/hicolor/scalable/app
 licenses="$app/usr/share/licenses/riggy"
 mkdir -p "$licenses/libraries"
 cp LICENSE LICENSING.md assets/avatars/riggy/CREDITS.md /src/licenses/* "$licenses/"
-# Of the avatar and the display.
+# Of the avatar.
 cp assets/avatars/riggy/LICENSE "$licenses/CC-BY-4.0.txt"
 # Each library lies in a folder of its own name, so AppRun can add just the missing ones.
 for name in libasound.so.2 libvulkan.so.1 libgomp.so.1 libXcursor.so.1 libXinerama.so.1 libXrandr.so.2 libXi.so.6 libXrender.so.1 libXext.so.6 libXfixes.so.3 libxkbcommon.so.0; do

@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-; Points without shadows: four areas as in the room take half as much of a small graphics chip as Riggy itself, points a fifth.
+; Points without shadows: four area lights take half as much of a small graphics chip as Riggy itself, points a fifth.
 [node name="SideLights" type="Node3D"]
 
 [node name="Left" type="OmniLight3D" parent="."]

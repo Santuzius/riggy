@@ -15,7 +15,7 @@ use riggy_domain::ports::{
 };
 use riggy_domain::search::PageState;
 use riggy_domain::settings::{
-    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
+    BrowserSettings, Dimming, GraphicsCard, Settings, SpeechSettings, VoiceModel, WordChange, Words,
 };
 use riggy_domain::skills::Skill;
 use riggy_domain::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
@@ -161,7 +161,6 @@ impl OtherSounds for FakeOthers {
 #[derive(Clone, Default)]
 pub struct FakeSwitch(
     pub Arc<Mutex<Vec<bool>>>,
-    Arc<AtomicBool>,
     /// How often the settings were opened.
     pub Arc<AtomicUsize>,
 );
@@ -170,24 +169,15 @@ impl FakeSwitch {
     pub fn last(&self) -> Option<bool> {
         self.0.lock().unwrap().last().copied()
     }
-
-    /// As a view it has a room before that.
-    pub fn take_room_away(&self) {
-        self.1.store(true, Ordering::Relaxed);
-    }
 }
 
 impl ViewProgram for FakeSwitch {
-    fn run(&self, stage: Option<Stage>) {
-        self.0.lock().unwrap().push(stage.is_some());
-    }
-
-    fn has_room(&self) -> bool {
-        !self.1.load(Ordering::Relaxed)
+    fn run(&self, card: Option<GraphicsCard>) {
+        self.0.lock().unwrap().push(card.is_some());
     }
 
     fn open_settings(&self) {
-        self.2.fetch_add(1, Ordering::Relaxed);
+        self.1.fetch_add(1, Ordering::Relaxed);
     }
 }
 

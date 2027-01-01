@@ -1,6 +1,6 @@
 [package]
 name = "riggy-view"
-description = "Riggy on the desktop or in a room: the Godot extension"
+description = "Riggy on the desktop: the Godot extension"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

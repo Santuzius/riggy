@@ -1,14 +1,13 @@
 //! The program that shows Riggy, run by the core.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::ViewProgram;
-use riggy_domain::settings::{GraphicsCard, Stage};
+use riggy_domain::settings::GraphicsCard;
 
-use crate::files::rooms;
 use crate::processes::child::bound_child;
 use crate::processes::graphics::driver;
 
@@ -27,42 +26,29 @@ pub const SETTINGS_VARIABLE: &str = "RIGGY_SETTINGS";
 
 pub struct GodotView {
     wishes: Sender<Wish>,
-    has_room: bool,
 }
 
 impl GodotView {
-    /// `room` is the pack with the room, if there is one.
-    pub fn new(program: PathBuf, room: Option<PathBuf>) -> Self {
-        Self::with_patience(program, room, PATIENCE)
+    pub fn new(program: PathBuf) -> Self {
+        Self::with_patience(program, PATIENCE)
     }
 
-    fn with_patience(program: PathBuf, room: Option<PathBuf>, patience: Duration) -> Self {
+    fn with_patience(program: PathBuf, patience: Duration) -> Self {
         let (wishes, wished) = mpsc::channel();
-        let has_room = room.is_some();
-        let files = Files { program, room };
         // The view is bound to this thread, which lives as long as Riggy.
-        std::thread::spawn(move || watch(&files, patience, &wished));
-        Self { wishes, has_room }
+        std::thread::spawn(move || watch(&program, patience, &wished));
+        Self { wishes }
     }
 }
 
 enum Wish {
-    Stage(Option<Stage>),
+    Show(Option<GraphicsCard>),
     Settings,
 }
 
-struct Files {
-    program: PathBuf,
-    room: Option<PathBuf>,
-}
-
 impl ViewProgram for GodotView {
-    fn run(&self, stage: Option<Stage>) {
-        let _ = self.wishes.send(Wish::Stage(stage));
-    }
-
-    fn has_room(&self) -> bool {
-        self.has_room
+    fn run(&self, card: Option<GraphicsCard>) {
+        let _ = self.wishes.send(Wish::Show(card));
     }
 
     fn open_settings(&self) {
@@ -72,7 +58,7 @@ impl ViewProgram for GodotView {
 
 /// A view that runs, or should.
 struct Running {
-    stage: Stage,
+    card: GraphicsCard,
     view: Child,
     /// Since when it has been switched off, or shown again after that.
     off: Option<Instant>,
@@ -80,10 +66,10 @@ struct Running {
 }
 
 impl Running {
-    fn started(files: &Files, stage: Stage) -> Option<Self> {
+    fn started(program: &Path, card: GraphicsCard) -> Option<Self> {
         Some(Self {
-            stage,
-            view: started(files, stage)?,
+            card,
+            view: started(program, card)?,
             off: None,
             back: None,
         })
@@ -110,20 +96,18 @@ impl Running {
     }
 }
 
-fn watch(files: &Files, patience: Duration, wishes: &Receiver<Wish>) {
+fn watch(program: &Path, patience: Duration, wishes: &Receiver<Wish>) {
     let mut running: Option<Running> = None;
-    // Takes its leave while the next one is already there.
-    let mut leaving: Option<Running> = None;
     let mut settings: Option<Child> = None;
     loop {
-        let wish = wishes.recv_timeout(match (&running, &leaving) {
-            (None, None) => Duration::MAX,
-            (Some(now), None) if now.off.is_none() && now.back.is_none() => WATCH,
+        let wish = wishes.recv_timeout(match &running {
+            None => Duration::MAX,
+            Some(now) if now.off.is_none() && now.back.is_none() => WATCH,
             _ => LEAVE_WATCH,
         });
         running = running.and_then(|mut now| {
             if now.has_ended() {
-                return now.back.and_then(|_| Running::started(files, now.stage));
+                return now.back.and_then(|_| Running::started(program, now.card));
             }
             if now.is_too_late(patience) {
                 now.end();
@@ -132,42 +116,24 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Wish>) {
             now.back = now.back.filter(|since| since.elapsed() < RETURN);
             Some(now)
         });
-        leaving = leaving.and_then(|mut last| {
-            if last.has_ended() {
-                return None;
-            }
-            if last.is_too_late(patience) {
-                last.end();
-                return None;
-            }
-            Some(last)
-        });
         match wish {
-            Ok(Wish::Stage(Some(stage))) => {
+            Ok(Wish::Show(Some(card))) => {
                 running = match running {
-                    Some(mut now) if now.stage == stage => {
+                    Some(mut now) if now.card == card => {
                         if now.off.take().is_some() {
                             now.back = Some(Instant::now());
                         }
                         Some(now)
                     }
                     other => {
-                        if let Some(mut before) = other {
-                            // The mascot flies away while the room opens. A view that only changes the card does not know that it has to go.
-                            if before.stage.in_room == stage.in_room {
-                                before.end();
-                            } else {
-                                before.switch_off();
-                                if let Some(last) = leaving.replace(before) {
-                                    last.end();
-                                }
-                            }
+                        if let Some(before) = other {
+                            before.end();
                         }
-                        Running::started(files, stage)
+                        Running::started(program, card)
                     }
                 }
             }
-            Ok(Wish::Stage(None)) => {
+            Ok(Wish::Show(None)) => {
                 if let Some(now) = &mut running {
                     now.switch_off();
                 }
@@ -177,12 +143,12 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Wish>) {
                     .as_mut()
                     .is_some_and(|window| matches!(window.try_wait(), Ok(None)));
                 if !is_open {
-                    settings = settings_window(files);
+                    settings = settings_window(program);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                for view in [running, leaving].into_iter().flatten() {
+                if let Some(view) = running {
                     view.end();
                 }
                 if let Some(mut window) = settings {
@@ -195,26 +161,21 @@ fn watch(files: &Files, patience: Duration, wishes: &Receiver<Wish>) {
     }
 }
 
-fn started(files: &Files, stage: Stage) -> Option<Child> {
-    let mut command = view_command(files, stage.card);
+fn started(program: &Path, card: GraphicsCard) -> Option<Child> {
+    let mut command = view_command(program, card);
     command.env_remove(SETTINGS_VARIABLE);
-    match &files.room {
-        Some(room) if stage.in_room => command.env(rooms::VARIABLE, room),
-        _ => command.env_remove(rooms::VARIABLE),
-    };
-    child_of(files, &mut command)
+    child_of(program, &mut command)
 }
 
 /// It draws little, so the power-saving card does.
-fn settings_window(files: &Files) -> Option<Child> {
-    let mut command = view_command(files, GraphicsCard::PowerSaving);
-    command.env_remove(rooms::VARIABLE);
+fn settings_window(program: &Path) -> Option<Child> {
+    let mut command = view_command(program, GraphicsCard::PowerSaving);
     command.env(SETTINGS_VARIABLE, "1");
-    child_of(files, &mut command)
+    child_of(program, &mut command)
 }
 
-fn view_command(files: &Files, card: GraphicsCard) -> Command {
-    let mut command = Command::new(&files.program);
+fn view_command(program: &Path, card: GraphicsCard) -> Command {
+    let mut command = Command::new(program);
     command.stdin(Stdio::null()).stdout(Stdio::null());
     if let Some(driver) = driver(card) {
         command.env("VK_DRIVER_FILES", driver);
@@ -222,8 +183,8 @@ fn view_command(files: &Files, card: GraphicsCard) -> Command {
     command
 }
 
-fn child_of(files: &Files, command: &mut Command) -> Option<Child> {
-    let program = files.program.display();
+fn child_of(program: &Path, command: &mut Command) -> Option<Child> {
+    let program = program.display();
     bound_child(command)
         .inspect_err(|err| eprintln!("riggy: cannot start the view {program}: {err}"))
         .ok()
@@ -239,7 +200,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let (program, started) = (folder.join("view"), folder.join("started"));
         let script = format!(
-            "#!/bin/sh\necho $$ $RIGGY_ROOM >>{}\nexec sleep 60\n",
+            "#!/bin/sh\necho $$ >>{}\nexec sleep 60\n",
             started.display()
         );
         // Copied by another process: Linux runs no file that is open for writing, and the children of other tests inherit what this process has open.
@@ -256,12 +217,8 @@ mod tests {
         };
         let starts = || std::fs::read_to_string(&started).unwrap_or_default();
 
-        let room = Some(PathBuf::from("/a/room.pck"));
-        let view = GodotView::with_patience(program, room, Duration::from_millis(300));
-        let mascot = Stage {
-            in_room: false,
-            card: GraphicsCard::PowerSaving,
-        };
+        let view = GodotView::with_patience(program, Duration::from_millis(300));
+        let mascot = GraphicsCard::PowerSaving;
         view.run(Some(mascot));
         view.run(Some(mascot));
         assert!(until(&|| starts().ends_with('\n')));
@@ -276,23 +233,10 @@ mod tests {
         assert!(until(&|| !process.exists()));
         view.run(Some(mascot));
         assert!(until(&|| starts().lines().count() == 2));
-        let strongest = Stage {
-            card: GraphicsCard::Strongest,
-            ..mascot
-        };
-        view.run(Some(strongest));
+        let old_process = PathBuf::from("/proc").join(starts().lines().last().unwrap());
+        view.run(Some(GraphicsCard::Strongest));
         assert!(until(&|| starts().lines().count() == 3));
-        let mascot = starts().lines().last().unwrap().trim().to_owned();
-        let mascot = PathBuf::from("/proc").join(mascot);
-        // The mascot has a moment to leave while the room is already there.
-        view.run(Some(Stage {
-            in_room: true,
-            ..strongest
-        }));
-        assert!(until(&|| starts().lines().count() == 4));
-        assert!(starts().trim().ends_with("/a/room.pck"));
-        assert!(mascot.exists());
-        assert!(until(&|| !mascot.exists()));
+        assert!(!old_process.exists());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

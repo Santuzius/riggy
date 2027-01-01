@@ -1,6 +1,6 @@
 # Architecture
 
-Riggy consists of two programs. `riggy` is the core: it talks to the agents, speaks and sits in the tray. `riggy-view` is a Godot program that shows Riggy on the desktop or in a room. This page is binding: code that does not fit it is changed, not excepted. What is already built and what comes next is in the [plan](plan.md).
+Riggy consists of two programs. `riggy` is the core: it talks to the agents, speaks and sits in the tray. `riggy-view` is a Godot program that shows the desktop mascots and the settings. This page is binding: code that does not fit it is changed, not excepted. What is already built and what comes next is in the [plan](plan.md).
 
 ## Processes
 
@@ -18,16 +18,16 @@ riggy (core) ──┬── MCP servers, one for each connected agent
    │           └── agent browser, which runs on without the core ── `riggy watch-browser`, which closes it
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
-riggy-view (Godot): desktop mascot | window with the room
+riggy-view (Godot): desktop mascots | settings window
 ```
 
 - **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
 - **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands.rs`), and knows nothing of the others and of the user's.
 - **Sleep concerns voice and view only.** Each Riggy can sleep independently. The core drops its speech from the shared queue and stops the server when every Riggy sleeps. The tools work while Riggy sleeps. Before it quits, it closes the tabs the agents have opened.
-- **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
-- **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states and monitor content.
+- **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. One process shows all desktop mascots. The settings open in their own `riggy-view` process.
+- **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states.
 - **Child processes end with the program that started them**, even if it crashes. Only the agent browser runs on by itself. Other programs may use it as well, and it ends when no page has been open for five minutes.
-- **The core decides, the view shows.** A view holds no state that would be missed after a restart. What the user does in it (a setting, a click on a monitor) goes to the core as a request and comes back as an event.
+- **The core decides, the view shows.** A view holds no state that would be missed after a restart. What the user does in it (a setting, a change to a mascot’s position) goes to the core as a request and comes back as an event.
 
 ## Layers
 
@@ -36,10 +36,10 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 | Layer | Holds | May use |
 |---|---|---|
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
-| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, monitor assignment, search, reading pages | `domain` |
+| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, search, reading pages | `domain` |
 | `infrastructure` | adapters behind the ports: speech server, search engines, web pages, sound, files, downloads, autostart, view process, browser | `domain` |
 | `inbound` | what calls Riggy from outside: MCP servers, socket, tray, command line | `domain`, `services` |
-| `view` | the Godot extension: windows, avatar, room, monitors, GUI | `domain`; its start-up module also `infrastructure` |
+| `view` | the Godot extension: windows, avatar, GUI | `domain`; its start-up module also `infrastructure` |
 | `app` | start-up of the program `riggy` | all |
 
 - Adapters are chosen only where a process starts: `app/src/main.rs` and `view/src/start.rs`. A test fails if any other file in `view` names an adapter. There are no further exceptions.
@@ -54,11 +54,10 @@ A folder holds what belongs together; its `mod.rs` says what that is. The parts 
 | `stage.rs` | root of the scene: listens to the core and passes its events on |
 | `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone.rs`, Riggy itself, `camera.rs`, how it focuses, `iris.rs`, how wide its pupil is, `lids.rs`, how far its eyelids can close, and `mood.rs`, what it does while its agent is at a state |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `games/` one per game, `projection.rs` makes their meshes and light, `shares.rs` divides them among the projectors |
-| `habitat.rs` | `Habitat`: what the mascot's window and the room have in common |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `flight.rs` and `passage.rs` its ways, `placement.rs` where it stands, `zoom.rs` how it changes its size |
-| `room/` | the window with the room: `scene.rs` what the room brings with it, `camera.rs` what the user looks at, `figure.rs` a Riggy in it, `monitors/` glass, pictures and light of the monitors, `settings.rs` the settings as a picture to click and type into |
 | `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
-| `themes.rs` | light or dark colours of the bubble, the settings and the monitors; they are in `godot/themes/`, two files that differ only in colours (a test compares them). The glass of the monitors has its light colours in `godot/room.tscn` and `Shine` |
+| `themes.rs` | light or dark colours of the bubble and the settings; they are in `godot/themes/`, two files that differ only in colours (a test compares them). |
+| `window.rs` | X11 window handles and drawing rate shared by the mascot and settings windows |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
 
 And those of the adapters:
@@ -68,7 +67,7 @@ And those of the adapters:
 | `agent_browser/` | starts the agent browser, brings it to the front and opens pages in it; `choosing.rs` knows the browsers, the extensions and the user's choices, `window.rs` minimises and shows the window, `port.rs` talks to the browser over HTTP, `ending.rs` closes it when nobody needs it |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
-| `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
+| `files/` | folders, settings and word list, skills and the rules section in the agents' files |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
 | `search_engines/` | `mod.rs` runs SearXNG and keeps its settings for searches already using it. A VPN search waits briefly for a process with the current proxy. `client.rs` asks it and `page.rs` opens it to the user's browser |
 | `vpn.rs` | keeps wireproxy alive while a tool uses it. Its local SOCKS gate checks the user, limits concurrent connections and authenticates with wireproxy for the browser |
@@ -102,17 +101,15 @@ Each gap is a trait or a manifest without unused code behind it:
 | Gap | Now | Later |
 |---|---|---|
 | `AvatarRig` (mood, voice, holding still, colours; no drone terms) | drone | humanoids |
-| Agent sessions with an ID and a name | the core sends one state per program; on the desktop each agent program has its own Riggy, in the room two programs have figures and the third can use a console monitor | one Riggy per session, with role, avatar and monitor |
+| Agent sessions with an ID and a name | the core sends one state per program and each agent program has its own Riggy on the desktop | one Riggy per session, with role and avatar |
 | `AgentEvents` | `speak` and `show_page` of the MCP servers, and what `riggy-agents` tells | ACP proxy, hooks |
-| Environment manifest (cameras, monitors, spots, lights): the [names of the nodes](room.md#what-every-room-has) of a scene | control deck | neon room, more rooms |
-| `ScreenSource` (picture out, input in) | not built | any program on a monitor |
 | `CoreLink` | socket | same process on Android |
 
 ## Where things go
 
 | Task | Place |
 |---|---|
-| A new state of Riggy | rule in `domain`, movement and monitor content in Godot files, instruction for the agents in the MCP server |
+| A new state of Riggy | rule in `domain`, movement in Godot files, instruction for the agents in the MCP server |
 | A new setting | type and default in `domain` (the file follows by itself), a row on a page in `view/src/settings/pages/`; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another speech server or browser | adapter in `infrastructure` behind the existing port |
@@ -137,7 +134,7 @@ The desktop instances share `godot/mascot.tscn` in one view process. Each furthe
 - **Main hologram:** the ring, the ring that turns while something loads, and every picture consist of the same strokes. They lie on the glass dome in front of the camera, drawn so that the user in front of Riggy sees them flat and with right angles; from the side they bend with the glass. The graphics card does this for every corner (`dome.gdshaderinc`), so the picture itself only changes when something else is shown. The light is as orange as chosen and lets the dark camera shine through, which makes it clear enough on a white desktop too.
 - **Projectors:** three of them sit in the ring of the camera, and each draws what lies in the third of the circle around it. The thirds turn with the ring while the picture stands still, so the projectors hand its pieces over to each other. `view/src/hologram/shares.rs` calculates once per picture who draws which piece at which focus; the shader fades between them.
 - **Camera:** one number, the focus, moves everything: the ring turns by a quarter, slanted slots in its sleeve push the barrel in or out, and the circle gets smaller the further Riggy looks. It is all the way in for Riggy's own pictures 13 cm away, in the middle for the user, and all the way out for 5 m (`view/src/avatar/camera.rs`). The slots in `riggy.blend` are cut for exactly this way.
-- **Iris:** nine blades that `main_lens.gdshader` draws, open as wide as a human pupil would be. The light sets the size: the theme of the desktop, the colours around the mascot if "Light from the desktop" is on, or the lamps of the room (`Habitat::brightness`). It narrows faster than it widens, is a bit wider for what is far away, and widens for a moment at a new question, plan or result (`view/src/avatar/iris.rs`). `main_lens.png` shows it half open for Blender. The same light makes the main hologram brighter, up to twice as bright in front of a white screen (`BRIGHTER` in `drone.rs`).
+- **Iris:** nine blades that `main_lens.gdshader` draws, open as wide as a human pupil would be. The light sets the size: the theme of the desktop or the colours around the mascot if "Light from the desktop" is on (`view/src/avatar/studio.rs`). It narrows faster than it widens, is a bit wider for what is far away, and widens for a moment at a new question, plan or result (`view/src/avatar/iris.rs`). `main_lens.png` shows it half open for Blender. The same light makes the main hologram brighter, up to twice as bright in front of a white screen (`BRIGHTER` in `drone.rs`).
 - **Eyelids:** they are half closed in all moods, as wide open eyes seem to stare. They keep their animations, and `view/src/avatar/lids.rs` only stops them before they cover what is shown. For that it looks once at the mesh of each eyelid from the front. Looking 10° from above costs the upper one 3.5° of its way.
 - **Mouse:** while Riggy is dragged or turned, the view asks the X server for the place of the mouse and its buttons in every picture. The distances in Godot's mouse events depend on the window under the mouse and on where Godot saw it last, and the window manager can swallow the release of a button.
 - **No flicker while resizing:** KWin and Xwayland apply a new size and the new picture at different moments, so a single window shows wrong or empty pictures for up to 50 ms, whatever the order. A second window as large as the screen therefore takes over while the wheel turns (`view/src/mascot/zoom.rs`): it shows Riggy at the same place, and each window is changed only while the other one is seen. It has Godot's flag `unfocusable`, which opens it past the window manager: no animation, no entry in the taskbar. In 437 pictures taken during a zoom, Riggy's centre stayed on the same pixel.
@@ -148,7 +145,7 @@ The desktop instances share `godot/mascot.tscn` in one view process. Each furthe
 - **Text bubble:** it has a window of its own (`godot/bubble.tscn`, `view/src/mascot/bubble.rs`) with the same hints as Riggy's, which lets clicks through. While click-through is off, it has a cross to close it, and only that takes clicks. The size of the window depends only on that of the letters, and the panel in it fits the text, so nothing flickers. While nothing is said it stays open but is not drawn. It stays as long as the pointer is on it, which KWin tells in the same way as for looking at the pointer. The label with an agent's task is in the same window, since both are never seen at once. It comes as `note` beside the agent's message, which stays as it is. The emojis come from a font of the system.
 - **Light from the desktop:** a transparent window never learns what lies behind it, and the portal for sharing the screen asks the user and shows a symbol all the time. KWin's `CaptureArea` does neither. From version 5 of its interface on (tried with KWin 6.8.4) it leaves out the windows of the process that asks, so Riggy does not shine on itself. The view asks for the surroundings of the mascot four times a second, takes the average colour on each side and forgets the picture (`infrastructure/src/window_manager/light.rs`). KWin and the view each need 1 to 2 % of a processor core more for it, and the four extra lights raise the mascot's share of an Intel chip from 32 to 38 %. Older versions of KWin refuse programs they do not know; the settings then do not offer it.
 - **Even flight:** a thread of its own moves the window about 140 times a second (`view/src/mascot/carrier.rs`), and the pictures only tell it where the mouse is. When the window moved with each new picture, a Riggy of 585 pixels jerked on an Intel chip, which managed only 14 of them a second. Now it flies evenly at 1000 pixels too.
-- **Lights:** the three lamps are spots with simple shadows (`godot/avatars/lights.tscn`). The desktop and the preview in the settings share them, the light from the sides and the stronger light on a light ground (`view/src/avatar/studio.rs`). Lights with an area looked much the same but took 26 of the 29 ms that a picture of 585 pixels needed on an Intel chip; now the whole picture takes 8 ms, and an idle Riggy 15 % of the chip instead of 46 %. The room uses the same three. Its four side lamps (`godot/rooms/side_lights.tscn`) keep their area: points would save the NVIDIA card another 29 % close to Riggy, but its dark lids and metal would reflect less of the bright room.
+- **Lights:** the three lamps are spots with simple shadows (`godot/avatars/lights.tscn`). The desktop and the preview in the settings share them, the light from the sides and the stronger light on a light ground (`view/src/avatar/studio.rs`). Lights with an area looked much the same but took 26 of the 29 ms that a picture of 585 pixels needed on an Intel chip; now the whole picture takes 8 ms, and an idle Riggy 15 % of the chip instead of 46 %.
 - **Looking at the mouse pointer:** the X server does not notice the pointer over Wayland windows, so KWin tells its place, through a script that runs there while Riggy is seen and stays where it is, for the area around Riggy and its bubble (`infrastructure/src/window_manager/pointer.rs`). It calls the view over D-Bus, at most 20 times a second and only while the pointer is in that area. Riggy looks at it if it is closer to its middle than `pointer_distance`, usually three quarters of its width, and not on the bubble. The view unloads it when Riggy moves or leaves, and while the option is off and there is no bubble. After a crash the script notices that nobody answers and unloads itself. With a mouse that reports 450 places a second it costs KWin 1 % of a processor core. `view/src/mascot/attention.rs` decides whether the pointer is interesting: not any more once it has rested for 4 seconds, and in the outer half of the distance ever less, so that Riggy does not start when the pointer appears. How fast it follows depends on `pointer_speed`, not on `movement`. `Drone::follows` lets everything else go first. The angle counts as the user sees it, however they have turned Riggy.
 - **Load:** at 20 pictures per second while Riggy floats, the mascot takes about 5 % of one processor core and 335 MB of memory. While the screen is locked it draws nothing, looks around only twice a second and takes about 1 %. Godot's own sound output is off (`Dummy` driver), since the core plays all sound.
 
@@ -157,16 +154,8 @@ The desktop instances share `godot/mascot.tscn` in one view process. Each furthe
 - `HDR 2D` on, AgX tone mapping and the three lamps come close to Blender's picture.
 - Hologram light uses `blend_premul_alpha` with `ALPHA = 1 - exp(-cover * brightness)`. The larger the cover, the less shines through; with 0 (purely additive) light vanishes on white.
 - A shader can have 16 values per instance at most, so the hologram includes only `holo.gdshaderinc` instead of the whole `look.gdshaderinc`.
-- At the edge of a triangle, values can lie a little beyond those of its corners. A power of a negative number is then no number, and the glow of the room spreads it over the picture: clamp first.
+- At the edge of a triangle, values can lie a little beyond those of its corners. Clamp before taking a power, since a negative input can produce a NaN.
 - Godot leaves out faces seen from behind, Blender shows them. The bowl behind the camera is seen from its inside, so its faces point inwards.
-
-### Virtual screen
-Not used for the agent browser, which is a normal window. Kept for showing any program on a monitor.
-
-- `Xvnc` with a small window manager shows the real Vivaldi at 1600x900 with 54 to 60 pictures per second while scrolling and under 10 ms from key press to picture, read by `vnc-rs` as raw pixels over a private socket.
-- It needs TigerVNC built with `--enable-dri3` (nixpkgs switches it off) and `-rendernode` on the Intel chip. Without it websites get no WebGL, and the browser needs more than twice the processor time.
-- Agent tools and Cloudflare's check work as on the desktop, with an unchanged profile and DevTools port.
-- `vnc-rs` passes only Latin-1 text through the clipboard; other characters need a way of their own.
 
 ### Video memory and load
 Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
@@ -176,10 +165,7 @@ Measured on a Quadro T1000 (4 GB) and an Intel UHD Graphics (CML GT2):
 | Voice Q8, the model used so far | 1681 MiB, 2.2 times as fast as speech | not measured |
 | Voice Q4 | 1312 MiB, 2.6 times as fast as speech | too slow (0.2 to 0.3 times) |
 | Mascot, 500x500 | 281 MiB | same picture, no NVIDIA memory |
-| Neon room as bought, Full HD, textures at most 2K | 558 MiB, 60 pictures per second | 20 pictures per second |
-| Control deck, 1280x720, nobody working | 783 MiB, 39 % load at 585 MHz, 5 % of one processor core | not measured |
 
-- Voice and room fit side by side, so the room needs slimming for its pack size and for the load, not for memory. The room runs on the NVIDIA card, the mascot on the Intel chip.
 - The speech server's `Vulkan0` is the first chip its driver list offers, here the Intel one. The core starts it with the driver of the chosen card only (`VK_DRIVER_FILES`).
 - **Q4 needs `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` on this NVIDIA card.** Without it the model never finds the end of a sentence and speaks for 164 seconds. With it, none of 18 test sentences ran on, as with Q8.
 - By ear, Q4 is fine for a smaller model. Q8 stays the default, Q4 is the choice for cards with little memory.

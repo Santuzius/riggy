@@ -12,7 +12,7 @@
 
 ## Tests
 - A test comes with the behaviour it checks. Services are tested with fakes behind the ports, pronunciation with one table per language.
-- A test never needs the speech server, a graphics card, the network or the licensed room. Checks that do need them are described on the page of their topic.
+- A test never needs the speech server, a graphics card or the network. Checks that do need them are described on the page of their topic.
 - Screenshots and window tests run in an invisible session, never on the user's desktop without asking.
 
 ## Commits

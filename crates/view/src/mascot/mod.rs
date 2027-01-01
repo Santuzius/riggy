@@ -26,7 +26,7 @@ use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
 use riggy_domain::screens::{Area, Scheme, Surroundings};
 use riggy_domain::settings::{
-    Bubbles, Change, Colours, MascotPlace, MascotSettings, SpeechSettings, View, ViewSettings,
+    Bubbles, Change, Colours, MascotPlace, MascotSettings, SpeechSettings, ViewSettings,
 };
 use riggy_domain::speech::{ServerState, Spoken};
 
@@ -38,8 +38,7 @@ use self::outline::Outline;
 use self::passage::{Entrance, Exit};
 use self::windows::{Sight, Windows};
 use self::zoom::Step;
-use crate::avatar::{Glow, Noticed, Studio, Travel};
-use crate::habitat::{Habitat, LOCKED_RATE};
+use crate::avatar::{Noticed, Studio, Travel};
 use crate::motion::{Turn, eased};
 use crate::start;
 
@@ -47,6 +46,8 @@ use crate::start;
 const HANDLED_RATE: i32 = 60;
 const LIVELY_RATE: i32 = 30;
 const CALM_RATE: i32 = 20;
+/// How often the program looks around while the screen is locked and nothing is drawn.
+const LOCKED_RATE: i32 = 2;
 
 /// How fast Riggy grows and shrinks to a new size.
 const ZOOM_RATE: f32 = 12.0;
@@ -193,14 +194,9 @@ impl INode for MascotWindow {
     }
 }
 
-#[godot_dyn]
-impl Habitat for MascotWindow {
-    fn suits(&self, view: View) -> bool {
-        view == View::Mascot
-    }
-
+impl MascotWindow {
     /// Shows what is kept, unless the user is just changing it.
-    fn show(&mut self, settings: &ViewSettings) {
+    pub(crate) fn show(&mut self, settings: &ViewSettings) {
         let shared = &settings.mascot;
         let own;
         let mascot = if let Some(agent) = self.agent {
@@ -251,7 +247,7 @@ impl Habitat for MascotWindow {
     }
 
     /// Leaves the desktop through its closest side. Afterwards nothing is shown any more, unless Riggy is wanted again before that.
-    fn leave(&mut self) {
+    pub(crate) fn leave(&mut self) {
         if self.exit.is_some() {
             return;
         }
@@ -282,14 +278,14 @@ impl Habitat for MascotWindow {
         self.exit = Some(exit);
     }
 
-    fn is_gone(&self) -> bool {
+    pub(crate) fn is_gone(&self) -> bool {
         let flight = || self.carrier.flight().map(|flight| flight.middle());
         let middle = || flight().unwrap_or_else(|| self.middle());
         self.exit.is_some_and(|exit| exit.is_passed(middle().x))
     }
 
     /// Whether something happens that needs smooth pictures.
-    fn frame_rate(&self, lively: bool) -> i32 {
+    pub(crate) fn frame_rate(&self, lively: bool) -> i32 {
         if self.surroundings.locked {
             LOCKED_RATE
         } else if self.is_handled() {
@@ -301,12 +297,12 @@ impl Habitat for MascotWindow {
         }
     }
 
-    fn is_turned(&self) -> bool {
+    pub(crate) fn is_turned(&self) -> bool {
         self.turning.is_some()
     }
 
     /// How Riggy crosses the screen: it hovers unless it comes or leaves.
-    fn travel(&self) -> Travel {
+    pub(crate) fn travel(&self) -> Travel {
         let flight = self.carrier.flight();
         let speed = match flight {
             Some(flight) if self.windows.rest() => {
@@ -330,17 +326,17 @@ impl Habitat for MascotWindow {
         }
     }
 
-    fn noticed(&self) -> Option<Noticed> {
+    pub(crate) fn noticed(&self) -> Option<Noticed> {
         let speed = self.settings.as_ref()?.pointer_speed;
         self.noticed.map(|place| Noticed { place, speed })
     }
 
-    fn brightness(&self) -> f32 {
+    pub(crate) fn brightness(&self) -> f32 {
         self.studio.bind().brightness()
     }
 
     /// Riggy looks to where it comes or leaves, so it flies there now.
-    fn set_off(&mut self) {
+    pub(crate) fn set_off(&mut self) {
         let Some(mascot) = &self.settings else {
             return;
         };
@@ -362,7 +358,7 @@ impl Habitat for MascotWindow {
             .change_or_start(middle, |flight| flight.leave(speed));
     }
 
-    fn hear(&mut self, event: &Event) {
+    pub(crate) fn hear(&mut self, event: &Event) {
         match event {
             Event::Settings(settings) => self.speech = settings.speech.clone(),
             Event::Offer(offer) if offer.server != self.server => {
@@ -388,7 +384,7 @@ impl Habitat for MascotWindow {
         }
     }
 
-    fn present(&mut self, present: Option<&Present>) {
+    pub(crate) fn present(&mut self, present: Option<&Present>) {
         let mut bubble = self.bubble.bind_mut();
         bubble.take_note(present.and_then(|present| present.note.as_ref()));
         // The agent's work can go on without a new message.
@@ -410,12 +406,12 @@ impl Habitat for MascotWindow {
         }
     }
 
-    fn light_up(&mut self, glow: Glow) {
-        self.bubble.bind_mut().take_over(glow.colour);
+    pub(crate) fn tint_bubble(&mut self, colour: Color) {
+        self.bubble.bind_mut().take_over(colour);
     }
 
     /// What the user has changed, once they are done with it, and the bubble they have closed.
-    fn requests(&mut self) -> Vec<Request> {
+    pub(crate) fn requests(&mut self) -> Vec<Request> {
         let mascot = self.change().map(|mascot| {
             Request::Change(match self.agent {
                 Some(agent) => Change::AgentPlace {

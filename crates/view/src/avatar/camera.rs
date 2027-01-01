@@ -9,7 +9,7 @@ pub const TURN: f32 = FRAC_PI_2;
 /// Where the front of the barrel is, in the size of Riggy, when it is all the way in or out. The slots in `riggy.blend` are cut for it.
 const FRONT: (f32, f32) = (0.36, 0.52);
 
-/// How far away is what Riggy looks at, in metres: its own pictures on the glass, the user in front of the screen, and the end of the room.
+/// How far away is what Riggy looks at, in metres: its own pictures on the glass, the user in front of the screen, and distant objects.
 pub const PICTURE: f32 = 0.13;
 pub const USER: f32 = 0.7;
 pub const FAR: f32 = 5.0;
@@ -98,7 +98,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_is_in_for_its_pictures_and_out_for_the_room() {
+    fn it_is_in_for_its_pictures_and_out_for_distant_objects() {
         assert!(Focus::on(PICTURE).abs() < 1e-6 && (Focus::on(FAR) - 1.0).abs() < 1e-6);
         assert!((0.4..0.5).contains(&Focus::on(USER)));
         assert_eq!((Focus::on(0.01), Focus::on(100.0)), (0.0, 1.0));

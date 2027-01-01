@@ -10,8 +10,8 @@ use riggy_domain::messages::Event;
 use riggy_domain::ports::{CoreLink, WindowManager};
 
 use super::SettingsPanel;
-use crate::habitat::{draw_at, window_number};
 use crate::start;
+use crate::window::{draw_at, window_number};
 
 const SIZE: Vector2i = Vector2i::new(1040, 760);
 const SMALLEST: Vector2i = Vector2i::new(760, 480);
@@ -44,7 +44,7 @@ impl INode for SettingsWindow {
             window.set_min_size(SMALLEST);
             window.set_size(SIZE);
             window.move_to_center();
-            // Lists and colours open inside the window, as on a monitor of the room.
+            // Lists and colours open inside the window.
             window.set_embedding_subwindows(true);
         }
         match start::settings_link() {
@@ -88,7 +88,7 @@ impl SettingsWindow {
     }
 
     fn come_to_front(&self) {
-        if let Some(window) = window_number() {
+        if let Some(window) = window_number(0) {
             self.manager.bring_forward(window);
         }
     }

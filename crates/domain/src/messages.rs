@@ -6,15 +6,14 @@ use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, HOLD_CODEX};
 use crate::language::Language;
-use crate::monitors::Content;
 use crate::packs::PackState;
 use crate::search::{PageState, Query};
 use crate::settings::{Change, Settings, View, WordChange, Words};
 use crate::skills::SkillOutline;
 use crate::speech::{Loudness, ServerState, Spoken, VoiceFiles};
 
-/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 and 5 relays still use the same MCP messages.
-pub const PROTOCOL: u32 = 6;
+/// Grows with every change that a client would misread. An agent's end of the connection keeps running while Riggy is updated, but it only passes lines on, so few changes concern it. Version 4 through 6 relays still use the same MCP messages.
+pub const PROTOCOL: u32 = 7;
 
 /// Who connects to the core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,10 +87,8 @@ pub enum Request {
     },
     /// Riggy says again what the agent of this Riggy has said last, or any agent, and shows its state again. The core answers as for [`Request::Say`].
     Repeat(Option<AgentProgram>),
-    /// The user wants to see Riggy elsewhere, or nowhere.
+    /// The user wants to show or hide all mascots.
     Show(View),
-    /// The user has closed Riggy's window, and wants to be left alone.
-    Sleep,
     /// The user wants to see how Riggy looks in this state, or while it is idle, until an agent speaks again. The core answers with [`Event::Trying`].
     Try(Option<AgentState>),
     /// Wake and show just this Riggy, keeping its current state.
@@ -168,9 +165,7 @@ pub enum Event {
     Shown(Vec<Present>),
     /// The figures that are awake, exist and should be seen in the selected view.
     Figures(Vec<AgentProgram>),
-    /// What the monitors of the room show, the large one first. Those that are left keep the pictures of the room.
-    Monitors(Vec<Content>),
-    /// All settings as they are now. If Riggy is not to be shown where this view shows it, the view takes its leave and quits, unless it is wanted again meanwhile.
+    /// All settings as they are now. If the mascots are hidden, the view takes its leave and quits, unless it is wanted again meanwhile.
     Settings(Box<Settings>),
     /// Which existing Riggies sleep; while all sleep the common voice and view are stopped.
     Asleep {
@@ -224,8 +219,6 @@ pub struct Offer {
     /// The VPNs that cannot be used, by their files, and why.
     #[serde(default)]
     pub vpn_faults: Vec<(String, String)>,
-    /// Builds for developers may have none.
-    pub has_room: bool,
     /// Riggy can make quieter what other programs play.
     pub can_dim: bool,
     pub servers: Servers,

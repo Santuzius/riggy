@@ -18,7 +18,7 @@ use crate::reading::{Failure, Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
 use crate::search::{AskFailure, Found, PageState, Query};
 use crate::settings::{
-    BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
+    BrowserSettings, Dimming, GraphicsCard, Settings, SpeechSettings, VoiceModel, WordChange, Words,
 };
 use crate::skills::Skill;
 use crate::speech::{Delivery, Loudness, ServerState, Utterance, VoiceFiles};
@@ -54,10 +54,8 @@ pub trait SettingsStore: Send + Sync {
 
 /// The program that shows Riggy.
 pub trait ViewProgram: Send + Sync {
-    /// Sees to it that it runs on this stage, or not at all. What it shows it learns from the core. Returns at once.
-    fn run(&self, stage: Option<Stage>);
-    /// Whether there is a room to show Riggy in. Builds for developers may have none.
-    fn has_room(&self) -> bool;
+    /// Sees to it that it runs on this graphics card, or not at all. What it shows it learns from the core. Returns at once.
+    fn run(&self, card: Option<GraphicsCard>);
     /// Opens the window with the settings, unless it is open. Returns at once.
     fn open_settings(&self);
 }

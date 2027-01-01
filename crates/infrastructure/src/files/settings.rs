@@ -192,7 +192,7 @@ mod tests {
                 ..VoiceSettings::default()
             },
         );
-        settings.view.shown = View::Window;
+        settings.view.shown = View::Off;
         let colours = AgentColours {
             holo_color: Some(Rgb(0x808DED)),
             paint_secondary: None,
@@ -229,25 +229,41 @@ mod tests {
     }
 
     #[test]
-    fn old_view_settings_keep_their_common_place_and_click_through() {
+    fn old_view_settings_keep_click_through_and_use_the_mascot() {
         let store = store("old-view");
         std::fs::create_dir_all(store.settings_file().parent().unwrap()).unwrap();
-        std::fs::write(
-            store.settings_file(),
-            "[view]\nshown = \"window\"\nclick_through = false\n",
-        )
-        .unwrap();
-        let mut settings = store.settings().unwrap();
-        for agent in AgentProgram::ALL {
-            assert_eq!(settings.view.shown_for(agent), View::Window);
-            assert!(!settings.view.click_through_for(agent));
+        for name in ["window", "room-wide", "room-tall"] {
+            std::fs::write(
+                store.settings_file(),
+                format!("[view]\nshown = \"{name}\"\nclick_through = false\n"),
+            )
+            .unwrap();
+            let settings = store.settings().unwrap();
+            for agent in AgentProgram::ALL {
+                assert_eq!(settings.view.shown_for(agent), View::Mascot);
+                assert!(!settings.view.click_through_for(agent));
+            }
         }
+        let mut settings = store.settings().unwrap();
         settings.view.show_for(AgentProgram::Codex, View::Off);
         settings
             .view
             .toggle_click_through_for(AgentProgram::ClaudeCode);
         store.keep(&settings).unwrap();
         assert_eq!(store.settings().unwrap().view, settings.view);
+    }
+
+    #[test]
+    fn the_old_room_section_is_ignored() {
+        let text =
+            "[view]\nshown = \"off\"\n[view.room]\nwidth = 1280\nheight = 720\nmaximised = true\n";
+        let settings = stored_settings(text, false).unwrap();
+        assert_eq!(settings.view.shown, View::Off);
+        assert!(
+            toml::Value::try_from(&settings).unwrap()["view"]
+                .get("room")
+                .is_none()
+        );
     }
 
     #[test]

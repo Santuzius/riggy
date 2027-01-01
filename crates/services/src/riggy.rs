@@ -17,7 +17,7 @@ use riggy_domain::ports::{
     SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload, Vpns,
 };
 use riggy_domain::rules;
-use riggy_domain::settings::{Settings, Stage, View, VoiceModel, WordChange};
+use riggy_domain::settings::{GraphicsCard, Settings, View, VoiceModel, WordChange};
 use riggy_domain::skills::Skill;
 use riggy_domain::speech::{ServerState, Spoken, Utterance};
 
@@ -82,12 +82,8 @@ pub struct Riggy {
     views: AtomicUsize,
     /// When a view was started, or asked for again.
     view_asked: Mutex<Option<Instant>>,
-    /// The place of the view that came last.
-    last_stage: Mutex<Option<Stage>>,
-    /// What a click on the tray icon brings back.
-    last_view: Mutex<View>,
-    /// When the settings were asked for in a room that may still be starting.
-    settings_asked: Mutex<Option<Instant>>,
+    /// The graphics card of the view that came last.
+    last_card: Mutex<Option<GraphicsCard>>,
     sessions: Mutex<Sessions>,
     audience: Arc<Audience>,
     speech: SpeechQueue,
@@ -103,7 +99,6 @@ impl Riggy {
                 ..Settings::default()
             }
         });
-        let settings = possible(settings, ports.view.as_ref());
         let set_up = settings.set_up;
         let mut sleep = Sleep::default();
         // Without either switch only a click could wake it.
@@ -128,7 +123,6 @@ impl Riggy {
             search_page: ports.search_page.keep(settings.search.page()),
             // Looked up with the first round.
             vpn_faults: Vec::new(),
-            has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
             wakes_codex: None,
@@ -138,7 +132,6 @@ impl Riggy {
             rules_trouble: Vec::new(),
         });
         let stored = Mutex::new(settings.clone());
-        let last_view = Mutex::new(shown_or_mascot(settings.view.shown));
         let settings = Arc::new(Mutex::new(settings));
         let audience = Arc::new(Audience::default());
         let speech = SpeechQueue::started(
@@ -169,14 +162,12 @@ impl Riggy {
             offer,
             views: AtomicUsize::new(0),
             view_asked: Mutex::default(),
-            last_stage: Mutex::default(),
-            last_view,
-            settings_asked: Mutex::default(),
+            last_card: Mutex::default(),
             sessions: Mutex::new(sessions),
             audience,
             speech,
         });
-        riggy.run_view(presence.stage);
+        riggy.run_view(presence.card);
         if !set_up {
             riggy.open_settings();
         }
@@ -189,19 +180,10 @@ impl Riggy {
         let sleep = self.sleep.lock().unwrap();
         let mut sessions = self.sessions.lock().unwrap();
         let presence = Presence::of(&settings, &sleep, &sessions);
-        let monitors = sessions.contents();
         self.views.fetch_add(1, Ordering::Relaxed);
-        *self.last_stage.lock().unwrap() = presence.stage;
-        sessions.appear(|session| presence.shows(&settings, &monitors, session));
-        let asked = self.settings_asked.lock().unwrap().take();
-        let is_late = presence.stage.is_some_and(|stage| stage.in_room)
-            && asked.is_some_and(|since| since.elapsed() < VIEW_START);
-        self.joined(
-            &settings,
-            &sessions,
-            presence,
-            is_late.then_some(Event::OpenSettings),
-        )
+        *self.last_card.lock().unwrap() = presence.card;
+        sessions.appear(|session| presence.shows(session));
+        self.joined(&settings, &sessions, presence)
     }
 
     /// The events for a window with the settings alone, which counts as no view.
@@ -210,18 +192,17 @@ impl Riggy {
         let sleep = self.sleep.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
         let presence = Presence::of(&settings, &sleep, &sessions);
-        self.joined(&settings, &sessions, presence, None)
+        self.joined(&settings, &sessions, presence)
     }
 
-    /// The present state, then what else there is to tell.
+    /// The present state for a new view or settings window.
     fn joined(
         &self,
         settings: &Settings,
         sessions: &Sessions,
         presence: Presence,
-        more: Option<Event>,
     ) -> Receiver<Event> {
-        let mut present = vec![
+        self.audience.joined(vec![
             Event::Settings(Box::new(settings.clone())),
             Event::Asleep {
                 all: presence.asleep,
@@ -230,11 +211,8 @@ impl Riggy {
             Event::Words(self.store.words(settings.speech.model)),
             Event::Offer(Box::new(self.offer.lock().unwrap().clone())),
             Event::Shown(sessions.programs()),
-            Event::Monitors(sessions.contents()),
             Event::Figures(presence.figures),
-        ];
-        present.extend(more);
-        self.audience.joined(present)
+        ])
     }
 
     /// A view has gone. The settings stay: it may have crashed, or the user logs out.
@@ -248,17 +226,17 @@ impl Riggy {
         let sleep = self.sleep.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
         let presence = Presence::of(&settings, &sleep, &sessions);
-        presence.figures.contains(&agent) && self.is_in_sight(presence.stage)
+        presence.figures.contains(&agent) && self.is_in_sight(presence.card)
     }
 
     /// A departing view does not count while its replacement still starts.
-    fn is_in_sight(&self, stage: Option<Stage>) -> bool {
-        stage.is_some()
+    fn is_in_sight(&self, card: Option<GraphicsCard>) -> bool {
+        card.is_some()
             && self.views.load(Ordering::Relaxed) > 0
-            && *self.last_stage.lock().unwrap() == stage
+            && *self.last_card.lock().unwrap() == card
     }
 
-    /// Shows every Riggy there, also if its view has crashed meanwhile.
+    /// Shows or hides every mascot, also if the view has crashed meanwhile.
     pub fn show(&self, view: View) {
         self.update(true, true, |settings, sleep, _| {
             settings.view.show_all(view);
@@ -268,19 +246,19 @@ impl Riggy {
         });
     }
 
-    /// Chooses the place from one Riggy's tray menu.
+    /// Shows or hides the mascot from its tray menu.
     pub fn show_for(&self, agent: AgentProgram, view: View) {
         self.update(true, view != View::Off, |settings, sleep, _| {
-            settings.view.choose_for(agent, view);
+            settings.view.show_for(agent, view);
             if view != View::Off {
                 sleep.wake(agent);
             }
         });
     }
 
-    fn run_view(&self, stage: Option<Stage>) {
-        *self.view_asked.lock().unwrap() = stage.map(|_| Instant::now());
-        self.view.run(stage);
+    fn run_view(&self, card: Option<GraphicsCard>) {
+        *self.view_asked.lock().unwrap() = card.map(|_| Instant::now());
+        self.view.run(card);
     }
 
     /// Puts just this Riggy away, or brings it back with a click.
@@ -296,19 +274,9 @@ impl Riggy {
                 sleep.wake(agent);
                 if !has_voice && !wants_view {
                     // With both switched off a click would do nothing.
-                    settings
-                        .view
-                        .show_for(agent, *self.last_view.lock().unwrap());
+                    settings.view.show_for(agent, View::Mascot);
                 }
             }
-        });
-    }
-
-    /// Every Riggy falls silent and goes until something wakes it. The settings stay.
-    pub fn fall_asleep(&self) {
-        self.update(false, false, |_, sleep, sessions| {
-            sleep.sleep_all();
-            sessions.put_away_calls();
         });
     }
 
@@ -342,12 +310,7 @@ impl Riggy {
     ) {
         sessions.call(agent);
         sleep.wake(agent);
-        let place = if settings.view.shown == View::Off {
-            *self.last_view.lock().unwrap()
-        } else {
-            settings.view.shown
-        };
-        settings.view.show_for(agent, place);
+        settings.view.show_for(agent, View::Mascot);
     }
 
     pub fn appear(&self, agent: AgentProgram) {
@@ -363,19 +326,12 @@ impl Riggy {
         });
     }
 
-    /// Shows the settings: on their monitor if Riggy is shown in the room, otherwise in a window.
+    /// Shows the settings window.
     pub fn open_settings(&self) {
         // A window that is open already comes to the front.
         self.audience.tell(&Event::OpenSettings);
         self.tell_words(self.settings().speech.model);
-        let view = self.in_effect().view;
-        if view.shown.is_room() {
-            *self.settings_asked.lock().unwrap() = Some(Instant::now());
-            // It may have crashed meanwhile.
-            self.run_view(view.stage());
-        } else {
-            self.view.open_settings();
-        }
+        self.view.open_settings();
     }
 
     /// Whether there is a browser for the agents that the user can look at.
@@ -454,11 +410,6 @@ impl Riggy {
         self.change_offer(|offer| offer.wakes_codex = self.agents.is_codex_held(&command));
     }
 
-    /// Whether the user can choose a room.
-    pub fn has_room(&self) -> bool {
-        self.view.has_room()
-    }
-
     /// The agent Riggy works for now, or worked for last.
     pub fn present(&self) -> Option<AgentSession> {
         let present = self.sessions.lock().unwrap().present();
@@ -482,14 +433,6 @@ impl Riggy {
     /// How agents start its MCP servers.
     pub fn servers(&self) -> Servers {
         self.offer.lock().unwrap().servers.clone()
-    }
-
-    /// The common settings as they count for the processes.
-    fn in_effect(&self) -> Settings {
-        let settings = self.settings.lock().unwrap();
-        let sleep = self.sleep.lock().unwrap();
-        let sessions = self.sessions.lock().unwrap();
-        Presence::of(&settings, &sleep, &sessions).in_effect(&settings)
     }
 
     /// Changes the settings, keeps them and acts on them.
@@ -568,7 +511,6 @@ impl Riggy {
             offer.search = self.search.state();
             offer.plugins = self.plugins.state();
             offer.reader = self.reader.state();
-            offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
             offer.wakes_codex = self.agents.is_codex_held(&offer.servers.holding_codex());
         });
@@ -709,11 +651,9 @@ impl Riggy {
         let before = settings.clone();
         let old = Presence::of(&before, &sleep, &sessions);
         let old_programs = sessions.programs();
-        let old_monitors = sessions.contents();
         change(&mut settings, &mut sleep, &mut sessions);
 
         if *settings != before {
-            *settings = possible(std::mem::take(&mut *settings), self.view.as_ref());
             if keep_settings && *settings != before {
                 self.keep(&settings);
             }
@@ -728,16 +668,12 @@ impl Riggy {
             }
             self.server.adapt(&effective.speech);
         }
-        let monitors = sessions.contents();
-        if self.is_in_sight(now.stage) {
-            sessions.see(|session| now.shows(&settings, &monitors, session));
+        if self.is_in_sight(now.card) {
+            sessions.see(|session| now.shows(session));
         }
         let programs = sessions.programs();
         if programs != old_programs {
             self.audience.tell(&Event::Shown(programs));
-        }
-        if monitors != old_monitors {
-            self.audience.tell(&Event::Monitors(monitors));
         }
         if now.figures != old.figures {
             self.audience.tell(&Event::Figures(now.figures));
@@ -748,10 +684,9 @@ impl Riggy {
                 programs: now.sleeping,
             });
         }
-        if now.stage != old.stage
-            || (retry_view && now.stage.is_some() && !self.is_in_sight(now.stage))
+        if now.card != old.card || (retry_view && now.card.is_some() && !self.is_in_sight(now.card))
         {
-            self.run_view(now.stage);
+            self.run_view(now.card);
         }
     }
 
@@ -760,13 +695,6 @@ impl Riggy {
             .tell(&Event::Settings(Box::new(settings.clone())));
         if settings.speech.model != before.speech.model {
             self.tell_words(settings.speech.model);
-        }
-        if settings.view.shown != before.view.shown {
-            *self.last_view.lock().unwrap() = if settings.view.shown == View::Off {
-                before.view.shown
-            } else {
-                settings.view.shown
-            };
         }
         if settings.start.at_login != before.start.at_login
             && let Err(err) = self.autostart.set(settings.start.at_login)
@@ -894,12 +822,11 @@ impl Riggy {
         let sessions = self.sessions.lock().unwrap();
         let presence = Presence::of(&settings, &sleep, &sessions);
         let asked = *self.view_asked.lock().unwrap();
-        (self.is_in_sight(presence.stage)
-            || asked.is_some_and(|since| since.elapsed() < VIEW_START))
+        (self.is_in_sight(presence.card) || asked.is_some_and(|since| since.elapsed() < VIEW_START))
             && presence
                 .in_effect(&settings)
                 .show_texts(&self.server.state())
-            && presence.shows(&settings, &sessions.contents(), session)
+            && presence.shows(session)
     }
 
     fn speak(
@@ -986,22 +913,6 @@ impl fmt::Display for Silence {
             Self::NoWord => f.write_str("There is no word in the text."),
             Self::NothingYet => f.write_str("Nothing has been said since Riggy was started."),
         }
-    }
-}
-
-/// The settings, with the mascot instead of a room that is not there.
-fn possible(mut settings: Settings, view: &dyn ViewProgram) -> Settings {
-    if settings.view.shown.is_room() && !view.has_room() {
-        settings.view.shown = View::Mascot;
-    }
-    settings
-}
-
-fn shown_or_mascot(view: View) -> View {
-    if view == View::Off {
-        View::Mascot
-    } else {
-        view
     }
 }
 
@@ -1648,13 +1559,12 @@ mod tests {
         assert_eq!(shown(&events), Some((AgentState::Question, false)));
         // Without a voice it can still be read.
         riggy.change_settings(|settings| settings.speech.on = false);
-        riggy.show(View::Window);
         events.try_iter().for_each(drop);
         assert!(riggy.repeat(None).is_ok());
         assert_eq!(shown(&events), Some((AgentState::Question, false)));
         riggy.show(View::Off);
         assert_eq!(riggy.repeat(None).unwrap_err(), Silence::Off);
-        riggy.fall_asleep();
+        put_to_sleep(&riggy);
         assert_eq!(riggy.repeat(None).unwrap_err(), Silence::Asleep);
     }
 
@@ -1677,8 +1587,6 @@ mod tests {
         *server.state.lock().unwrap() = ServerState::Failed("the model is missing".into());
         assert_eq!(answer("Hi"), Answer::Delivered);
         riggy.change_settings(|settings| settings.speech.on = false);
-        assert_eq!(answer("Hi"), Answer::Delivered);
-        choose(View::Window, Bubbles::Never);
         assert_eq!(answer("Hi"), Answer::Delivered);
         // Neither.
         choose(View::Mascot, Bubbles::Never);
@@ -1710,14 +1618,13 @@ mod tests {
             ..
         } = scene(false);
         assert_eq!(view.last(), Some(true));
-        riggy.show(View::Window);
         let events = riggy.view_joined();
         riggy.toggle_sleep(AgentProgram::ClaudeCode);
         assert_eq!(view.last(), Some(false));
         assert_eq!(riggy.server_state(), ServerState::Off);
         assert!(!riggy.seen(AgentProgram::ClaudeCode));
         // The settings stay.
-        assert_eq!(store.settings.lock().unwrap().view.shown, View::Window);
+        assert_eq!(store.settings.lock().unwrap().view.shown, View::Mascot);
         assert!(store.settings.lock().unwrap().speech.on);
         let slept = |event| matches!(event, Event::Asleep { all: true, .. });
         assert!(events.try_iter().any(slept));
@@ -1732,10 +1639,10 @@ mod tests {
         riggy.toggle_sleep(AgentProgram::ClaudeCode);
         assert_eq!(riggy.server_state(), ServerState::Ready);
         assert_eq!(riggy.settings().view.shown, View::Off);
-        // If nothing is switched on, or the voice does not work, a click brings the last view.
+        // If nothing is switched on, or the voice does not work, a click brings the mascot back.
         *server.state.lock().unwrap() = ServerState::Failed("the model is missing".into());
         riggy.toggle_sleep(AgentProgram::ClaudeCode);
-        assert_eq!(riggy.settings().view.shown, View::Window);
+        assert_eq!(riggy.settings().view.shown, View::Mascot);
     }
 
     #[test]
@@ -1768,11 +1675,18 @@ mod tests {
         }
     }
 
+    fn put_to_sleep(riggy: &Riggy) {
+        riggy.update(false, false, |_, sleep, sessions| {
+            sleep.sleep_all();
+            sessions.put_away_calls();
+        });
+    }
+
     #[test]
     fn what_the_user_switches_on_wakes_riggy() {
         let Scene { riggy, .. } = scene(false);
         let is_awake_after = |change: fn(&mut Settings)| {
-            riggy.fall_asleep();
+            put_to_sleep(&riggy);
             riggy.change_settings(change);
             !riggy.is_asleep(AgentProgram::ClaudeCode)
         };
@@ -1781,10 +1695,10 @@ mod tests {
         assert!(!is_awake_after(|settings| settings.speech.voice.tempo = 1.5));
         assert!(!is_awake_after(|settings| settings.view.shown = View::Off));
         assert!(is_awake_after(|settings| settings.view.shown = View::Mascot));
-        riggy.fall_asleep();
+        put_to_sleep(&riggy);
         riggy.show(View::Mascot);
         assert!(!riggy.is_asleep(AgentProgram::ClaudeCode));
-        riggy.fall_asleep();
+        put_to_sleep(&riggy);
         assert_eq!(
             riggy.say("Hi", Language::English).err(),
             Some(Silence::Asleep)
@@ -1947,7 +1861,7 @@ mod tests {
         riggy.change_settings(|settings| settings.speech.on = false);
         riggy.change_settings(|settings| settings.speech.on = true);
         assert!(riggy.is_asleep(AgentProgram::ClaudeCode));
-        riggy.fall_asleep();
+        put_to_sleep(&riggy);
         riggy.change_settings(|settings| settings.speech.on = false);
         riggy.change_settings(|settings| settings.speech.on = true);
         assert_eq!(figures(&riggy), AgentProgram::ALL);
@@ -2063,16 +1977,6 @@ mod tests {
     }
 
     #[test]
-    fn the_room_can_repeat_a_departed_agents_message_without_the_voice() {
-        let Scene { riggy, .. } = scene(false);
-        riggy.show(View::Window);
-        riggy.change_settings(|settings| settings.speech.on = false);
-        riggy.spoke(&codex(), message("Read this again"));
-        riggy.left(codex().id);
-        assert!(riggy.repeat(None).is_ok());
-    }
-
-    #[test]
     fn a_named_appearance_can_share_the_desktop_with_an_unnamed_trial() {
         let Scene { riggy, .. } = scene(false);
         riggy.try_out(Some(AgentState::Plan));
@@ -2088,39 +1992,7 @@ mod tests {
     }
 
     #[test]
-    fn room_monitors_keep_hidden_and_sleeping_programs_readable() {
-        let Scene { riggy, .. } = scene(false);
-        let first = AgentProgram::ClaudeCode;
-        let codex = codex();
-        let claude = caller(first, 2);
-        riggy.change_settings(|settings| {
-            settings.speech.on = false;
-            settings.start.with_agent = false;
-        });
-        riggy.show_for(first, View::Off);
-        assert_eq!(
-            riggy.spoke(&claude, message("Hidden at the desktop")),
-            Answer::NotDelivered(None)
-        );
-        riggy.spoke(&codex, message("Visible at the desktop"));
-        riggy.show_for(AgentProgram::Codex, View::Window);
-        let _events = riggy.view_joined();
-        assert!(!riggy.seen(first));
-        assert_eq!(
-            riggy.spoke(&claude, message("Visible on the monitor")),
-            Answer::Delivered
-        );
-        riggy.show_for(first, View::Window);
-        riggy.toggle_sleep(AgentProgram::Codex);
-        assert_eq!(figures(&riggy), [first]);
-        assert_eq!(
-            riggy.spoke(&codex, message("Still visible on the monitor")),
-            Answer::Delivered
-        );
-    }
-
-    #[test]
-    fn another_place_shows_only_what_the_user_has_not_seen() {
+    fn a_new_view_shows_only_what_the_user_has_not_seen() {
         let Scene { riggy, .. } = scene(false);
         let is_known = |events: Receiver<Event>| {
             let mut shown = events.try_iter().filter_map(|event| match event {
@@ -2141,52 +2013,38 @@ mod tests {
         };
         ask("Before any view");
         assert_eq!(is_known(riggy.view_joined()), Some(false));
-        riggy.show(View::Window);
-        assert_eq!(is_known(riggy.view_joined()), Some(true));
+        riggy.change_settings(|settings| settings.view.mascot.card = GraphicsCard::Strongest);
+        ask("While the replacement starts");
         riggy.view_left();
-        riggy.show(View::Mascot);
-        // The room takes its leave, the mascot still starts.
-        ask("In between");
         assert_eq!(is_known(riggy.view_joined()), Some(false));
-        riggy.view_left();
         ask("In sight");
-        riggy.show(View::Window);
+        riggy.view_left();
         assert_eq!(is_known(riggy.view_joined()), Some(true));
+        riggy.view_left();
     }
 
     #[test]
-    fn the_settings_open_in_the_room_or_in_a_window() {
+    fn the_settings_open_in_a_window_and_an_open_window_comes_to_the_front() {
         let Scene { riggy, view, .. } = scene(false);
-        let opened = || view.2.load(Ordering::Relaxed);
+        let opened = || view.1.load(Ordering::Relaxed);
         riggy.open_settings();
         assert_eq!(opened(), 1);
-        riggy.show(View::Window);
-        let asked = |events: &Receiver<Event>| {
-            let asked = events
-                .try_iter()
-                .filter(|event| *event == Event::OpenSettings);
-            asked.count()
-        };
-        // The room is still starting.
+        let events = riggy.settings_joined();
         riggy.open_settings();
-        let events = riggy.view_joined();
-        assert_eq!(asked(&events), 1);
-        assert_eq!(asked(&riggy.view_joined()), 0);
-        riggy.open_settings();
-        assert_eq!(asked(&events), 1);
-        assert_eq!(opened(), 1);
+        assert!(events.try_iter().any(|event| event == Event::OpenSettings));
+        assert_eq!(opened(), 2);
     }
 
     #[test]
     fn the_setup_opens_until_the_user_has_finished_it() {
         let store = Arc::new(FakeStore::default());
         let first = started(store.clone(), false, false);
-        assert_eq!(first.view.2.load(Ordering::Relaxed), 1);
+        assert_eq!(first.view.1.load(Ordering::Relaxed), 1);
         first
             .riggy
             .change_settings(|settings| settings.set_up = true);
         let second = started(store, false, false);
-        assert_eq!(second.view.2.load(Ordering::Relaxed), 0);
+        assert_eq!(second.view.1.load(Ordering::Relaxed), 0);
     }
 
     #[test]
@@ -2347,19 +2205,6 @@ mod tests {
         let said = server.said.lock().unwrap();
         let texts: Vec<&str> = said.iter().map(|said| said.text.as_str()).collect();
         assert_eq!(texts, ["Gaizehals.", "Geizhals."]);
-    }
-
-    #[test]
-    fn without_a_room_the_mascot_is_shown() {
-        let Scene {
-            riggy, store, view, ..
-        } = scene(false);
-        view.take_room_away();
-        riggy.show(View::Window);
-        assert_eq!(riggy.settings().view.shown, View::Mascot);
-        store.settings.lock().unwrap().view.shown = View::Window;
-        riggy.read_settings();
-        assert_eq!(riggy.settings().view.shown, View::Mascot);
     }
 
     #[test]

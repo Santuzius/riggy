@@ -19,18 +19,15 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 2. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
 	- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 	- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans).
-3. [ ] **The room goes** for now: it costs much work and makes little easier.
-	- [ ] Out of code, build, settings, tray and documents. The AppImage gets about half as large.
-	- [ ] The mascots on the desktop and in the settings window stay as they are.
-4. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-5. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+3. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
+4. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-6. [ ] **Pre-release** with the window, after the user's approval
+5. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
@@ -95,7 +92,7 @@ In descending priority; most of it appears in the common window.
 
 Priority open: a reduced Android version, with remote control of the Riggy on the desktop.
 
-Only if the room comes back (branch `archive/room`):
+Only if the room comes back:
 
 - The Riggy of the third agent in a square on the console monitor, as in a video call; a planet in the corner of the window bay; any program on a monitor, for example from the virtual desktop
 - ["Neon Room" by heimerdinger](https://www.renderhub.com/heimerdinger/neon-room) as a second one. What has to be done to it is in the last full version of this page, linked above.
@@ -109,6 +106,7 @@ Engine and processes; the details are in [Architecture](architecture.md):
 - **The tools run in the core**, once for all agents: one search engine, one reader, one browser, one pause per domain.
 - **Godot 4.7** with the Mobile renderer, for the settings too; **Rust** through godot-rust, no GDScript. Android support of godot-rust is experimental.
 - **X11 mode** (Xwayland) for the mascots: in Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)).
+- **No room for now** (user, 2027-01-01): it cost much work and made little easier. It may come back; branch `archive/room` and tag `room-2027-01` keep it.
 - **The avatar is in this repository** under CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so it is never encrypted. Raw files whose licence forbids passing them on never come into it.
 
 Search, pages and VPN:

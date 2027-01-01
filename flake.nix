@@ -48,17 +48,6 @@
           # The linker that comes with Rust does not record where the libraries of Nix are, so the programs would not find libstdc++.
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-Clinker-features=-lld";
         };
-
-        # For scripts/build-room.sh.
-        room = pkgs.mkShell {
-          packages = [
-            pkgs.blender
-            pkgs.godot_4
-            pkgs.openimagedenoise
-            pkgs.unzip
-          ];
-          RIGGY_ROOM_SHELL = 1;
-        };
       };
     };
 }

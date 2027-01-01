@@ -1,4 +1,4 @@
-//! The lights around an avatar that is in no room: on the desktop and in the settings.
+//! The lights around an avatar on the desktop and in the settings.
 
 use godot::classes::{INode3D, Node3D, StyleBoxFlat, WorldEnvironment};
 use godot::prelude::*;

@@ -1,4 +1,4 @@
-//! The colours of everything that is there to be read: the bubble, the settings and the monitors. They are in `godot/themes/`, one file per scheme, which differ in nothing but colours.
+//! The colours of everything that is there to be read: the bubble and the settings. They are in `godot/themes/`, one file per scheme, which differ in nothing but colours.
 
 use godot::classes::Theme;
 use godot::prelude::*;

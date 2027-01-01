@@ -23,8 +23,8 @@ use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::agents::UsersAgentFiles;
+use riggy_infrastructure::files::folders;
 use riggy_infrastructure::files::settings::SettingsFiles;
-use riggy_infrastructure::files::{folders, rooms};
 use riggy_infrastructure::packs::Pack;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::child;
@@ -152,7 +152,6 @@ fn core(asleep: bool) -> Outcome {
             view: Box::new(GodotView::new(
                 std::env::var_os("RIGGY_VIEW")
                     .map_or_else(|| child::own_program("riggy-view"), Into::into),
-                rooms::own_room(),
             )),
             autostart: Box::new(AutostartEntry::new(
                 folders::config().join("autostart"),

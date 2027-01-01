@@ -14,7 +14,6 @@ use godot::prelude::{Color, Vector2};
 use riggy_domain::agent::Present;
 use riggy_domain::look::Look;
 
-pub use self::lights::{Lights, SideLights};
 pub use self::mood::Act;
 pub use self::performance::Performance;
 pub use self::studio::{Studio, light_of};
@@ -56,14 +55,6 @@ impl Travel {
     }
 }
 
-/// The light an avatar gives off to what is around it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Glow {
-    pub colour: Color,
-    /// 1 is its usual light.
-    pub strength: f32,
-}
-
 pub trait AvatarRig {
     /// Behaves as fits what the agent does; `None` without an agent.
     fn work_for(&mut self, agent: Option<&Present>);
@@ -84,5 +75,5 @@ pub trait AvatarRig {
     fn dress(&mut self, look: &Look);
     /// This much light is around it from now on; 1 is that of a white screen.
     fn see_light(&mut self, amount: f32);
-    fn glow(&self) -> Glow;
+    fn hologram_colour(&self) -> Color;
 }

@@ -1,4 +1,4 @@
-//! The settings for the user: a menu of pages, shown on a monitor of the room or in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame is in `godot/settings/`, its style in `godot/themes/`.
+//! The settings for the user: a menu of pages, shown in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame is in `godot/settings/`, its style in `godot/themes/`.
 
 mod desk;
 mod entries;

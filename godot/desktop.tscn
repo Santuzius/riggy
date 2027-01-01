@@ -2,9 +2,9 @@
 
 [ext_resource type="PackedScene" path="res://mascot.tscn" id="mascot"]
 
-[node name="Stage" type="Stage" node_paths=PackedStringArray("avatar", "habitat")]
+[node name="Stage" type="Stage" node_paths=PackedStringArray("avatar", "mascot")]
 avatar = NodePath("Desktop/Riggy")
-habitat = NodePath("Desktop/Mascot")
+mascot = NodePath("Desktop/Mascot")
 desktop_mascot = ExtResource("mascot")
 
 [node name="Desktop" parent="." instance=ExtResource("mascot")]

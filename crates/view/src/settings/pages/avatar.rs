@@ -9,7 +9,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Light");
     page.colour(
         "Hologram",
-        "The colour of Claude Code’s mascot, including its body lights and bubble. Also used in the room and tray",
+        "The colour of Claude Code’s mascot, including its body lights and bubble. Also used in the tray",
         |s| &mut s.view.look.holo_color,
     );
     let up_to = |to| Scale {

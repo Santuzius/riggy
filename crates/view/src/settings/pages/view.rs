@@ -6,12 +6,7 @@ use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotPlace, Mascot
 use crate::settings::rows::{Page, Scale, SharedDesk};
 use crate::start;
 
-/// Builds for developers may have no room.
-const VIEWS: [(&str, View); 3] = [
-    ("Nowhere", View::Off),
-    ("On the desktop", View::Mascot),
-    ("In its room", View::Window),
-];
+const VIEWS: [(&str, View); 2] = [("Nowhere", View::Off), ("On the desktop", View::Mascot)];
 const CARDS: [(&str, GraphicsCard); 2] = [
     ("The power-saving one", GraphicsCard::PowerSaving),
     ("The strongest one", GraphicsCard::Strongest),
@@ -40,7 +35,7 @@ pub fn page(desk: SharedDesk) -> Page {
     place(&mut page);
     page.choice(
         "Colours",
-        "Of the text bubbles, the settings and the monitors in the room",
+        "Of the text bubbles and the settings",
         &COLOURS,
         |s| &mut s.view.colors,
     );
@@ -193,15 +188,10 @@ fn further(page: &mut Page, agent: AgentProgram) {
 
 pub(super) fn place(page: &mut Page) {
     page.group("Riggy is shown");
-    let mut place = page.choice(
+    page.choice(
         "Place",
         "Changes the place for all Riggies. Use the tray icons to show or hide each Riggy",
         &VIEWS,
         |s| &mut s.view.shown,
     );
-    page.keep_fresh(move |desk| {
-        for (number, (_, view)) in VIEWS.iter().enumerate() {
-            place.set_item_disabled(number as i32, view.is_room() && !desk.offer().has_room);
-        }
-    });
 }

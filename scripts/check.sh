@@ -22,11 +22,10 @@ extension_list() {
     [ -e godot/.godot/extension_list.cfg ] || echo "res://riggy.gdextension" >godot/.godot/extension_list.cfg
 }
 
-# Without a core a scene loads and closes again. The room for tests stands for all rooms, since the real one is not part of the source code.
+# Without a core a scene loads and closes again.
 scenes() {
     export RIGGY_SOCKET=/nonexistent
     extension_list && godot_without_errors --import && godot_without_errors --quit-after 100 \
-        && RIGGY_ROOM=res://rooms/test_room.tscn godot_without_errors --quit-after 100 \
         && RIGGY_SETTINGS=1 godot_without_errors --quit-after 100
 }
 

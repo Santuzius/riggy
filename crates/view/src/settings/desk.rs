@@ -53,7 +53,6 @@ impl Default for Desk {
                 reader: PackState::default(),
                 search_page: PageState::default(),
                 vpn_faults: Vec::new(),
-                has_room: false,
                 can_dim: false,
                 servers: Servers::default(),
                 wakes_codex: None,

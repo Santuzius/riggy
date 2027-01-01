@@ -1,4 +1,4 @@
-//! Riggy next to its colours. The user can turn it with the right mouse button, as on the desktop and in the room.
+//! Riggy next to its colours. The user can turn it with the right mouse button, as on the desktop.
 
 use godot::classes::{
     ISubViewportContainer, InputEvent, InputEventMouseButton, InputEventMouseMotion,

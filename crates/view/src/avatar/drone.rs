@@ -14,7 +14,7 @@ use crate::avatar::iris::Iris;
 use crate::avatar::lids::{self, Lid};
 use crate::avatar::mood::Mood;
 use crate::avatar::sway::Sway;
-use crate::avatar::{Act, AvatarRig, Glow, Noticed, Travel};
+use crate::avatar::{Act, AvatarRig, Noticed, Travel};
 use crate::hologram::pictures::{Picture, signs};
 use crate::hologram::{Hologram, Shown, projection};
 use crate::motion::{Glide, eased};
@@ -317,12 +317,9 @@ impl AvatarRig for Drone {
         self.light = amount;
     }
 
-    fn glow(&self) -> Glow {
+    fn hologram_colour(&self) -> Color {
         let [red, green, blue] = self.look.holo_color.channels();
-        Glow {
-            colour: Color::from_rgb(red, green, blue),
-            strength: self.hologram_strength(),
-        }
+        Color::from_rgb(red, green, blue)
     }
 }
 

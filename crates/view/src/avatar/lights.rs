@@ -40,14 +40,6 @@ impl Lights {
             environment.set_ambient_light_energy(*energy * strength);
         }
     }
-
-    /// Lets them shine on this layer alone, through everything that is on others.
-    pub fn aim_at_layer(&mut self, layer: u32) {
-        for (light, _) in &mut self.lights {
-            light.set_cull_mask(layer);
-            light.set_shadow_caster_mask(layer);
-        }
-    }
 }
 
 /// How fast the light from the sides follows what is there.
@@ -98,13 +90,6 @@ impl SideLights {
                 light.set_color(Color::from_rgb(r, g, b).linear_to_srgb());
                 light.set_param(Param::ENERGY, *energy * strongest);
             }
-        }
-    }
-
-    /// Lets them shine on this layer alone.
-    pub fn aim_at_layer(&mut self, layer: u32) {
-        for (light, _) in &mut self.lights {
-            light.set_cull_mask(layer);
         }
     }
 }

@@ -21,12 +21,7 @@ use riggy_services::Riggy;
 
 use icon::{FULL, Icons, TrayState};
 
-/// The room comes last.
-const VIEWS: [(&str, View); 3] = [
-    ("Off", View::Off),
-    ("Mascot on the desktop", View::Mascot),
-    ("Window", View::Window),
-];
+const VIEWS: [(&str, View); 2] = [("Off", View::Off), ("Mascot on the desktop", View::Mascot)];
 /// How often the tray looks for changes to the panel and for changes without an event.
 const WATCH: Duration = Duration::from_secs(2);
 /// Limit pixmap updates while following the voice.
@@ -73,7 +68,7 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
             while levels.front().is_some_and(|moment| moment.at <= heard_at) {
                 level = levels.pop_front().unwrap().level;
             }
-            // The desktop mascots and the shared room already show the voice.
+            // The desktop mascots already show the voice.
             let desired = if riggy.seen(program) {
                 FULL
             } else {
@@ -112,7 +107,6 @@ pub fn run(riggy: &Arc<Riggy>, desktop: &dyn Desktop, quit: fn()) {
             Ok(
                 Event::Settings(_)
                 | Event::Shown(_)
-                | Event::Monitors(_)
                 | Event::Figures(_)
                 | Event::Asleep { .. }
                 | Event::Offer(_),
@@ -306,9 +300,7 @@ fn submenu(label: &str, submenu: Vec<MenuItem<RiggyTray>>) -> MenuItem<RiggyTray
     .into()
 }
 
-/// The views to choose from. Without a room there are only those before it.
-fn views(shown: View, has_room: bool) -> MenuItem<RiggyTray> {
-    let offered = VIEWS.iter().filter(|(_, view)| has_room || !view.is_room());
+fn views(shown: View) -> MenuItem<RiggyTray> {
     RadioGroup {
         selected: VIEWS
             .iter()
@@ -317,7 +309,8 @@ fn views(shown: View, has_room: bool) -> MenuItem<RiggyTray> {
         select: Box::new(|tray: &mut RiggyTray, chosen| {
             tray.riggy.show_for(tray.program, VIEWS[chosen].1)
         }),
-        options: offered
+        options: VIEWS
+            .iter()
             .map(|(label, _)| RadioItem {
                 label: (*label).into(),
                 ..Default::default()
@@ -378,13 +371,7 @@ impl ksni::Tray for RiggyTray {
             }
             .into(),
             MenuItem::Separator,
-            submenu(
-                "View",
-                vec![views(
-                    settings.view.shown_for(self.program),
-                    self.riggy.has_room(),
-                )],
-            ),
+            submenu("View", vec![views(settings.view.shown_for(self.program))]),
             CheckmarkItem {
                 label: "Click-through".into(),
                 checked: settings.view.click_through_for(self.program),

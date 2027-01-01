@@ -313,7 +313,6 @@ fn serve_view(
     while let Some(request) = next_request(&mut requests)? {
         match request {
             Request::Show(view) => riggy.show(view),
-            Request::Sleep => riggy.fall_asleep(),
             Request::Change(change) => riggy.change_settings(|settings| change.apply(settings)),
             Request::Dismiss(text) => riggy.dismiss(&text),
             Request::Word(change) => riggy.change_word(&change),
@@ -365,9 +364,9 @@ fn hello(line: &str) -> Result<(Client, Vec<u32>), String> {
         .ok()
         .and_then(|request| request["hello"]["protocol"].as_u64());
     match (version, serde_json::from_str(line)) {
-        // Running 0.14 and 0.15 relays only pass MCP lines. They never read the changed events.
+        // Older relays only pass MCP lines. They never read the changed events.
         (
-            Some(4 | 5),
+            Some(4..=6),
             Ok(Request::Hello {
                 client: client @ Client::Agent(_),
                 ancestors,
@@ -397,20 +396,22 @@ mod tests {
 
     #[test]
     fn clients_of_another_version_learn_why_they_are_refused() {
-        let browsing = r#"{"hello":{"protocol":5,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
-        let known = (Client::Agent(McpServer::Browsing), vec![7]);
-        assert_eq!(hello(browsing), Ok(known.clone()));
-        let relay = r#"{"hello":{"protocol":4,"client":{"agent":"browsing"},"ancestors":[7]}}"#;
-        assert_eq!(hello(relay), Ok(known));
-        let view = r#"{"hello":{"protocol":4,"client":"view"}}"#;
-        assert!(hello(view).unwrap_err().contains("version 6"));
-        let previous_view = r#"{"hello":{"protocol":5,"client":"view"}}"#;
-        assert!(hello(previous_view).unwrap_err().contains("version 6"));
-        let current_view = r#"{"hello":{"protocol":6,"client":"view"}}"#;
+        for protocol in 4..=6 {
+            let relay = format!(
+                r#"{{"hello":{{"protocol":{protocol},"client":{{"agent":"browsing"}},"ancestors":[7]}}}}"#
+            );
+            assert_eq!(
+                hello(&relay),
+                Ok((Client::Agent(McpServer::Browsing), vec![7]))
+            );
+            let view = format!(r#"{{"hello":{{"protocol":{protocol},"client":"view"}}}}"#);
+            assert!(hello(&view).unwrap_err().contains("version 7"));
+        }
+        let current_view = r#"{"hello":{"protocol":7,"client":"view"}}"#;
         assert_eq!(hello(current_view), Ok((Client::View, Vec::new())));
         // As Riggy 0.13 says it, with a client that no longer exists.
         let old = r#"{"hello":{"protocol":3,"client":{"browser":"Codex"}}}"#;
-        assert!(hello(old).unwrap_err().contains("version 6"));
+        assert!(hello(old).unwrap_err().contains("version 7"));
         assert!(hello("\"sleep\"").unwrap_err().contains("hello"));
         assert!(hello("").is_err());
     }

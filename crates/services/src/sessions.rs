@@ -8,7 +8,6 @@ use riggy_domain::agent::{
 };
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
-use riggy_domain::monitors::{Content, room_places};
 use riggy_domain::speech::Spoken;
 
 /// How long an agent may be silent and still count as working. One that the user has interrupted never says so.
@@ -312,7 +311,7 @@ impl Sessions {
         }
     }
 
-    /// Riggy appears at another place, where it does not show again what the user has seen already.
+    /// When the view starts again, it skips the bubbles the user has already seen.
     pub fn appear(&mut self, readable: impl Fn(&AgentSession) -> bool) {
         for agent in self.all().filter(|agent| readable(&agent.session)) {
             agent.known |= agent.seen.is_some();
@@ -427,44 +426,6 @@ impl Sessions {
             };
             Trial::State(Connected::new(session, Instant::now(), self.messages))
         })
-    }
-
-    /// The connected sessions on their monitors, including their latest text while they rest.
-    pub fn contents(&self) -> Vec<Content> {
-        let connected: Vec<_> = self.connected_programs().map(Connected::present).collect();
-        let [first, _, _] = room_places(&connected);
-        let preview = match &self.trial {
-            Some(Trial::State(tried)) if tried.session.id != AgentId::NOBODY => {
-                Some(&tried.session)
-            }
-            _ => None,
-        };
-        let content = |present: &Present| {
-            let mut session = present.session.clone();
-            if let Some(note) = &present.note {
-                session.text.clone_from(&note.text);
-            }
-            Content::Session(session)
-        };
-        let home = match preview {
-            Some(session) => Some(Content::Session(session.clone())),
-            None => first.map(content),
-        };
-        std::iter::once(home.unwrap_or(Content::Nobody))
-            .chain(
-                self.existing()
-                    .into_iter()
-                    .filter(|program| !program.is_first())
-                    .map(|program| {
-                        connected
-                            .iter()
-                            .find(|present| {
-                                AgentProgram::named(&present.session.name) == Some(program)
-                            })
-                            .map_or(Content::Nobody, content)
-                    }),
-            )
-            .collect()
     }
 
     /// Newest first, giving priority to sessions that have not come to rest.
@@ -711,46 +672,6 @@ mod tests {
     }
 
     #[test]
-    fn the_room_places_and_monitors_follow_program_order() {
-        let mut sessions = Sessions::default();
-        let names = |sessions: &Sessions| -> Vec<String> {
-            let contents = sessions.contents().into_iter();
-            contents
-                .map(|content| match content {
-                    Content::Nobody => "nobody".into(),
-                    Content::Session(session) => session.name,
-                })
-                .collect()
-        };
-        assert_eq!(names(&sessions), ["nobody"]);
-        let open_code = agent(1, "OpenCode");
-        let claude = agent(2, "Claude Code");
-        let codex = agent(3, "Codex");
-        for agent in [&open_code, &claude, &codex, &open_code] {
-            sessions.spoke(agent, &message(AgentState::Working));
-        }
-        assert_eq!(names(&sessions), ["Claude Code", "Codex", "OpenCode"]);
-        let programs = sessions.programs();
-        let [first, second, console] = room_places(&programs);
-        assert_eq!(first.unwrap().session.id, claude.id);
-        assert_eq!(second.unwrap().session.id, codex.id);
-        assert_eq!(console.unwrap().session.id, open_code.id);
-        sessions.left(claude.id);
-        assert_eq!(names(&sessions), ["nobody", "Codex", "OpenCode"]);
-        sessions.left(codex.id);
-        assert_eq!(names(&sessions), ["nobody", "OpenCode"]);
-        let programs = sessions.programs();
-        let [first, second, console] = room_places(&programs);
-        assert!(first.is_none() && console.is_none());
-        assert_eq!(second.unwrap().session.id, open_code.id);
-        sessions.left(open_code.id);
-        assert_eq!(names(&sessions), ["nobody"]);
-        sessions.spoke(&claude, &message(AgentState::Working));
-        sessions.try_out(None);
-        assert_eq!(names(&sessions), ["Claude Code"]);
-    }
-
-    #[test]
     fn what_needs_the_user_is_shown_for_a_while() {
         let (claude, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
         let mut sessions = Sessions::default();
@@ -774,9 +695,6 @@ mod tests {
             let present = sessions.present().unwrap();
             assert_eq!((present.session.state, present.known), (state, passes));
         }
-        // The monitor goes on showing how far it is.
-        let on_monitor = Content::Session(sessions.agents[0].session.clone());
-        assert_eq!(sessions.contents(), [on_monitor]);
         // Its tabs still depend on what it has said.
         let said = sessions.last_said(&browser(3, "Claude Code", &[101]));
         assert_eq!(said.unwrap().state, AgentState::Done);

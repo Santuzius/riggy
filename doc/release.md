@@ -5,7 +5,7 @@ A release ships one file for x86_64 Linux, the AppImage, with its `.zsync` file 
 Work happens on `main`. Tags are `vX.Y.Z`. Until Riggy is complete there are only pre-releases, which GitHub does not offer as the latest one.
 
 ## Steps
-Docker, Nix and the [room](room.md) (`scripts/build-room.sh`) are needed. `scripts/release.sh X.Y.Z --pre` does everything from a clean, pushed `main`; without `--pre` it makes a full release, with `--dry-run` it only builds and checks.
+Docker and Nix are needed. `scripts/release.sh X.Y.Z --pre` does everything from a clean, pushed `main`; without `--pre` it makes a full release, with `--dry-run` it only builds and checks.
 
 1. **Bump** the version in `Cargo.toml` and `Cargo.lock`, and run `scripts/check.sh`.
 2. **Build** the AppImage with `scripts/build-appimage.sh` into `temp/release/`.
@@ -24,7 +24,6 @@ In the style of [Zed's](https://github.com/zed-industries/zed/releases): one sen
 - Libraries that a system may lack lie in `usr/lib/fallback/`; `AppRun` uses each of them only where the system has none.
 - The licenses of everything inside are collected during the build into `usr/share/licenses/riggy/`. A crate whose license is not in `appimage/about.toml` stops the build.
 - `Riggy-….AppImage mcp` and `Riggy-….AppImage mcp browser` start the MCP servers, as do links named `riggy-mcp` and `riggy-browser` to the AppImage.
-- The room lies next to the programs as a pack of its own, `rooms/control_deck.pck`, with its credits and license among the others. A room older than its layout stops the build.
 - The voice model is not inside.
 
 ## The search engine

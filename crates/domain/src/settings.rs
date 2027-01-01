@@ -94,11 +94,6 @@ impl Settings {
             usable_direction(&mut place.turn, &mut place.tilt);
         }
 
-        let (smallest, largest) = RoomSettings::SIDES;
-        let room = &mut self.view.room;
-        room.width = room.width.clamp(smallest, largest);
-        room.height = room.height.clamp(smallest, largest);
-
         let look = &mut self.view.look;
         look.holo_strength = within(look.holo_strength, (0.0, 5.0), 1.0);
         look.body_light_strength = within(look.body_light_strength, (0.0, 5.0), 1.0);
@@ -152,7 +147,6 @@ pub enum Change {
         agent: AgentProgram,
         colours: Option<AgentColours>,
     },
-    Room(RoomSettings),
     Look(Look),
     Start(StartSettings),
     Search(SearchSettings),
@@ -181,7 +175,6 @@ impl Change {
             Self::AgentColours { agent, colours } => {
                 keep(&mut view.agent_colors, agent, colours);
             }
-            Self::Room(room) => view.room = room,
             Self::Look(look) => view.look = look,
             Self::Start(start) => settings.start = start,
             Self::Search(search) => settings.search = search,
@@ -219,7 +212,7 @@ impl Settings {
         self.servers.library || self.rules.are_kept()
     }
 
-    /// Whether the user can read what an agent says where Riggy is shown: on a monitor of the room, or in a bubble while the speech server is in this state.
+    /// Whether the user can read what an agent says in a bubble while the speech server is in this state.
     pub fn show_texts(&self, server: &ServerState) -> bool {
         match self.view.shown {
             View::Off => false,
@@ -227,7 +220,6 @@ impl Settings {
                 let has_voice = self.speech.have_voice(server);
                 self.view.mascot.bubbles.are_shown(has_voice)
             }
-            View::Window => true,
         }
     }
 
@@ -263,7 +255,6 @@ impl Settings {
             ),
             part(&view.colors, &view_before.colors, Change::Colours),
             part(&view.mascot, &view_before.mascot, Change::Mascot),
-            part(&view.room, &view_before.room, Change::Room),
             part(&view.look, &view_before.look, Change::Look),
             part(&self.start, &before.start, Change::Start),
             part(&self.search, &before.search, Change::Search),
@@ -628,14 +619,13 @@ pub struct ViewSettings {
     pub click_through: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub agent_click_through: BTreeMap<AgentProgram, bool>,
-    /// Those of the bubbles, the settings and the monitors.
+    /// Those of the bubbles and the settings.
     pub colors: Colours,
     pub mascot: MascotSettings,
     /// Where the further mascots stand and how they are turned, if the user has changed it.
     pub agent_places: BTreeMap<AgentProgram, MascotPlace>,
     /// The colours the user has chosen for them.
     pub agent_colors: BTreeMap<AgentProgram, AgentColours>,
-    pub room: RoomSettings,
     pub look: Look,
 }
 
@@ -650,7 +640,6 @@ impl Default for ViewSettings {
             mascot: MascotSettings::default(),
             agent_places: BTreeMap::new(),
             agent_colors: BTreeMap::new(),
-            room: RoomSettings::default(),
             look: Look::default(),
         }
     }
@@ -672,16 +661,7 @@ impl ViewSettings {
         self.hidden.clear();
     }
 
-    /// A tray can open the shared room or change one Riggy's visibility.
-    pub fn choose_for(&mut self, agent: AgentProgram, shown: View) {
-        if self.shown == View::Off && shown == View::Window {
-            self.show_all(shown);
-        } else {
-            self.show_for(agent, shown);
-        }
-    }
-
-    /// Shows or hides just this Riggy, changing the common place if needed.
+    /// Shows or hides just this Riggy.
     pub fn show_for(&mut self, agent: AgentProgram, shown: View) {
         if shown == View::Off {
             self.hidden.insert(agent);
@@ -727,21 +707,6 @@ impl ViewSettings {
     pub fn place_of(&self, agent: AgentProgram) -> MascotPlace {
         self.agent_places.get(&agent).cloned().unwrap_or_default()
     }
-
-    /// What the view has to be started with; none while nothing is shown.
-    pub fn stage(&self) -> Option<Stage> {
-        match self.shown {
-            View::Off => None,
-            View::Mascot => Some(Stage {
-                in_room: false,
-                card: self.mascot.card,
-            }),
-            View::Window => Some(Stage {
-                in_room: true,
-                card: GraphicsCard::Strongest,
-            }),
-        }
-    }
 }
 
 /// Which colours everything has that is there to be read.
@@ -763,13 +728,6 @@ impl Colours {
             Self::Dark => Scheme::Dark,
         }
     }
-}
-
-/// What a running view cannot change: whether its window shows the desktop's mascot or a room, and the graphics card.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stage {
-    pub in_room: bool,
-    pub card: GraphicsCard,
 }
 
 /// Riggy on the desktop.
@@ -920,31 +878,6 @@ fn once_a_switch<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     })
 }
 
-/// The window of the room as the user has left it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RoomSettings {
-    /// Its size in pixels while it is not maximised.
-    pub width: u32,
-    pub height: u32,
-    pub maximised: bool,
-}
-
-impl RoomSettings {
-    /// The shortest and the longest side.
-    pub const SIDES: (u32, u32) = (240, 7680);
-}
-
-impl Default for RoomSettings {
-    fn default() -> Self {
-        Self {
-            width: 1280,
-            height: 720,
-            maximised: false,
-        }
-    }
-}
-
 /// The middle of the mascot, seen from the bottom right corner of the area that panels leave free.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
@@ -968,16 +901,8 @@ pub enum GraphicsCard {
 pub enum View {
     Off,
     /// On the desktop.
+    #[serde(alias = "window", alias = "room-wide", alias = "room-tall")]
     Mascot,
-    /// In the room, in a window of any size. Version 0.5 had two of them with fixed formats.
-    #[serde(alias = "room-wide", alias = "room-tall")]
-    Window,
-}
-
-impl View {
-    pub fn is_room(self) -> bool {
-        self == Self::Window
-    }
 }
 
 /// When Riggy starts and wakes by itself.
@@ -1053,7 +978,7 @@ mod tests {
     #[test]
     fn every_part_of_the_settings_can_be_changed() {
         let before = Settings::default();
-        let changed: [fn(&mut Settings); 15] = [
+        let changed: [fn(&mut Settings); 14] = [
             |s| s.set_up = !s.set_up,
             |s| s.speech.on = !s.speech.on,
             |s| {
@@ -1074,7 +999,6 @@ mod tests {
             |s| s.view.click_through = !s.view.click_through,
             |s| s.view.shown = View::Off,
             |s| s.view.mascot.size += 1,
-            |s| s.view.room.width += 1,
             |s| s.start.at_login = !s.start.at_login,
         ];
         for change in changed {
@@ -1095,14 +1019,12 @@ mod tests {
         let codex = AgentProgram::Codex;
         let mut settings = Settings::default();
         Change::Shown(View::Off).apply(&mut settings);
-        settings.view.choose_for(codex, View::Mascot);
+        settings.view.show_for(codex, View::Mascot);
         assert_eq!(settings.view.shown_for(first), View::Off);
         assert_eq!(settings.view.shown_for(codex), View::Mascot);
-        settings.view.choose_for(first, View::Mascot);
-        settings.view.choose_for(codex, View::Off);
+        settings.view.show_for(first, View::Mascot);
+        settings.view.show_for(codex, View::Off);
         assert_eq!(settings.view.shown_for(first), View::Mascot);
-        settings.view.choose_for(first, View::Window);
-        assert_eq!(settings.view.shown_for(first), View::Window);
         assert_eq!(settings.view.shown_for(codex), View::Off);
         Change::Shown(View::Mascot).apply(&mut settings);
         assert!(
