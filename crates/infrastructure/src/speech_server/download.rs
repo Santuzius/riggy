@@ -132,7 +132,8 @@ impl Job {
         for file in &files {
             let is_here = self.folder.join(file.name).exists();
             if !is_here && !self.transfer.is_stopped() {
-                self.transfer.fetch(source.address, file, &self.folder)?;
+                let address = format!("{}/{}", source.address, file.name);
+                self.transfer.fetch(&address, file, &self.folder)?;
             }
         }
         Ok(())
@@ -157,13 +158,13 @@ mod tests {
         ["talker", "codec"].map(|name| RemoteFile {
             name,
             size: SIZE as u64,
-            sha256: ZEROS,
+            sha256: Some(ZEROS),
         })
     }
 
     fn damaged_files(model: VoiceModel) -> [RemoteFile<'static>; 2] {
         good_files(model).map(|file| RemoteFile {
-            sha256: "0",
+            sha256: Some("0"),
             ..file
         })
     }

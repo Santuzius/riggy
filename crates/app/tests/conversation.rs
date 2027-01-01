@@ -103,6 +103,8 @@ fn an_agent_works_asks_and_finishes() {
         folder.join("log"),
     ));
     let browser = AgentsBrowser::new(&folder, &folder, Vec::new());
+    let page_browser = web_pages::browser_pack(folder.join("browser"), folder.join("trial"));
+    let page_browser = Arc::new(page_browser);
     let riggy = Riggy::started(
         Ports {
             store,
@@ -114,6 +116,7 @@ fn an_agent_works_asks_and_finishes() {
             download: Box::new(QwenDownload::new(folder.join("models"))),
             search: search_pack,
             plugins: Arc::new(web_pages::pack(folder.join("plugins"))),
+            reader: page_browser.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
             browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
@@ -122,23 +125,22 @@ fn an_agent_works_asks_and_finishes() {
         },
         false,
     );
-    let nothing = || {
-        Box::new(|_: &_| {
-            Arc::new(PipedProgram::new(
-                "Nothing",
-                Vec::new(),
-                std::env::temp_dir(),
-            )) as _
-        })
-    };
+    let nothing = Box::new(|_: &_| {
+        Arc::new(PipedProgram::new(
+            "Nothing",
+            Vec::new(),
+            std::env::temp_dir(),
+        )) as _
+    });
     let reader = PageReader::new(
         std::env::temp_dir().join("riggy-conversation-reader"),
+        page_browser,
         Box::new(Vec::new),
         Box::new(|_| Err("there is none".into())),
         Backstage::new(&std::env::temp_dir(), "none"),
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));
-    let programs = Programs::new(nothing(), nothing(), None, Box::new(browser), reader);
+    let programs = Programs::new(nothing, None, Box::new(browser), reader);
     let agents = Arc::new(socket::Agents::new(programs, search_engines));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 

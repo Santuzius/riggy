@@ -17,24 +17,24 @@ pub(super) fn model_files(model: VoiceModel) -> [RemoteFile<'static>; 2] {
             RemoteFile {
                 name: "qwen-talker-0.6b-customvoice-Q8_0.gguf",
                 size: 968_588_544,
-                sha256: "4eb38675c736ed6ac72012846ac8d6ef80e5af8bc05726870f0b3a6569588519",
+                sha256: Some("4eb38675c736ed6ac72012846ac8d6ef80e5af8bc05726870f0b3a6569588519"),
             },
             RemoteFile {
                 name: "qwen-tokenizer-12hz-Q8_0.gguf",
                 size: 291_150_624,
-                sha256: "1883beeed99348fc35e23dd225e9082f93f6f8c109330a33d935baa8acdbfd94",
+                sha256: Some("1883beeed99348fc35e23dd225e9082f93f6f8c109330a33d935baa8acdbfd94"),
             },
         ],
         VoiceModel::Small => [
             RemoteFile {
                 name: "qwen-talker-0.6b-customvoice-Q4_K_M.gguf",
                 size: 604_878_080,
-                sha256: "b3a7e6613d80f8a703c06267fc1e94d48ce91932ab82ab6e31c50f4ca4868e1e",
+                sha256: Some("b3a7e6613d80f8a703c06267fc1e94d48ce91932ab82ab6e31c50f4ca4868e1e"),
             },
             RemoteFile {
                 name: "qwen-tokenizer-12hz-Q4_K_M.gguf",
                 size: 254_974_752,
-                sha256: "cf3788b4d50aaa665fb6e57c170396aae03a3555fea52d2b5d0cda902d658039",
+                sha256: Some("cf3788b4d50aaa665fb6e57c170396aae03a3555fea52d2b5d0cda902d658039"),
             },
         ],
     }

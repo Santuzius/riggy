@@ -33,3 +33,4 @@ toml.workspace = true
 tar = { version = "0.4", default-features = false }
 toml_edit = "0.25"
 tungstenite = "0.30"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

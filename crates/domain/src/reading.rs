@@ -14,6 +14,8 @@ pub struct ReadingSettings {
     pub pause: u32,
     /// Riggy looks for new plugins by itself.
     pub updates: bool,
+    /// Riggy looks by itself for a new version of the browser for reading, if it has fetched one.
+    pub browser_updates: bool,
 }
 
 impl Default for ReadingSettings {
@@ -21,6 +23,7 @@ impl Default for ReadingSettings {
         Self {
             pause: 1,
             updates: false,
+            browser_updates: false,
         }
     }
 }

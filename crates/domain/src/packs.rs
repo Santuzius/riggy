@@ -1,4 +1,4 @@
-//! Parts that Riggy fetches by themselves and updates apart from itself: the search engine, and the plugins for websites.
+//! Parts that Riggy fetches by themselves and updates apart from itself: the search engine, the plugins for websites, and the browser that reads pages.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub enum Present {
     Missing,
     /// It has come with the system, and Riggy has fetched none that is newer.
     OfSystem,
-    /// Riggy has fetched it. It was made on this day, as in "2027.01.31", maybe with the time.
+    /// Riggy has fetched it. The version is the day on which it was made, as in "2027.01.31", maybe with the time, or that of its makers, as in "159.0.8154.112".
     Fetched(String),
 }
 

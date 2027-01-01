@@ -25,21 +25,44 @@ type Trial = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 /// What a pack holds and where it comes from.
 #[derive(Clone)]
 pub(crate) struct Origin {
-    /// The first word of its files. The list, `<key>.json`, names the newest version and carries Riggy's signature.
+    /// The first word of its files.
     pub key: &'static str,
     /// As people know it.
     pub name: &'static str,
+    pub source: Source,
+    /// Whether the system has something that does the same. The system keeps that up to date, so it is always preferred.
+    pub is_needless: fn() -> bool,
+    pub trial: Trial,
+    /// An old version may still run when a new one comes, so it goes only with [`Pack::tidy`].
+    pub runs: bool,
+}
+
+#[derive(Clone)]
+pub(crate) enum Source {
+    Riggy(Release),
+    /// The makers themselves offer it, as a zip archive. Only the encrypted connection to them proves that it is theirs.
+    Makers(Arc<dyn Fn() -> Result<Newest, String> + Send + Sync>),
+}
+
+/// A release on GitHub whose files a workflow renews. The list in it, `<key>.json`, names the newest version and carries Riggy's signature.
+#[derive(Clone)]
+pub(crate) struct Release {
+    pub address: String,
     /// The kind of pack this Riggy understands.
     pub format: u32,
     /// How the names of its files end.
     pub ending: &'static str,
-    /// The release whose files a workflow renews.
-    pub source: String,
     /// Whose signature counts, in hexadecimal digits. The other half of the key is a secret of the repository.
     pub signer: String,
-    pub trial: Trial,
-    /// An old version may still run when a new one comes, so it goes only with [`Pack::tidy`].
-    pub runs: bool,
+}
+
+/// The newest version there is, and where.
+pub(crate) struct Newest {
+    /// Numbers with dots between them, of which the later version has the greater ones.
+    pub version: String,
+    pub address: String,
+    pub size: u64,
+    pub sha256: Option<String>,
 }
 
 /// What has come with the system.
@@ -80,7 +103,7 @@ struct Signed {
     signature: String,
 }
 
-/// The newest version.
+/// The newest version in a release of Riggy.
 #[derive(Deserialize)]
 struct Version {
     /// Another part of Riggy would have the same signature.
@@ -115,7 +138,11 @@ impl Pack {
     }
 
     fn fetched(&self) -> Option<String> {
-        newest(&self.folder).filter(|version| self.version_of_system() < Some(version))
+        if (self.origin.is_needless)() {
+            return None;
+        }
+        let of_system = self.version_of_system().map(|version| numbers(version));
+        newest(&self.folder).filter(|version| of_system < Some(numbers(version)))
     }
 
     fn version_of_system(&self) -> Option<&String> {
@@ -149,7 +176,7 @@ impl PackDownload for Pack {
         };
         let present = match self.fetched() {
             Some(version) => Present::Fetched(version),
-            None if self.of_system.is_some() => Present::OfSystem,
+            None if self.of_system.is_some() || (self.origin.is_needless)() => Present::OfSystem,
             None => Present::Missing,
         };
         PackState { present, update }
@@ -215,14 +242,22 @@ impl Job {
     /// Gets the newest version unless it is here, and returns how that has ended.
     fn run(&self) -> Result<Update, String> {
         let pack = self.origin.newest()?;
-        if self.present.as_ref() >= Some(&pack.version) {
+        if !is_version(&pack.version) {
+            return Err(format!(
+                "the list of versions is not for {}",
+                self.origin.name
+            ));
+        }
+        let present = self.present.as_ref().map(|version| numbers(version));
+        if present >= Some(numbers(&pack.version)) {
             return Ok(Update::Newest);
         }
-        let name = format!("{}-{}{}", self.origin.key, pack.version, self.origin.ending);
+        let ending = self.origin.ending();
+        let name = format!("{}-{}{ending}", self.origin.key, pack.version);
         let file = RemoteFile {
             name: &name,
             size: pack.size,
-            sha256: &pack.sha256,
+            sha256: pack.sha256.as_deref(),
         };
         self.forget_others(&name);
         make_room(&self.folder, pack.size.saturating_mul(UNPACKED))?;
@@ -234,7 +269,7 @@ impl Job {
         });
         let archive = self.folder.join(&name);
         if !archive.exists() {
-            transfer.fetch(&self.origin.source, &file, &self.folder)?;
+            transfer.fetch(&pack.address, &file, &self.folder)?;
         }
         if transfer.is_stopped() {
             return Ok(Update::None);
@@ -258,9 +293,17 @@ impl Job {
             std::fs::remove_dir_all(new).map_err(fault)?;
         }
         let packed = std::io::BufReader::new(std::fs::File::open(archive).map_err(fault)?);
-        let tar = StreamingDecoder::new(packed)
-            .map_err(|err| format!("cannot unpack version {version}: {err}"))?;
-        tar::Archive::new(tar).unpack(new).map_err(fault)?;
+        match self.origin.source {
+            Source::Riggy(_) => {
+                let tar = StreamingDecoder::new(packed)
+                    .map_err(|err| format!("cannot unpack version {version}: {err}"))?;
+                tar::Archive::new(tar).unpack(new).map_err(fault)?;
+            }
+            // Each file in it has a checksum.
+            Source::Makers(_) => zip::ZipArchive::new(packed)
+                .and_then(|mut zip| zip.extract(new))
+                .map_err(|err| fault(err.into()))?,
+        }
         (self.origin.trial)(new)
             .map_err(|reason| format!("version {version} does not work here: {reason}"))?;
         // Its folder must not get its name before its files are really on the disk.
@@ -281,24 +324,40 @@ impl Job {
 }
 
 impl Origin {
-    /// The newest version there is, if it is from Riggy.
-    fn newest(&self) -> Result<Version, String> {
-        let list = download::text(&format!("{}/{}.json", self.source, self.key))?;
+    fn ending(&self) -> &'static str {
+        match &self.source {
+            Source::Riggy(release) => release.ending,
+            Source::Makers(_) => ".zip",
+        }
+    }
+
+    fn newest(&self) -> Result<Newest, String> {
+        let release = match &self.source {
+            Source::Riggy(release) => release,
+            Source::Makers(newest) => return newest(),
+        };
+        let list = download::text(&format!("{}/{}.json", release.address, self.key))?;
         let unreadable = |_| "the list of versions cannot be read".to_owned();
         let signed: Signed = serde_json::from_str(&list).map_err(unreadable)?;
-        let signer = bytes(self.signer.trim()).unwrap_or_default();
+        let signer = bytes(release.signer.trim()).unwrap_or_default();
         let key = UnparsedPublicKey::new(&ED25519, &signer);
         let signature = bytes(&signed.signature).unwrap_or_default();
         key.verify(signed.pack.as_bytes(), &signature)
             .map_err(|_| "it is not signed by Riggy")?;
         let pack: Version = serde_json::from_str(&signed.pack).map_err(unreadable)?;
-        if pack.program != self.key || !is_version(&pack.version) {
+        if pack.program != self.key {
             return Err(format!("the list of versions is not for {}", self.name));
         }
-        if pack.format != self.format {
+        if pack.format != release.format {
             return Err("the newest version needs a newer Riggy".into());
         }
-        Ok(pack)
+        let (version, ending) = (pack.version, release.ending);
+        Ok(Newest {
+            address: format!("{}/{}-{version}{ending}", release.address, self.key),
+            version,
+            size: pack.size,
+            sha256: Some(pack.sha256),
+        })
     }
 }
 
@@ -308,17 +367,19 @@ impl OfSystem {
         let path = program.canonicalize().unwrap_or_else(|_| program.clone());
         let version = path.iter().rev().find_map(|name| {
             let name = name.to_str()?;
-            let day = name.get(name.len().checked_sub(10)?..)?.replace('-', ".");
-            is_version(&day).then_some(day)
+            let day = name.get(name.len().checked_sub(10)?..)?;
+            let has_lines = day.match_indices('-').map(|(at, _)| at).eq([4, 7]);
+            let day = day.replace('-', ".");
+            (has_lines && is_version(&day)).then_some(day)
         });
         Self { program, version }
     }
 }
 
-/// Deletes all versions in `folder` but the one in use.
+/// Deletes all versions in `folder` that are older than the one in use.
 fn tidy(folder: &Path, name: &str, present: Option<&str>) {
     for version in versions(folder) {
-        if present == Some(&version) {
+        if present.is_some_and(|present| numbers(&version) >= numbers(present)) {
             continue;
         }
         if let Err(err) = std::fs::remove_dir_all(folder.join(&version)) {
@@ -329,7 +390,9 @@ fn tidy(folder: &Path, name: &str, present: Option<&str>) {
 
 /// The newest version in `folder`.
 fn newest(folder: &Path) -> Option<String> {
-    versions(folder).into_iter().max()
+    versions(folder)
+        .into_iter()
+        .max_by_key(|version| numbers(version))
 }
 
 fn versions(folder: &Path) -> Vec<String> {
@@ -345,13 +408,18 @@ fn names(folder: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Whether it is a day such as "2027.01.31", which the time may follow as in "2027.01.31.235959".
+/// Whether it is a day such as "2027.01.31", which the time may follow as in "2027.01.31.235959", or a version such as "159.0.8154.112".
 fn is_version(name: &str) -> bool {
-    let is_right = |(place, letter): (usize, u8)| match place {
-        4 | 7 | 10 => letter == b'.',
-        _ => letter.is_ascii_digit(),
+    let is_number = |part: &str| {
+        matches!(part.len(), 1..=9) && part.bytes().all(|letter| letter.is_ascii_digit())
     };
-    matches!(name.len(), 10 | 17) && name.bytes().enumerate().all(is_right)
+    matches!(name.split('.').count(), 3 | 4) && name.split('.').all(is_number)
+}
+
+/// What tells which of two versions is the later one.
+fn numbers(version: &str) -> Vec<u32> {
+    let parts = version.split('.');
+    parts.map(|part| part.parse().unwrap_or(0)).collect()
 }
 
 /// What hexadecimal digits stand for.
@@ -451,10 +519,13 @@ mod tests {
             let origin = Origin {
                 key: "part",
                 name: "Part",
-                format: 1,
-                ending: ".tar.zst",
-                source: server(&files),
-                signer: hex(key(1).public_key().as_ref()),
+                source: Source::Riggy(Release {
+                    address: server(&files),
+                    format: 1,
+                    ending: ".tar.zst",
+                    signer: hex(key(1).public_key().as_ref()),
+                }),
+                is_needless: || false,
                 trial: Arc::new(|folder| {
                     let text = std::fs::read_to_string(folder.join(FILE)).unwrap();
                     (text == WORKS)
@@ -570,6 +641,61 @@ mod tests {
     }
 
     #[test]
+    fn what_its_makers_offer_is_taken_whole_or_not_at_all() {
+        let mut scene = Scene::new("makers", true);
+        let Source::Riggy(release) = &scene.pack.origin.source else {
+            panic!("it is a release");
+        };
+        let address = format!("{}/part.zip", release.address);
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        // So that its bytes can be found.
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .unix_permissions(0o755);
+        zip.start_file(FILE, options).unwrap();
+        zip.write_all(WORKS.as_bytes()).unwrap();
+        let zip = zip.finish().unwrap().into_inner();
+        let size = zip.len() as u64;
+        let newest = move || {
+            Ok(Newest {
+                version: "159.0.8154.112".into(),
+                address: address.clone(),
+                size,
+                sha256: None,
+            })
+        };
+        scene.pack.origin.source = Source::Makers(Arc::new(newest));
+
+        let mut damaged = zip.clone();
+        let at = zip
+            .windows(WORKS.len())
+            .position(|it| it == WORKS.as_bytes());
+        damaged[at.unwrap()] ^= 1;
+        *scene.files.lock().unwrap() = vec![("part.zip".into(), damaged)];
+        let (version, update) = scene.updated();
+        assert_eq!(version, None);
+        assert!(
+            matches!(&update, Update::Failed(why) if why.contains("cannot unpack")),
+            "{update:?}"
+        );
+
+        *scene.files.lock().unwrap() = vec![("part.zip".into(), zip)];
+        assert_eq!(scene.updated().0.unwrap(), "159.0.8154.112");
+        let program = scene.pack.present().unwrap().join(FILE);
+        let mode = program.metadata().unwrap().permissions();
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(&mode) & 0o777,
+            0o755
+        );
+
+        // The user has installed one.
+        scene.pack.origin.is_needless = || true;
+        assert_eq!(scene.pack.state().present, Present::OfSystem);
+        scene.pack.tidy();
+        assert!(versions(&scene.pack.folder).is_empty());
+    }
+
+    #[test]
     fn nothing_is_taken_that_riggy_has_not_signed() {
         let scene = Scene::new("unsigned", true);
         scene.offer("2027.01.01", WORKS, 2);
@@ -603,17 +729,13 @@ mod tests {
     }
 
     #[test]
-    fn a_version_is_a_day_maybe_with_the_time() {
-        for right in ["2027.01.31", "2027.01.31.235959"] {
+    fn a_version_consists_of_numbers() {
+        for right in ["2027.01.31", "2027.01.31.235959", "159.0.8154.112"] {
             assert!(is_version(right));
         }
-        for wrong in [
-            "2027.1.31",
-            "../../../a",
-            "2027-01-31",
-            "new",
-            "2027.01.31.1",
-        ] {
+        assert!(numbers("2027.01.31.235959") > numbers("2027.01.31"));
+        assert!(numbers("159.0.8154.112") > numbers("159.0.8154.99"));
+        for wrong in ["../../../a", "1..2.3", "2027-01-31", "new", "2027.01"] {
             assert!(!is_version(wrong));
         }
     }
@@ -625,7 +747,10 @@ mod tests {
             crate::search_engines::pack(None, folder(), folder()),
             crate::web_pages::pack(folder()),
         ] {
-            assert_eq!(bytes(pack.origin.signer.trim()).unwrap().len(), 32);
+            let Source::Riggy(release) = pack.origin.source else {
+                panic!("{} is from its makers", pack.origin.name);
+            };
+            assert_eq!(bytes(release.signer.trim()).unwrap().len(), 32);
         }
     }
 }

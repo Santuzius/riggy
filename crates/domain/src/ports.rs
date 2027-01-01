@@ -168,8 +168,6 @@ pub trait SearchEngines: Send + Sync {
 
 /// What is on the web, as a browser shows it.
 pub trait WebPages: Send + Sync {
-    /// Whether this computer has a browser for it.
-    fn is_ready(&self) -> bool;
     /// How the website at this address wants to be visited.
     fn manners(&self, address: &str) -> Manners;
     /// Loads the page with everything that belongs to it. An error is the reason without a full stop.

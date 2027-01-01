@@ -6,6 +6,7 @@ use godot::obj::Singleton;
 use godot::prelude::*;
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices, NONE};
 use riggy_domain::messages::Request;
+use riggy_domain::packs::Present;
 
 use super::fetching::{Part, fetching};
 use super::setup::{agents, browsing, web};
@@ -33,6 +34,28 @@ pub fn page(desk: SharedDesk) -> Page {
         pause,
         |settings| settings.reading.pause as f32,
         |settings, pause| settings.reading.pause = pause as u32,
+    );
+
+    page.group("Browser for reading");
+    page.group_while(|desk| is_on(desk) && desk.offer().reader.present != Present::OfSystem);
+    page.add(&label(
+        "Agents read pages with a browser that has no window and knows nothing of you. Riggy can use Chrome, Chromium, Brave or Edge for that, but this computer has none of them.",
+        "Hint",
+    ));
+    fetching(&mut page, |desk| {
+        let part = Part {
+            name: "Chrome",
+            of_system: "It is part of your system.",
+            missing: "It is still to be downloaded from Google, whose terms of service apply to it.",
+            start: Request::UpdateReader,
+            stop: Request::StopReaderUpdate,
+        };
+        part.stand(&desk.offer().reader)
+    });
+    page.switch(
+        "Update it by itself",
+        "Riggy asks Google once a day for a new version. They also close security holes",
+        |s| &mut s.reading.browser_updates,
     );
 
     page.group("Plugins for websites");

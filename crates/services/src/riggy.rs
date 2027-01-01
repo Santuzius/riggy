@@ -45,6 +45,8 @@ pub struct Ports {
     pub download: Box<dyn VoiceDownload>,
     pub search: Arc<dyn PackDownload>,
     pub plugins: Arc<dyn PackDownload>,
+    /// The browser that reads pages.
+    pub reader: Arc<dyn PackDownload>,
     pub search_page: Box<dyn SearchPage>,
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
@@ -60,6 +62,7 @@ pub struct Riggy {
     download: Box<dyn VoiceDownload>,
     search: Arc<dyn PackDownload>,
     plugins: Arc<dyn PackDownload>,
+    reader: Arc<dyn PackDownload>,
     search_page: Box<dyn SearchPage>,
     browser: Box<dyn AgentBrowser>,
     agents: Box<dyn AgentPrograms>,
@@ -118,6 +121,7 @@ impl Riggy {
             voice_files: ports.download.files(&settings.speech),
             search: ports.search.state(),
             plugins: ports.plugins.state(),
+            reader: ports.reader.state(),
             search_page: ports.search_page.keep(settings.search.page()),
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
@@ -146,6 +150,7 @@ impl Riggy {
             download: ports.download,
             search: ports.search,
             plugins: ports.plugins,
+            reader: ports.reader,
             search_page: ports.search_page,
             browser: ports.browser,
             agents: ports.agents,
@@ -527,12 +532,16 @@ impl Riggy {
         if servers.browsing && reading.updates {
             self.plugins.keep_new();
         }
+        if servers.browsing && reading.browser_updates {
+            self.reader.keep_new();
+        }
         self.change_offer(|offer| {
             offer.server = self.server.state();
             offer.voices = self.server.voices();
             offer.voice_files = self.download.files(&speech);
             offer.search = self.search.state();
             offer.plugins = self.plugins.state();
+            offer.reader = self.reader.state();
             offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
         });
@@ -620,6 +629,17 @@ impl Riggy {
 
     pub fn stop_plugins_update(&self) {
         self.plugins.stop();
+        self.look_around();
+    }
+
+    /// Gets the newest version of the browser that reads pages.
+    pub fn update_reader(&self) {
+        self.reader.start();
+        self.look_around();
+    }
+
+    pub fn stop_reader_update(&self) {
+        self.reader.stop();
         self.look_around();
     }
 
@@ -1038,6 +1058,7 @@ mod tests {
         files: FakeAgentFiles,
         search: Arc<FakePackDownload>,
         plugins: Arc<FakePackDownload>,
+        reader: Arc<FakePackDownload>,
     }
 
     fn scene(endless: bool) -> Scene {
@@ -1068,6 +1089,7 @@ mod tests {
         let files = FakeAgentFiles::default();
         let search = Arc::new(FakePackDownload::default());
         let plugins = Arc::new(FakePackDownload::default());
+        let reader = Arc::new(FakePackDownload::default());
         let riggy = Riggy::started(
             Ports {
                 store: store.clone(),
@@ -1082,6 +1104,7 @@ mod tests {
                 download: Box::new(FakeDownload::default()),
                 search: search.clone(),
                 plugins: plugins.clone(),
+                reader: reader.clone(),
                 search_page: Box::new(FakeSearchPage),
                 browser: Box::new(browser.clone()),
                 agents: Box::new(FakeAgents),
@@ -1102,6 +1125,7 @@ mod tests {
             files,
             search,
             plugins,
+            reader,
         }
     }
 
@@ -2120,6 +2144,7 @@ mod tests {
             riggy,
             search,
             plugins,
+            reader,
             ..
         } = scene(false);
         let asked = || {
@@ -2142,6 +2167,12 @@ mod tests {
         riggy.look_around();
         assert_eq!(asked(), 0);
         riggy.change_settings(|settings| settings.reading.updates = true);
+        riggy.look_around();
+        assert_ne!(asked(), 0);
+
+        let asked = || reader.1.load(Ordering::Relaxed);
+        assert_eq!(asked(), 0);
+        riggy.change_settings(|settings| settings.reading.browser_updates = true);
         riggy.look_around();
         assert_ne!(asked(), 0);
     }

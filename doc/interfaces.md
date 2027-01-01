@@ -27,8 +27,7 @@ Every tool of Riggy's servers says what it can change ([hints](https://modelcont
 
 | Tools | From | Needs |
 |---|---|---|
-| `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge |
-| only without a browser for `read_page`: `render_page`, `render_pages` and tools for single websites, such as `geizhals_list` and `ats_jobs` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
+| `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge, or else the one that the user downloads on the page "Browser" |
 | `browser` for clicking and typing | Riggy | the agent browser |
 | `show_page` | Riggy | the agent browser |
 
@@ -51,6 +50,7 @@ Calls run side by side, so a slow page holds no other up. An agent waits at most
 - **Single websites:** [plugins](plugins.md) know how to read some of them, such as shops and the job portals of employers, and return their lists as tables. The user downloads them on the page "Browser", and can add own ones.
 - **Pause:** between two pages of the same website lies 1 second, whichever agents ask for them, also for those that an agent opens with `browser`. Settings → Browser, or `pause` in `[reading]`; a plugin can ask for more. If a website answers that it was asked too often, no agent gets it for the next 10 minutes.
 - **Who reads:** a browser without a window and with an empty profile, started with the first page and ended after 5 minutes without one. Each page gets a session of its own. Riggy talks to it over two pipes, so that no other program can reach it. If a website wants a proof that a human is there, the page is read in the agent browser, and if it asks there too, the agent is told to show it to the user. The next pages of this website go there at once. Riggy touches a page there only after the website has let it in, since such checks also look for the tools of developers.
+- **On a computer without such a browser** the user downloads one on the page "Browser": Chrome's stable version without a window, 132 MB, from the [list that Google keeps for programs](https://github.com/GoogleChromeLabs/chrome-for-testing). It comes straight from Google, under whose terms of service and not under a free licence it is, so Riggy does not pass it on and it has no signature of Riggy; the encrypted connection tells where it is from, and each file has a checksum. It lies in `~/.local/share/riggy/browser` and is taken only after it has started on this computer. That needs some libraries of the system, and the right to lock web pages in, which Ubuntu gives only to programs it knows; the page names what is missing. New versions come by click, or once a day with `browser_updates` in `[reading]`, which is off by default. As soon as the system has a browser for reading, that one is used and the download deleted.
 
 `browser` takes `commands`, one per line, in the language of [Browser MCP](https://browsermcp.io), which is close to Playwright's: `goto`, `click`, `fill`, `select`, `check`, `press`, `wait`, `snapshot`, `find`, `get`, `tab`, `screenshot` and more; the tool describes them all.
 
@@ -80,11 +80,10 @@ If a helper of the agent still uses a tab after `done`, the 5 minutes count. Sig
 
 The agent browser listens for DevTools at port 9333 of this computer only, but every program on it can use the browser there, with the user's sign-ins. Its profiles and its `settings.json`, where `port` chooses another port, are in `~/.config/riggy/agent-browser`, or in `~/.config/agent-web-renderer` if agent-web-renderer has started it before. Both programs then share it.
 
-Another command for agent-web-renderer goes into `settings.toml`. There Browser MCP can also be chosen for clicking and typing, as before version 0.17; it needs its extension in the agent browser and Node.js 20 or later:
+Browser MCP can be chosen in `settings.toml` for clicking and typing, as before version 0.17; it needs its extension in the agent browser and Node.js 20 or later:
 
 ```toml
 [browser]
-renderer = ["/path/to/agent-web-renderer"]
 use_browser_mcp = true
 browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@2.4.0"]
 ```

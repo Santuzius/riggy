@@ -9,7 +9,7 @@ use regex::Regex;
 use riggy_domain::reading::Manners;
 use serde::Deserialize;
 
-use crate::packs::{Origin, Pack};
+use crate::packs::{Origin, Pack, Release, Source};
 
 const DESCRIPTION: &str = "plugin.toml";
 /// What every script gets as its second argument.
@@ -25,10 +25,13 @@ pub fn pack(folder: PathBuf) -> Pack {
     let origin = Origin {
         key: "plugins",
         name: "the plugins",
-        format: 1,
-        ending: ".tar.zst",
-        source: "https://github.com/Santuzius/riggy-plugins/releases/download/plugins".into(),
-        signer: KEY.into(),
+        source: Source::Riggy(Release {
+            address: "https://github.com/Santuzius/riggy-plugins/releases/download/plugins".into(),
+            format: 1,
+            ending: ".tar.zst",
+            signer: KEY.into(),
+        }),
+        is_needless: || false,
         // One that cannot be used must not keep the others from coming or going; its fault is told with each page.
         trial: Arc::new(|_| Ok(())),
         runs: false,

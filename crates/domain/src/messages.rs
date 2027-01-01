@@ -124,6 +124,9 @@ pub enum Request {
     /// The user wants the newest plugins for websites.
     UpdatePlugins,
     StopPluginsUpdate,
+    /// The user wants the newest version of the browser that reads pages.
+    UpdateReader,
+    StopReaderUpdate,
     /// The user wants another browser for the agents, or other things about it.
     ChangeBrowser(BrowserChange),
     /// The user looks at what there is to choose, which may have changed: a browser was installed, for example.
@@ -206,6 +209,9 @@ pub struct Offer {
     /// The plugins for websites.
     #[serde(default)]
     pub plugins: PackState,
+    /// The browser that reads pages.
+    #[serde(default)]
+    pub reader: PackState,
     #[serde(default)]
     pub search_page: PageState,
     /// Builds for developers may have none.

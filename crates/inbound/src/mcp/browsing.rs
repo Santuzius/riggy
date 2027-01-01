@@ -1,6 +1,6 @@
-//! Everything around web pages: reading, clicking and showing them, with Riggy's own tools or with those of agent-web-renderer and Browser MCP, which are passed on.
+//! Everything around web pages: reading, clicking and showing them, with Riggy's own tools, or with that of Browser MCP, which is passed on.
 
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::{Page, PageReason};
@@ -20,20 +20,6 @@ use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language,
 
 const PAGES: &str = include_str!("pages.md");
 const READING: &str = include_str!("reading.md");
-/// The same while agent-web-renderer reads the pages.
-const RENDERED_PAGES: &str = include_str!("rendered_pages.md");
-const RENDERING: &str = include_str!("rendering.md");
-/// The tools of agent-web-renderer in whose place `read_page` comes.
-const REPLACED: [&str; 8] = [
-    "render_page",
-    "render_pages",
-    "link_urls",
-    "find_careers",
-    "ats_jobs",
-    "geizhals_categories",
-    "geizhals_list",
-    "geizhals_product",
-];
 const CLICKING: &str = include_str!("clicking.md");
 /// The same while Browser MCP clicks.
 const PASSED_CLICKING: &str = include_str!("passed_clicking.md");
@@ -67,39 +53,32 @@ pub type NewHands = Box<dyn Fn() -> Arc<dyn Hands> + Send + Sync>;
 
 /// The programs behind the tools of all agents.
 pub struct Programs {
-    /// agent-web-renderer, which reads pages where Riggy has no browser for it.
-    renderer: Choice,
     /// Clicks in place of Riggy's own hands if the user wants it.
     browser_mcp: Choice,
     hands: Option<NewHands>,
     browser: Box<dyn AgentBrowser>,
     reader: Arc<Reader>,
-    /// The renderer that runs as long as an agent is connected, and the settings that chose it.
-    shared: Mutex<(BrowserSettings, Weak<PassedOn>)>,
     /// The settings for which [`Programs::learn`] was called last.
     learned: Mutex<Option<BrowserSettings>>,
 }
 
 impl Programs {
     pub fn new(
-        renderer: Choice,
         browser_mcp: Choice,
         hands: Option<NewHands>,
         browser: Box<dyn AgentBrowser>,
         reader: Arc<Reader>,
     ) -> Self {
         Self {
-            renderer,
             browser_mcp,
             hands,
             browser,
             reader,
-            shared: Mutex::default(),
             learned: Mutex::default(),
         }
     }
 
-    /// Starts each program once whose tools are not known yet, so that the first agent does not have to wait for them. Returns when they are known or cannot be learned.
+    /// Starts Browser MCP once if it clicks and its tools are not known yet, so that the first agent does not have to wait for them. Returns when they are known or cannot be learned.
     pub fn learn(&self, settings: &BrowserSettings) {
         if self
             .learned
@@ -111,35 +90,17 @@ impl Programs {
         {
             return;
         }
-        let has_own = self.own_hands(settings).is_some();
-        let browser_mcp = (!has_own).then_some(&self.browser_mcp);
-        let renderer = (!self.reader.is_ready()).then_some(&self.renderer);
-        for choice in [renderer, browser_mcp].into_iter().flatten() {
-            let program = choice(settings);
-            if program.known_tools().is_none()
-                && let Some(program) = installed(program)
-            {
-                program.start("Riggy");
-                let _ = program.running(Instant::now() + LEARNING);
-                program.end();
-            }
+        if self.own_hands(settings).is_some() {
+            return;
         }
-    }
-
-    /// The one for all agents; none if Riggy reads itself or it is not installed.
-    fn renderer(&self, settings: &BrowserSettings) -> Option<Arc<PassedOn>> {
-        if self.reader.is_ready() {
-            return None;
-        }
-        let mut shared = self.shared.lock().unwrap();
-        if let Some(renderer) = shared.1.upgrade()
-            && shared.0 == *settings
+        let program = (self.browser_mcp)(settings);
+        if program.known_tools().is_none()
+            && let Some(program) = installed(program)
         {
-            return Some(renderer);
+            program.start("Riggy");
+            let _ = program.running(Instant::now() + LEARNING);
+            program.end();
         }
-        let renderer = installed((self.renderer)(settings))?;
-        *shared = (settings.clone(), Arc::downgrade(&renderer));
-        Some(renderer)
     }
 
     /// None if Browser MCP clicks.
@@ -158,7 +119,6 @@ impl Programs {
                 None => self.browser_mcp(settings),
             },
             hands: own.filter(|_| has_browser).map(|new| new()),
-            renderer: self.renderer(settings),
             browser_id: Mutex::default(),
         })
     }
@@ -173,11 +133,11 @@ fn installed(program: Arc<dyn ToolProgram>) -> Option<Arc<PassedOn>> {
     program.is_installed().then(|| PassedOn::new(program))
 }
 
-/// What one agent uses; none if it is not installed.
+/// What one agent uses.
 struct Behind {
     /// Whether there is an agent browser.
     has_browser: bool,
-    renderer: Option<Arc<PassedOn>>,
+    /// None if Riggy clicks itself or it is not installed.
     browser_mcp: Option<Arc<PassedOn>>,
     hands: Option<Arc<dyn Hands>>,
     /// How Browser MCP calls the agent browser, once it is known. The user's own browser may have its extension too.
@@ -185,45 +145,25 @@ struct Behind {
 }
 
 impl Behind {
-    fn programs(&self) -> impl Iterator<Item = &Arc<PassedOn>> {
-        self.renderer.iter().chain(&self.browser_mcp)
-    }
-
-    fn is_browser_mcp(&self, program: &Arc<PassedOn>) -> bool {
-        let browser_mcp = self.browser_mcp.as_ref();
-        browser_mcp.is_some_and(|browser_mcp| Arc::ptr_eq(browser_mcp, program))
-    }
-
     fn start(&self, agent: &str) {
-        if let Some(renderer) = &self.renderer {
-            renderer.start("Riggy");
-        }
         if let Some(browser_mcp) = &self.browser_mcp {
             browser_mcp.start(agent);
         }
     }
 
-    /// All tools as the agent gets them, and whether that may not be the last word. A program whose tools are not known yet gets until `until`.
+    /// The tools of Browser MCP as the agent gets them, and whether that may not be the last word. If they are not known yet, it gets until `until`.
     fn tools(&self, until: Instant) -> (Vec<Value>, bool) {
-        let mut tools = Vec::new();
-        let mut more_come = false;
-        for program in self.programs() {
-            let effect = if self.is_browser_mcp(program) {
-                Effect::Anything
-            } else {
-                Effect::Nothing
-            };
-            let (list, may_change) = program.tools(until);
-            more_come |= may_change;
-            tools.extend(list.into_iter().map(|mut tool| {
-                // What the program says itself counts.
-                if tool["annotations"].is_null() {
-                    tool["annotations"] = annotations(effect);
-                }
-                tool
-            }));
+        let Some(browser_mcp) = &self.browser_mcp else {
+            return (Vec::new(), false);
+        };
+        let (mut tools, may_change) = browser_mcp.tools(until);
+        for tool in &mut tools {
+            // What the program says itself counts.
+            if tool["annotations"].is_null() {
+                tool["annotations"] = annotations(Effect::Anything);
+            }
         }
-        (tools, more_come)
+        (tools, may_change)
     }
 
     /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
@@ -297,14 +237,10 @@ impl<'a> Browsing<'a> {
         self.behind.lock().unwrap().clone()
     }
 
-    /// The tools behind this server and its own, and whether more may come.
+    /// All tools, and whether more may come.
     fn offered(&self, behind: &Behind, until: Instant) -> (Vec<Value>, bool) {
         let (mut tools, more_come) = behind.tools(until);
-        if self.programs.reader.is_ready() {
-            let is_replaced = |tool: &Value| REPLACED.iter().any(|name| tool["name"] == *name);
-            tools.retain(|tool| !is_replaced(tool));
-            tools.insert(0, reading::tool());
-        }
+        tools.insert(0, reading::tool());
         if behind.hands.is_some() {
             tools.push(using::tool());
         }
@@ -314,44 +250,32 @@ impl<'a> Browsing<'a> {
         (tools, more_come)
     }
 
-    /// The result of a tool of another program; none if no program has it.
+    /// The result of a tool of Browser MCP; none if it has no such tool.
     fn passed_on(&self, behind: &Behind, tool: &str, arguments: &Value) -> Option<Value> {
-        behind.start(&self.agent.caller().name);
-        let until = Instant::now() + START;
-        let mut missing = Vec::new();
-        for program in behind.programs().filter(|program| program.may_have(tool)) {
-            match program.running(until) {
-                Ok(running) if running.has(tool) => {
-                    let call = || {
-                        running.call(tool, arguments).unwrap_or_else(|reason| {
-                            failed(format!("{}: {reason}", program.name()))
-                        })
-                    };
-                    return Some(if behind.is_browser_mcp(program) {
-                        self.tabs
-                            .used(|| match self.reach_browser(behind, &running) {
-                                Ok(()) => call(),
-                                Err(reason) => failed(reason),
-                            })
-                    } else {
-                        call()
-                    });
-                }
-                Ok(_) => {}
-                Err(Absence::StillStarting) => {
-                    missing.push(format!("{} still starts", program.name()));
-                }
-                Err(Absence::Failed(reason)) => {
-                    missing.push(format!("{} does not run: {reason}", program.name()));
-                }
-            }
+        let browser_mcp = behind.browser_mcp.as_ref()?;
+        if !browser_mcp.may_have(tool) {
+            return None;
         }
-        (!missing.is_empty()).then(|| {
-            failed(format!(
-                "There is no tool {tool} at the moment. {}.",
-                missing.join(". ")
-            ))
-        })
+        let name = browser_mcp.name();
+        behind.start(&self.agent.caller().name);
+        let missing = match browser_mcp.running(Instant::now() + START) {
+            Ok(running) => {
+                return running.has(tool).then(|| {
+                    self.tabs
+                        .used(|| match self.reach_browser(behind, &running) {
+                            Ok(()) => running
+                                .call(tool, arguments)
+                                .unwrap_or_else(|reason| failed(format!("{name}: {reason}"))),
+                            Err(reason) => failed(reason),
+                        })
+                });
+            }
+            Err(Absence::StillStarting) => format!("{name} still starts"),
+            Err(Absence::Failed(reason)) => format!("{name} does not run: {reason}"),
+        };
+        Some(failed(format!(
+            "There is no tool {tool} at the moment. {missing}."
+        )))
     }
 
     /// Sees to it that the agent's new tabs open in the agent browser, which is started if needed. Without this Browser MCP would take the browser the user has looked at last.
@@ -421,16 +345,14 @@ impl Tools for Browsing<'_> {
 
     fn instructions(&self) -> Option<String> {
         let behind = self.behind()?;
-        instructions(
-            self.programs.reader.is_ready(),
-            behind.renderer.is_some(),
+        Some(instructions(
             behind.has_browser,
             match (&behind.hands, &behind.browser_mcp) {
                 (Some(_), _) => Some(CLICKING),
                 (None, Some(_)) => Some(PASSED_CLICKING),
                 (None, None) => None,
             },
-        )
+        ))
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
@@ -448,8 +370,8 @@ impl Tools for Browsing<'_> {
         };
         // Starting ends by itself, one way or the other.
         let until = Instant::now() + Duration::from_secs(3600);
-        for program in behind.programs() {
-            let _ = program.running(until);
+        if let Some(browser_mcp) = &behind.browser_mcp {
+            let _ = browser_mcp.running(until);
         }
         self.offered(&behind, Instant::now()).0 != told
     }
@@ -620,35 +542,26 @@ fn browsers(list: &str) -> impl Iterator<Item = Browser<'_>> {
     })
 }
 
-/// What the agent is told to do with the tools there are; none if there are none. `clicking` is about the tool that clicks.
-fn instructions(
-    has_reader: bool,
-    has_renderer: bool,
-    has_browser: bool,
-    clicking: Option<&'static str>,
-) -> Option<String> {
-    let only_rendered = has_renderer && !has_reader;
-    let clicks = clicking.is_some();
+/// What the agent is told to do with the tools there are. `clicking` is about the tool that clicks.
+fn instructions(has_browser: bool, clicking: Option<&'static str>) -> String {
     let parts = [
-        (has_reader && has_browser && clicks, PAGES),
-        (only_rendered && has_browser && clicks, RENDERED_PAGES),
-        (has_reader, READING),
-        (only_rendered, RENDERING),
-        (clicks, clicking.unwrap_or_default()),
+        (has_browser && clicking.is_some(), PAGES),
+        (true, READING),
+        (clicking.is_some(), clicking.unwrap_or_default()),
         (has_browser, SHOWING),
     ];
     let wanted: Vec<&str> = parts
         .into_iter()
         .filter_map(|(is_there, text)| is_there.then_some(text))
         .collect();
-    (!wanted.is_empty()).then(|| wanted.join("\n"))
+    wanted.join("\n")
 }
 
 /// The help of `riggy mcp browser`, with the instructions for all its tools.
 pub fn help() -> String {
     format!(
         "riggy mcp browser: MCP server (stdio) for web pages. Its tool `read_page(address, find?, part?, as?, pages?, anew?)` reads a page as text or as pictures, `browser(commands)` clicks and types in the agent browser, and `show_page(url, reason, text, language)` shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
-        instructions(true, false, true, Some(CLICKING)).unwrap_or_default()
+        instructions(true, Some(CLICKING))
     )
 }
 
@@ -877,26 +790,21 @@ mod tests {
         }
     }
 
-    fn programs(renderer: &Arc<FakeProgram>, browser_mcp: &Arc<FakeProgram>) -> Programs {
-        let (renderer, browser_mcp) = (renderer.clone(), browser_mcp.clone());
+    fn programs(browser_mcp: &Arc<FakeProgram>) -> Programs {
+        let browser_mcp = browser_mcp.clone();
         let browser = Box::new(browser_mcp.agent_browser.clone());
         Programs::new(
-            Box::new(move |_| renderer.clone()),
             Box::new(move |_| browser_mcp.clone()),
             None,
             browser,
-            Arc::new(Reader::new(Box::new(Web(false)), String::new())),
+            Arc::new(Reader::new(Box::new(Web), String::new())),
         )
     }
 
-    /// The web, if there is a browser for it.
-    struct Web(bool);
+    /// A web without any pages.
+    struct Web;
 
     impl WebPages for Web {
-        fn is_ready(&self) -> bool {
-            self.0
-        }
-
         fn manners(&self, _: &str) -> Manners {
             Manners::default()
         }
@@ -911,32 +819,28 @@ mod tests {
     }
 
     #[test]
-    fn reading_comes_in_place_of_rendering_if_there_is_a_browser_for_it() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page", "geizhals_list"]));
-        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+    fn pages_are_read_also_without_browser_mcp() {
+        let browser_mcp = Arc::new(FakeProgram {
+            is_installed: false,
+            ..FakeProgram::new(&["browser"])
+        });
         let events = FakeEvents::default();
-        let mut programs = programs(&renderer, &browser_mcp);
-        programs.reader = Arc::new(Reader::new(Box::new(Web(true)), String::new()));
+        let programs = programs(&browser_mcp);
         let agent = Agent::new(&events, AgentId(1), Vec::new());
         let browsing = Browsing::new(agent, &Settings::default, &programs);
         let (tools, _) = browsing.tools();
         let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
-        assert_eq!(names, ["read_page", "browser", "show_page"]);
-        assert!(!browsing.instructions().unwrap().contains("render_page"));
-        assert_eq!(renderer.starts.load(Ordering::Relaxed), 0);
+        assert_eq!(names, ["read_page", "show_page"]);
         let answer = browsing.call("read_page", &json!({ "address": "https://a.org" }));
         let answer = answer.unwrap()["content"][0]["text"].to_string();
         assert!(answer.contains("is not there"), "{answer}");
+        assert_eq!(browser_mcp.starts.load(Ordering::Relaxed), 0);
     }
 
     /// The replies to `lines` in the order in which they come.
-    fn conversation(
-        renderer: &Arc<FakeProgram>,
-        browser_mcp: &Arc<FakeProgram>,
-        lines: &[Value],
-    ) -> Vec<Value> {
+    fn conversation(browser_mcp: &Arc<FakeProgram>, lines: &[Value]) -> Vec<Value> {
         let events = FakeEvents::default();
-        let programs = programs(renderer, browser_mcp);
+        let programs = programs(browser_mcp);
         let agent = Agent::new(&events, AgentId(1), Vec::new());
         let browsing = Browsing::new(agent, &Settings::default, &programs);
         let greeting = json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "clientInfo": { "name": "codex" } } });
@@ -972,8 +876,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_of_both_programs_and_its_own_are_offered() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+    fn the_tools_of_browser_mcp_and_its_own_are_offered() {
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let list = json!({ "id": 1, "method": "tools/list" });
         let names = |replies: &[Value]| -> Vec<String> {
@@ -983,8 +886,8 @@ mod tests {
                 .map(|tool| tool["name"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let replies = conversation(&renderer, &browser_mcp, std::slice::from_ref(&list));
-        assert_eq!(names(&replies), ["render_page", "browser", "show_page"]);
+        let replies = conversation(&browser_mcp, std::slice::from_ref(&list));
+        assert_eq!(names(&replies), ["read_page", "browser", "show_page"]);
         let hints = |hint: &str| {
             let tools = &reply(&replies, 1)["result"]["tools"];
             [0, 1, 2].map(|tool| tools[tool]["annotations"][hint] == true)
@@ -992,67 +895,53 @@ mod tests {
         assert_eq!(hints("readOnlyHint"), [true, false, false]);
         assert_eq!(hints("destructiveHint"), [false, true, false]);
 
-        let missing = Arc::new(FakeProgram {
-            is_installed: false,
-            ..FakeProgram::new(&["render_page"])
-        });
         let mut without = FakeProgram::new(&["browser"]);
         without.agent_browser.is_missing = true;
-        let replies = conversation(&missing, &Arc::new(without), &[list]);
-        assert_eq!(names(&replies), ["browser"]);
-        assert_eq!(replies[0]["result"]["instructions"], PASSED_CLICKING);
-        assert_eq!(missing.starts.load(Ordering::Relaxed), 0);
-        assert_eq!(instructions(false, false, false, None), None);
+        let replies = conversation(&Arc::new(without), &[list]);
+        assert_eq!(names(&replies), ["read_page", "browser"]);
+        let told = format!("{READING}\n{PASSED_CLICKING}");
+        assert_eq!(replies[0]["result"]["instructions"], told);
         assert!(PAGES.trim_end().chars().count() <= SEEN_AT_FIRST);
-        assert!(
-            instructions(true, false, true, Some(CLICKING))
-                .unwrap()
-                .starts_with(PAGES)
-        );
+        assert!(instructions(true, Some(CLICKING)).starts_with(PAGES));
     }
 
     #[test]
-    fn known_tools_are_offered_while_the_programs_still_start() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+    fn known_tools_are_offered_while_browser_mcp_still_starts() {
         let browser_mcp = Arc::new(FakeProgram::new(&["browser", "new"]));
-        renderer.keep_tools(&[named("render_page")]);
         browser_mcp.keep_tools(&[named("browser")]);
         let events = FakeEvents::default();
-        let programs = programs(&renderer, &browser_mcp);
+        let programs = programs(&browser_mcp);
         let agent = Agent::new(&events, AgentId(1), Vec::new());
         let browsing = Browsing::new(agent, &Settings::default, &programs);
         let names = |tools: &[Value]| -> Vec<String> {
             let name = |tool: &Value| tool["name"].as_str().unwrap().to_owned();
             tools.iter().map(name).collect()
         };
-        let held = [&renderer, &browser_mcp].map(|program| program.held.lock().unwrap());
+        let held = browser_mcp.held.lock().unwrap();
         let (told, more_come) = browsing.tools();
-        assert_eq!(names(&told), ["render_page", "browser", "show_page"]);
+        assert_eq!(names(&told), ["read_page", "browser", "show_page"]);
         assert_eq!(told[1]["annotations"]["destructiveHint"], true);
         assert!(more_come);
-        // Without waiting for either of them.
+        // Without waiting for it.
         assert_eq!(browsing.call("nowhere", &Value::Null), None);
         drop(held);
-        // One of them was updated meanwhile.
+        // It was updated meanwhile.
         assert!(browsing.all_there(&told));
         let (told, more_come) = browsing.tools();
-        assert_eq!(names(&told), ["render_page", "browser", "new", "show_page"]);
+        assert_eq!(names(&told), ["read_page", "browser", "new", "show_page"]);
         assert!(!more_come && !browsing.all_there(&told));
         assert_eq!(browser_mcp.known_tools().unwrap().len(), 2);
     }
 
     #[test]
     fn tools_are_learned_once() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
-        renderer.keep_tools(&[named("render_page")]);
-        let programs = programs(&renderer, &browser_mcp);
+        let programs = programs(&browser_mcp);
         for _ in 0..2 {
             programs.learn(&BrowserSettings::default());
         }
         assert_eq!(browser_mcp.known_tools().unwrap(), [named("browser")]);
-        let starts = [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
-        assert_eq!(starts, [0, 1]);
+        assert_eq!(browser_mcp.starts.load(Ordering::Relaxed), 1);
     }
 
     /// Hands that do nothing but note when their tabs close.
@@ -1078,10 +967,9 @@ mod tests {
 
     #[test]
     fn riggys_own_hands_click_unless_the_user_wants_browser_mcp() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let hands = Arc::new(FakeHands::default());
-        let mut programs = programs(&renderer, &browser_mcp);
+        let mut programs = programs(&browser_mcp);
         let own = hands.clone();
         programs.hands = Some(Box::new(move || own.clone()));
         programs.learn(&BrowserSettings::default());
@@ -1111,11 +999,9 @@ mod tests {
 
     #[test]
     fn a_slow_call_holds_no_other_up() {
-        let renderer = Arc::new(FakeProgram::new(&["slow", "fast"]));
-        let browser_mcp = Arc::new(FakeProgram::new(&["other"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser", "slow", "fast", "other"]));
         // The program itself holds "slow" back until "fast" comes, so one after the other this would never end.
         let replies = conversation(
-            &renderer,
             &browser_mcp,
             &[
                 call(1, "slow", json!({})),
@@ -1133,15 +1019,14 @@ mod tests {
             reply(&replies, 3)["error"]["message"],
             "Unknown tool: nowhere"
         );
-        assert_eq!(renderer.starts.load(Ordering::Relaxed), 1);
+        assert_eq!(browser_mcp.starts.load(Ordering::Relaxed), 1);
     }
 
     #[test]
-    fn all_agents_share_the_reader_and_each_has_its_own_browser_mcp() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+    fn each_agent_has_its_own_browser_mcp() {
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let events = FakeEvents::default();
-        let programs = programs(&renderer, &browser_mcp);
+        let programs = programs(&browser_mcp);
         let connected = |id| {
             let agent = Agent::new(&events, AgentId(id), Vec::new());
             let browsing = Browsing::new(agent, &Settings::default, &programs);
@@ -1150,30 +1035,24 @@ mod tests {
             assert!(tools.len() == 3 && !browsing.all_there(&tools));
             browsing
         };
-        let starts = || [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
+        let starts = || browser_mcp.starts.load(Ordering::Relaxed);
         let (first, second) = (connected(1), connected(2));
-        assert_eq!(starts(), [1, 2]);
+        assert_eq!(starts(), 2);
         first.leave();
         drop(first);
         // The other one is not disturbed.
-        let read = |agent: &Browsing| agent.call("render_page", &json!(1));
-        assert_eq!(read(&second), Some(text("1")));
+        let used = |agent: &Browsing| agent.call("browser", &json!({ "commands": "goto" }));
+        assert!(used(&second).unwrap()["isError"] != true);
         second.leave();
-        let used = second.call("browser", &json!({ "commands": "goto" }));
-        assert_eq!(used.unwrap()["isError"], true);
-        drop(second);
-        assert_eq!(starts(), [1, 2]);
-        // With the last agent the reader has ended.
-        assert_eq!(read(&connected(3)), Some(text("1")));
-        assert_eq!(starts(), [2, 3]);
+        assert_eq!(used(&second).unwrap()["isError"], true);
+        assert_eq!(starts(), 2);
     }
 
     #[test]
     fn switched_off_nothing_runs_behind_it() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let events = FakeEvents::default();
-        let programs = programs(&renderer, &browser_mcp);
+        let programs = programs(&browser_mcp);
         let is_on = AtomicBool::new(false);
         let settings = || {
             let mut settings = Settings::default();
@@ -1182,27 +1061,28 @@ mod tests {
         };
         let agent = Agent::new(&events, AgentId(1), Vec::new());
         let browsing = Browsing::new(agent, &settings, &programs);
-        let starts = || [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
+        let starts = || browser_mcp.starts.load(Ordering::Relaxed);
         assert_eq!(browsing.tools(), (Vec::new(), false));
         assert_eq!(browsing.instructions(), None);
-        let read = || browsing.call("render_page", &json!(1)).unwrap();
-        assert_eq!(read()["isError"], true);
-        assert_eq!(starts(), [0, 0]);
+        let used = || {
+            let result = browsing.call("browser", &json!({ "commands": "goto" }));
+            result.unwrap()["isError"] != true
+        };
+        assert!(!used());
+        assert_eq!(starts(), 0);
         assert!(!browsing.adapt());
 
         is_on.store(true, Ordering::Relaxed);
         assert!(browsing.adapt());
         assert_eq!(browsing.tools().0.len(), 3);
-        assert_eq!(read(), text("1"));
-        browsing.call("browser", &json!({ "commands": "goto" }));
+        assert!(used());
         is_on.store(false, Ordering::Relaxed);
         assert!(browsing.adapt());
-        // The agent's tab is closed, and nobody holds the reader any more.
-        let commands = browser_mcp.commands.lock().unwrap();
-        assert_eq!(commands.last().unwrap(), "tab close 5");
-        assert!(programs.shared.lock().unwrap().1.upgrade().is_none());
-        assert_eq!(read()["isError"], true);
-        assert_eq!(starts(), [1, 1]);
+        // The agent's tab is closed.
+        let last = browser_mcp.commands.lock().unwrap().last().cloned();
+        assert_eq!(last.unwrap(), "tab close 5");
+        assert!(!used());
+        assert_eq!(starts(), 1);
     }
 
     #[test]
@@ -1223,12 +1103,10 @@ mod tests {
 
     #[test]
     fn agents_use_their_own_browser_and_not_the_users() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let commands = json!({ "commands": "goto" });
         for _ in 0..2 {
             let replies = conversation(
-                &renderer,
                 &browser_mcp,
                 &[
                     call(1, "browser", commands.clone()),
@@ -1262,7 +1140,6 @@ mod tests {
 
     #[test]
     fn a_page_is_shown_and_the_agent_learns_what_to_do() {
-        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
         let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
         let show = |id, url: &str, reason: &str| {
             call(
@@ -1272,7 +1149,6 @@ mod tests {
             )
         };
         let replies = conversation(
-            &renderer,
             &browser_mcp,
             &[
                 show(1, "https://example.org", "sign_in"),

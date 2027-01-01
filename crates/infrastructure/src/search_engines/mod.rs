@@ -19,7 +19,7 @@ use serde_json::json;
 
 pub use self::page::SearchPage;
 use crate::files::replace;
-use crate::packs::{Origin, Pack};
+use crate::packs::{Origin, Pack, Release, Source};
 use crate::processes::child::bound_child;
 
 /// Whose signature counts on a SearXNG that Riggy fetches.
@@ -37,10 +37,13 @@ pub fn pack(of_system: Option<PathBuf>, folder: PathBuf, trial_folder: PathBuf) 
     let origin = Origin {
         key: "searxng",
         name: "SearXNG",
-        format: 1,
-        ending: "-x86_64.tar.zst",
-        source: "https://github.com/Santuzius/riggy/releases/download/searxng".into(),
-        signer: KEY.into(),
+        source: Source::Riggy(Release {
+            address: "https://github.com/Santuzius/riggy/releases/download/searxng".into(),
+            format: 1,
+            ending: "-x86_64.tar.zst",
+            signer: KEY.into(),
+        }),
+        is_needless: || false,
         trial: Arc::new(move |new| trial(&new.join(PROGRAM), &trial_folder)),
         runs: true,
     };

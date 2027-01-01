@@ -73,7 +73,7 @@ And those of the adapters:
 | `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |
-| `packs.rs` | the parts that are signed and updated apart from Riggy: SearXNG and the plugins |
+| `packs.rs` | the parts that are updated apart from Riggy: SearXNG and the plugins, which Riggy signs, and the browser for reading, which comes from Google |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
 

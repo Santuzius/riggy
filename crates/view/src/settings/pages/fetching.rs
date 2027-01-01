@@ -93,9 +93,12 @@ impl Part {
     }
 }
 
-/// The day of a version. The time says nothing to people.
+/// A version without the time after its day, which says nothing to people.
 fn day(version: &str) -> &str {
-    version.get(..10).unwrap_or(version)
+    match version.len() {
+        17 => &version[..10],
+        _ => version,
+    }
 }
 
 /// The line for the download that `stand` describes.

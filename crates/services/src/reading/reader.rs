@@ -180,11 +180,6 @@ impl Reader {
         }
     }
 
-    /// Whether this computer has a browser for it.
-    pub fn is_ready(&self) -> bool {
-        self.web.is_ready()
-    }
-
     /// The whole address of what an agent wants.
     fn address(&self, wanted: &Wanted) -> Result<String, String> {
         let address = self.keys.lock().unwrap().address(&wanted.address);
@@ -433,10 +428,6 @@ mod tests {
     struct FakeWeb(Arc<AtomicUsize>);
 
     impl WebPages for FakeWeb {
-        fn is_ready(&self) -> bool {
-            true
-        }
-
         fn manners(&self, address: &str) -> Manners {
             let is_slow = address.contains("slow");
             Manners {

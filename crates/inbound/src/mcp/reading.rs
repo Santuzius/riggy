@@ -174,10 +174,6 @@ mod tests {
     struct FakeWeb;
 
     impl WebPages for FakeWeb {
-        fn is_ready(&self) -> bool {
-            true
-        }
-
         fn manners(&self, _: &str) -> Manners {
             Manners::default()
         }

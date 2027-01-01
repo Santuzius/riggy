@@ -304,6 +304,8 @@ fn serve_view(
             Request::StopSearchUpdate => riggy.stop_search_update(),
             Request::UpdatePlugins => riggy.update_plugins(),
             Request::StopPluginsUpdate => riggy.stop_plugins_update(),
+            Request::UpdateReader => riggy.update_reader(),
+            Request::StopReaderUpdate => riggy.stop_reader_update(),
             Request::ChangeBrowser(change) => riggy.change_browser(&change),
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),

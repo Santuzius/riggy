@@ -131,6 +131,10 @@ fn core(asleep: bool) -> Outcome {
     let search_pack = Arc::new(search_pack());
     let search_engines = Arc::new(search_engines(search_pack.clone()));
     let plugins = Arc::new(web_pages::pack(folders::data().join("riggy/plugins")));
+    let reader = Arc::new(web_pages::browser_pack(
+        folders::data().join("riggy/browser"),
+        folders::runtime().join("reader/trial"),
+    ));
     let riggy = Riggy::started(
         Ports {
             store: Arc::new(settings_files()),
@@ -152,6 +156,7 @@ fn core(asleep: bool) -> Outcome {
             download: Box::new(QwenDownload::new(models)),
             search: search_pack,
             plugins: plugins.clone(),
+            reader: reader.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
             browser: Box::new(agents_browser()),
             agents: Box::new(InstalledAgents),
@@ -161,7 +166,7 @@ fn core(asleep: bool) -> Outcome {
         asleep,
     );
     let backstage = Backstage::new(&folders::runtime(), agent_browser::WINDOW);
-    let browsing = programs(plugins, backstage.clone());
+    let browsing = programs(plugins, reader, backstage.clone());
     let agents = Arc::new(Agents::new(browsing, search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
@@ -244,7 +249,7 @@ fn agents_browser() -> AgentsBrowser {
 }
 
 /// The programs behind the browser tools.
-fn programs(fetched: Arc<Pack>, backstage: Backstage) -> Programs {
+fn programs(plugins: Arc<Pack>, reader: Arc<Pack>, backstage: Backstage) -> Programs {
     let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
     let browser = agents_browser();
@@ -254,14 +259,14 @@ fn programs(fetched: Arc<Pack>, backstage: Backstage) -> Programs {
     };
     let hands = HandsInBrowser::new(devtools_address(), backstage.clone(), is_check_title);
     Programs::new(
-        Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
         Some(Box::new(move || hands.for_agent())),
         Box::new(browser.clone()),
         Arc::new(Reader::new(
             Box::new(PageReader::new(
                 folders::runtime().join("reader"),
-                Box::new(move || fetched.present().into_iter().chain([own.clone()]).collect()),
+                reader,
+                Box::new(move || plugins.present().into_iter().chain([own.clone()]).collect()),
                 devtools_address(),
                 backstage,
             )),

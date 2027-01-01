@@ -19,6 +19,7 @@ use riggy_domain::ports::WebPages;
 use riggy_domain::reading::{Content, Loaded, Manners, Origin, Pictures, Visit};
 use riggy_domain::settings::BrowserSettings;
 
+pub use self::browser::pack as browser_pack;
 use self::browser::{Browser, program};
 use self::devtools::DevTools;
 pub use self::hands::HandsInBrowser;
@@ -26,6 +27,7 @@ use self::loading::Reading;
 use self::plugins::Plugins;
 pub use self::plugins::pack;
 use self::tab::{Frame, Tab};
+use crate::packs::Pack;
 use crate::window_manager::Backstage;
 
 /// How many pages are open at once.
@@ -46,8 +48,7 @@ const DROPPED: [&str; 4] = [
 const PDF: &str = "application/pdf";
 
 /// For an agent, which passes it on to the user.
-const MISSING: &str =
-    "there is no browser for reading on this computer. Chrome, Chromium, Brave or Edge would do";
+const MISSING: &str = "there is no browser for reading on this computer. The user can download one in the settings of Riggy, on the page \"Browser\"";
 
 /// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
 pub type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
@@ -57,6 +58,8 @@ type PluginFolders = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
 
 pub struct PageReader {
     agent_browser: AgentBrowser,
+    /// The browser that Riggy fetches where the system has none.
+    fetched: Arc<Pack>,
     /// For the browser's profile.
     folder: PathBuf,
     plugins: PluginFolders,
@@ -85,17 +88,24 @@ impl PageReader {
     /// `folder` is for the browser's profile.
     pub fn new(
         folder: PathBuf,
+        fetched: Arc<Pack>,
         plugins: PluginFolders,
         agent_browser: AgentBrowser,
         backstage: Backstage,
     ) -> Self {
         Self {
             agent_browser,
+            fetched,
             folder,
             plugins,
             backstage,
             shared: Arc::default(),
         }
+    }
+
+    /// The program that reads pages, if there is one.
+    fn program(&self) -> Option<PathBuf> {
+        program().or_else(|| Some(browser::fetched(&self.fetched.present()?)))
     }
 
     /// The browser, for one page. Waits until there is room for it.
@@ -112,7 +122,8 @@ impl PageReader {
             None => {
                 state.started += 1;
                 let folder = self.folder.join(state.started.to_string());
-                let program = program().ok_or(MISSING)?;
+                self.fetched.tidy();
+                let program = self.program().ok_or(MISSING)?;
                 let browser = Arc::new(Browser::started(&program, &folder)?);
                 state.browser = Some(browser.clone());
                 self.end_when_idle(&browser);
@@ -319,10 +330,6 @@ fn is_page(tab: &Tab) -> Result<(), String> {
 }
 
 impl WebPages for PageReader {
-    fn is_ready(&self) -> bool {
-        program().is_some()
-    }
-
     fn manners(&self, address: &str) -> Manners {
         Plugins::present(&(self.plugins)()).manners(address)
     }
@@ -448,6 +455,7 @@ script = "list.js"
         let plugins = folder.join("plugins");
         let reader = PageReader::new(
             folder.clone(),
+            Arc::new(browser_pack(folder.join("browser"), folder.join("trial"))),
             Box::new(move || vec![plugins.clone()]),
             Box::new(|_| Err("there is none".into())),
             Backstage::new(&folder, "none"),

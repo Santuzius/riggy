@@ -50,6 +50,7 @@ impl Default for Desk {
                 voice_files: VoiceFiles::Missing(0),
                 search: PackState::default(),
                 plugins: PackState::default(),
+                reader: PackState::default(),
                 search_page: PageState::default(),
                 has_room: false,
                 can_dim: false,

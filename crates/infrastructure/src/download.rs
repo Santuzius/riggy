@@ -18,7 +18,8 @@ const ATTEMPTS: u32 = 5;
 pub struct RemoteFile<'a> {
     pub name: &'a str,
     pub size: u64,
-    pub sha256: &'a str,
+    /// Unknown if whoever offers the file does not tell it.
+    pub sha256: Option<&'a str>,
 }
 
 /// A download of one or more files while it runs.
@@ -78,7 +79,7 @@ impl Transfer {
         self.is_stopped.store(true, Ordering::Relaxed);
     }
 
-    /// Gets `file` from the folder at `address` into `folder`. Ends early when it is stopped.
+    /// Gets `file` from `address` into `folder`. Ends early when it is stopped.
     pub fn fetch(&self, address: &str, file: &RemoteFile, folder: &Path) -> Result<(), String> {
         let part = file.part(folder);
         let mut failures = 0;
@@ -104,7 +105,9 @@ impl Transfer {
             }
         }
         let fault = |err: io::Error| format!("cannot keep {}: {err}", file.name);
-        if digest(&part).map_err(fault)? != file.sha256 {
+        if let Some(sha256) = file.sha256
+            && digest(&part).map_err(fault)? != sha256
+        {
             // Going on with it would never help.
             std::fs::remove_file(&part).map_err(fault)?;
             return Err(format!("{} arrived damaged", file.name));
@@ -122,7 +125,7 @@ impl Transfer {
             here = 0;
         }
         let answer = agent()
-            .get(format!("{address}/{}", file.name))
+            .get(address)
             .header("Range", format!("bytes={here}-"))
             .call()
             .map_err(|err| network(err.to_string()))?;
@@ -175,6 +178,16 @@ pub fn text(address: &str) -> Result<String, String> {
     let mut answer = agent().get(address).call().map_err(fault)?;
     let body = answer.body_mut().with_config().limit(1 << 16);
     body.read_to_string().map_err(fault)
+}
+
+/// How many bytes are at `address`.
+pub fn size(address: &str) -> Result<u64, String> {
+    let answer = agent().head(address).call();
+    let answer = answer.map_err(|err| format!("the connection failed: {err}"))?;
+    let length = answer.headers().get("Content-Length");
+    length
+        .and_then(|length| length.to_str().ok()?.parse().ok())
+        .ok_or_else(|| "the size of the file is not told".into())
 }
 
 fn agent() -> ureq::Agent {
