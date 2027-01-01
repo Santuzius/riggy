@@ -121,7 +121,7 @@ fn an_agent_works_asks_and_finishes() {
             plugins: Arc::new(web_pages::pack(folder.join("plugins"))),
             reader: page_browser.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
-            vpns,
+            vpns: vpns.clone(),
             browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -140,6 +140,7 @@ fn an_agent_works_asks_and_finishes() {
         std::env::temp_dir().join("riggy-conversation-reader"),
         page_browser,
         Box::new(Vec::new),
+        vpns,
         Box::new(|_| Err("there is none".into())),
         Backstage::new(&std::env::temp_dir(), "none"),
     );

@@ -26,6 +26,7 @@ pub fn tool() -> Value {
                 "as": { "type": "string", "enum": ["text", "picture"], "description": "picture: how the page looks, in parts of 1280 × 1900 pixels. For what the text only marks as `(picture N)`, where N is the part, and when the text may lack something. Default: text." },
                 "pages": { "type": "integer", "minimum": 1, "maximum": MOST_PAGES, "description": "For a list that goes on on further pages: how many of them to read." },
                 "anew": { "type": "boolean", "description": "Load the page again, if it may have changed in the last 10 minutes." },
+                "through_vpn": { "type": "boolean", "description": "Read a page that blocks this computer through the user's VPN. Only after this tool has told you to ask the user for it and they have agreed; then also for the other pages of that website." },
             },
         },
         "annotations": annotations(Effect::Nothing),
@@ -44,6 +45,7 @@ pub fn read(reader: &Reader, settings: &Settings, arguments: &Value) -> Value {
         address: address.clone(),
         pages: number(&arguments["pages"]),
         anew: arguments["anew"] == true,
+        through_vpn: arguments["through_vpn"] == true,
     };
     let part = number(&arguments["part"]).max(1) as usize;
     if arguments["as"] == "picture" {
@@ -167,7 +169,7 @@ fn picture(reader: &Reader, wanted: &Wanted, settings: &Settings, part: usize) -
 #[cfg(test)]
 mod tests {
     use riggy_domain::ports::WebPages;
-    use riggy_domain::reading::{Content, Loaded, Manners, Pictures, Visit};
+    use riggy_domain::reading::{Content, Failure, Loaded, Manners, Pictures, Visit};
 
     use super::*;
 
@@ -178,10 +180,10 @@ mod tests {
             Manners::default()
         }
 
-        fn load(&self, visit: &Visit) -> Result<Loaded, String> {
+        fn load(&self, visit: &Visit) -> Result<Loaded, Failure> {
             let address = visit.address;
             if address.contains("missing") {
-                return Err("nobody is there".into());
+                return Err(Failure::Other("nobody is there".into()));
             }
             let is_check = address.contains("check");
             Ok(Loaded {
@@ -205,7 +207,7 @@ mod tests {
             })
         }
 
-        fn pictures(&self, visit: &Visit) -> Result<Pictures, String> {
+        fn pictures(&self, visit: &Visit) -> Result<Pictures, Failure> {
             Ok(Pictures {
                 address: visit.address.into(),
                 title: "A page".into(),

@@ -1,9 +1,9 @@
 //! The user's VPNs: [wireproxy](https://github.com/windtf/wireproxy) connects with a WireGuard file and passes on only what Riggy's tools send it. The system and its other programs notice nothing of it, and it needs no rights.
 
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::ops::Range;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -30,6 +30,11 @@ const AGAIN: Duration = Duration::from_secs(2 * 60);
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const IDLE_WATCH: Duration = Duration::from_secs(1);
 
+/// How long a program may take to say what it wants.
+const GREETING: Duration = Duration::from_secs(5);
+/// Between two tries when the system has no room for another connection.
+const CROWDED: Duration = Duration::from_millis(100);
+
 const USER: &str = "riggy";
 /// Linux gives connections ports from 32768 on, so that none of these is taken while the VPN does not run.
 const PORTS: Range<u16> = 20_000..32_768;
@@ -50,6 +55,8 @@ struct Tunnel {
     file: PathBuf,
     /// Locked only for a moment, also while the VPN starts.
     door: Mutex<Door>,
+    /// The port of the way in without a password, once somebody has needed it.
+    gate: Mutex<Option<u16>>,
     state: Mutex<State>,
 }
 
@@ -145,6 +152,7 @@ impl Vpns {
         let tunnel = Arc::new(Tunnel {
             file,
             door: Mutex::new(Door::new()?),
+            gate: Mutex::default(),
             state: Mutex::new(State {
                 running: None,
                 answered: None,
@@ -310,6 +318,108 @@ impl Port for Vpns {
     }
 }
 
+impl VpnInUse {
+    /// Where it can be reached, with the password.
+    pub(crate) fn address(&self) -> String {
+        self.0.door.lock().unwrap().address()
+    }
+
+    /// The same for browsers, which cannot tell a password there. Only programs of the user get in.
+    pub(crate) fn open_address(&self) -> Result<String, String> {
+        let port = gate(&self.0).map_err(|err| err.to_string())?;
+        Ok(format!("socks5://127.0.0.1:{port}"))
+    }
+}
+
+/// The port where programs of the user get in without a password. It is open for as long as the user has this VPN.
+fn gate(tunnel: &Arc<Tunnel>) -> io::Result<u16> {
+    let mut gate = tunnel.gate.lock().unwrap();
+    if let Some(port) = *gate {
+        return Ok(port);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let port = listener.local_addr()?.port();
+    let tunnel = Arc::downgrade(tunnel);
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let Some(door) = tunnel.upgrade().map(|t| t.door.lock().unwrap().clone()) else {
+                return;
+            };
+            match client {
+                Ok(client) => drop(std::thread::spawn(move || let_in(client, &door))),
+                Err(_) => std::thread::sleep(CROWDED),
+            }
+        }
+    });
+    *gate = Some(port);
+    Ok(port)
+}
+
+/// Tells the password in place of this program, and then passes on everything until one side ends.
+fn let_in(mut client: TcpStream, door: &Door) -> io::Result<()> {
+    if !is_own(&client)? {
+        return Ok(());
+    }
+    client.set_read_timeout(Some(GREETING))?;
+    let mut greeting = [0; 2];
+    client.read_exact(&mut greeting)?;
+    let mut ways = vec![0; greeting[1].into()];
+    client.read_exact(&mut ways)?;
+    if greeting[0] != 5 || !ways.contains(&0) {
+        return Ok(());
+    }
+    let mut vpn = door.entered(GREETING)?;
+    client.write_all(&[5, 0])?;
+    for stream in [&client, &vpn] {
+        stream.set_read_timeout(None)?;
+        stream.set_nodelay(true)?;
+    }
+    let (mut asked, mut asking) = (client.try_clone()?, vpn.try_clone()?);
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut asked, &mut asking);
+        // The answer may still be on its way.
+        let _ = asking.shutdown(Shutdown::Write);
+    });
+    let _ = io::copy(&mut vpn, &mut client);
+    for stream in [client, vpn] {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+    Ok(())
+}
+
+/// Whether the program at the other end belongs to the same user as Riggy.
+fn is_own(client: &TcpStream) -> io::Result<bool> {
+    let connections = std::fs::read_to_string("/proc/net/tcp")?;
+    let owner = owner(&connections, client.peer_addr()?, client.local_addr()?);
+    Ok(owner == Some(std::fs::metadata("/proc/self")?.uid()))
+}
+
+/// The number of the user to whom the connection from `here` to `there` belongs, in the list of the system.
+fn owner(connections: &str, here: SocketAddr, there: SocketAddr) -> Option<u32> {
+    let written = |address: SocketAddr| match address {
+        SocketAddr::V4(address) => {
+            let number = u32::from_ne_bytes(address.ip().octets());
+            Some(format!("{number:08X}:{:04X}", address.port()))
+        }
+        SocketAddr::V6(_) => None,
+    };
+    let (here, there) = (written(here)?, written(there)?);
+    connections.lines().find_map(|line| {
+        let parts: Vec<_> = line.split_whitespace().collect();
+        let is_it = parts.get(1) == Some(&&*here) && parts.get(2) == Some(&&*there);
+        is_it.then(|| parts.get(7)?.parse().ok())?
+    })
+}
+
+impl Drop for Tunnel {
+    /// Whoever waits at the gate notices that it is gone.
+    fn drop(&mut self) {
+        if let Some(port) = *self.gate.lock().unwrap() {
+            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        }
+    }
+}
+
 impl Drop for VpnInUse {
     fn drop(&mut self) {
         let mut state = self.0.state.lock().unwrap();
@@ -352,21 +462,30 @@ impl Door {
         TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok()
     }
 
+    /// A connection that is ready to be told where to go: SOCKS 5 with a password (RFC 1928 and 1929).
+    fn entered(&self, patience: Duration) -> io::Result<TcpStream> {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))?;
+        stream.set_read_timeout(Some(patience))?;
+        stream.write_all(&[5, 1, 2])?;
+        let mut answer = [0; 2];
+        stream.read_exact(&mut answer)?;
+        let length = |text: &str| u8::try_from(text.len()).unwrap_or_default();
+        let mut sign_in = vec![1, length(USER)];
+        sign_in.extend(USER.bytes());
+        sign_in.push(length(&self.password));
+        sign_in.extend(self.password.bytes());
+        stream.write_all(&sign_in)?;
+        stream.read_exact(&mut answer)?;
+        match answer[1] {
+            0 => Ok(stream),
+            _ => Err(io::ErrorKind::PermissionDenied.into()),
+        }
+    }
+
     /// Whether the server at the other end answers. Any answer of the computer `behind` it will do, also that it refuses.
     fn try_out(&self, behind: IpAddr, patience: Duration) -> Result<(), String> {
         let asked = || -> io::Result<()> {
-            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))?;
-            stream.set_read_timeout(Some(patience))?;
-            // SOCKS 5 with a password (RFC 1928 and 1929), then a connection to the port for names.
-            stream.write_all(&[5, 1, 2])?;
-            stream.read_exact(&mut [0; 2])?;
-            let length = |text: &str| u8::try_from(text.len()).unwrap_or_default();
-            let mut sign_in = vec![1, length(USER)];
-            sign_in.extend(USER.bytes());
-            sign_in.push(length(&self.password));
-            sign_in.extend(self.password.bytes());
-            stream.write_all(&sign_in)?;
-            stream.read_exact(&mut [0; 2])?;
+            let mut stream = self.entered(patience)?;
             let mut wanted = vec![5, 1, 0];
             match behind {
                 IpAddr::V4(address) => {
@@ -556,6 +675,46 @@ Server(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])), Handler).serv
         assert_eq!(vpns.keep(&[path]), [None]);
         drop(vpns);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn programs_of_the_user_get_in_without_a_password() {
+        let folder = folder("vpn-gate");
+        let Some(vpns) = vpns(&folder) else {
+            return;
+        };
+        let file = folder.join("a.conf");
+        std::fs::write(&file, WHOLE).unwrap();
+        let vpn = vpns.used(file.to_str().unwrap()).unwrap();
+        let address = vpn.open_address().unwrap();
+        assert_eq!(vpn.open_address().unwrap(), address);
+        let port = address.rsplit_once(':').unwrap().1.parse().unwrap();
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        stream.set_read_timeout(Some(GREETING)).unwrap();
+        stream.write_all(&[5, 1, 0]).unwrap();
+        let mut answer = [0; 2];
+        stream.read_exact(&mut answer).unwrap();
+        assert_eq!(answer, [5, 0]);
+        // What comes now goes to the VPN and back.
+        stream.write_all(&[5, 1, 0, 1, 1, 2, 3, 4, 0, 80]).unwrap();
+        stream.read_exact(&mut answer).unwrap();
+        assert_eq!(answer, [5, 5]);
+        drop(vpn);
+        vpns.keep(&[]);
+        until(|| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+        drop(vpns);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_system_tells_whose_connection_it_is() {
+        let list = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000     0        0 1\n   1: 0100007F:C350 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 2\n";
+        let at = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        if cfg!(target_endian = "little") {
+            assert_eq!(owner(list, at(50000), at(8080)), Some(1000));
+            assert_eq!(owner(list, at(8080), at(50000)), Some(0));
+        }
+        assert_eq!(owner(list, at(50001), at(8080)), None);
     }
 
     #[test]

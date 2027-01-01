@@ -2247,6 +2247,7 @@ dependencies = [
  "regex",
  "riggy-domain",
  "text-processing-rs",
+ "url",
 ]
 
 [[package]]

@@ -1,5 +1,7 @@
 //! The user's VPNs, through which Riggy can reach websites that block this computer.
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 
 /// What goes through the VPNs. It concerns only Riggy's own tools, never the system or other programs.
@@ -58,9 +60,49 @@ pub fn vpn_name(file: &str) -> &str {
     name.strip_suffix(".conf").unwrap_or(name)
 }
 
+/// Whether this is the name or the number of a computer in the user's own network, or of this one. No VPN leads there.
+pub fn is_near(host: &str) -> bool {
+    let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(number)) => {
+            number.is_loopback() || number.is_private() || number.is_link_local()
+        }
+        Ok(IpAddr::V6(number)) => {
+            number.is_loopback() || number.is_unique_local() || number.is_unicast_link_local()
+        }
+        Err(_) => {
+            let last = host.rsplit_once('.').map(|(_, last)| last);
+            last.is_none_or(|last| {
+                ["localhost", "local", "lan", "internal", "home"]
+                    .iter()
+                    .any(|name| last.eq_ignore_ascii_case(name))
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computers_nearby_are_told_from_websites() {
+        let near = [
+            "localhost",
+            "127.0.0.1",
+            "192.168.178.1",
+            "[::1]",
+            "fd00::1",
+            "nas",
+            "printer.local",
+        ];
+        for host in near {
+            assert!(is_near(host), "{host}");
+        }
+        for host in ["example.org", "9.9.9.9", "2620:fe::fe", "local.example.org"] {
+            assert!(!is_near(host), "{host}");
+        }
+    }
 
     #[test]
     fn the_ways_follow_the_choice_of_the_user() {

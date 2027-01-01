@@ -163,7 +163,7 @@ fn core(asleep: bool) -> Outcome {
             plugins: plugins.clone(),
             reader: reader.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
-            vpns,
+            vpns: vpns.clone(),
             browser: Box::new(agents_browser()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
@@ -172,7 +172,7 @@ fn core(asleep: bool) -> Outcome {
         asleep,
     );
     let backstage = Backstage::new(&folders::runtime(), agent_browser::WINDOW);
-    let browsing = programs(plugins, reader, backstage.clone());
+    let browsing = programs(plugins, reader, vpns, backstage.clone());
     let agents = Arc::new(Agents::new(browsing, search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
@@ -255,7 +255,12 @@ fn agents_browser() -> AgentsBrowser {
 }
 
 /// The programs behind the browser tools.
-fn programs(plugins: Arc<Pack>, reader: Arc<Pack>, backstage: Backstage) -> Programs {
+fn programs(
+    plugins: Arc<Pack>,
+    reader: Arc<Pack>,
+    vpns: Arc<Vpns>,
+    backstage: Backstage,
+) -> Programs {
     let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
     let browser = agents_browser();
@@ -273,6 +278,7 @@ fn programs(plugins: Arc<Pack>, reader: Arc<Pack>, backstage: Backstage) -> Prog
                 folders::runtime().join("reader"),
                 reader,
                 Box::new(move || plugins.present().into_iter().chain([own.clone()]).collect()),
+                vpns,
                 devtools_address(),
                 backstage,
             )),

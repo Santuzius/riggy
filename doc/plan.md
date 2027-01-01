@@ -534,14 +534,16 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	1. [x] [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider. Only Riggy's tools go through it, not the whole computer as with Proton's own programs.
 	2. [x] Page "VPN": "Ask me" (default), "When blocked" or "Always". With "Always" nothing falls back to the usual connection.
 	3. [x] Several files: if one is blocked, broken or expired, the next is tried. Only when none helps does the agent say so and ask for its own search.
-	4. [ ] Reading pages, for each website on its own. Riggy remembers for a while which way has worked. A website that only asks to slow down is waited for.
-		- [ ] Order: directly, then through each VPN, then in the agent browser. With "Always" only the VPNs, and the agent browser only for websites that are allowed there.
-		- [ ] Each page is already in a context of its own, and [such a context can have its own proxy](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createBrowserContext). Chromium [knows no password for SOCKS 5](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md), so wireproxy has to open its HTTP proxy too, and Riggy answers the question for the password over the DevTools. That proxy takes only `CONNECT` and `GET`, so forms on pages without encryption do not work through it.
-		- [ ] What Riggy fetches itself, such as PDF files and a website's own Markdown, goes the same way as the page.
+	4. [x] Reading pages, for each website on its own. For an hour Riggy remembers which ways a website has blocked. A website that only asks to slow down is waited for.
+		- [x] Order: directly, then through each VPN, then in the agent browser. With "Always" only the VPNs, and the agent browser only for websites that are allowed there (19.5).
+		- [x] Each page is already in a context of its own, and [such a context can have its own proxy](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createBrowserContext). Chromium [knows no password for SOCKS 5](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md). wireproxy's HTTP proxy takes one, but leaves connections to websites that do not exist open without an answer. So Riggy opens a port of its own for the browser, lets in only programs of the same user, and tells wireproxy the password.
+		- [x] What Riggy fetches itself, such as PDF files and a website's own Markdown, goes the same way as the page.
+		- [x] WebRTC told websites the real address past the VPN; the browser for reading is now started without that.
+		- [ ] Seen in use: a website that really blocks this computer, and an agent that asks first
 	5. [ ] The agent browser with the user's sign-ins only for websites that the user names, never by itself: a sign-in from another country can look like a stolen account.
-		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website; how it gets the password and changes while the browser runs is open.
+		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. How it changes while the browser runs is open, and the browser can outlive Riggy.
 	6. [ ] Later tools too, such as papers from arXiv
-	7. [ ] Seen in use: whether Proton's free plan allows several connections at once
+	7. [x] Proton's free plan allows several connections at once: tried with three countries (2027-01-01).
 
 ## Late game
 

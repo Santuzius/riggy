@@ -14,7 +14,7 @@ use crate::clicking::{Course, Step};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
-use crate::reading::{Loaded, Manners, Pictures, Visit};
+use crate::reading::{Failure, Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
 use crate::search::{Found, PageState, Query};
 use crate::settings::{
@@ -177,10 +177,10 @@ pub trait SearchEngines: Send + Sync {
 pub trait WebPages: Send + Sync {
     /// How the website at this address wants to be visited.
     fn manners(&self, address: &str) -> Manners;
-    /// Loads the page with everything that belongs to it. An error is the reason without a full stop.
-    fn load(&self, visit: &Visit) -> Result<Loaded, String>;
+    /// Loads the page with everything that belongs to it.
+    fn load(&self, visit: &Visit) -> Result<Loaded, Failure>;
     /// How the page looks, loaded in the same way.
-    fn pictures(&self, visit: &Visit) -> Result<Pictures, String>;
+    fn pictures(&self, visit: &Visit) -> Result<Pictures, Failure>;
 }
 
 /// The tabs of one agent in the agent browser, where it clicks and types.

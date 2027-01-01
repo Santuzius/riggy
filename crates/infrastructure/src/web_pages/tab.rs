@@ -95,13 +95,14 @@ struct Private {
 }
 
 impl Tab {
-    /// An empty one in the browser for reading. `language` is the one in which websites are asked to answer, such as `de-DE`.
-    pub fn opened(browser: &Browser, language: &str) -> Result<Self, String> {
+    /// An empty one in the browser for reading. `language` is the one in which websites are asked to answer, such as `de-DE`, and `vpn` the address of the VPN that the page is reached through.
+    pub fn opened(browser: &Browser, language: &str, vpn: Option<&str>) -> Result<Self, String> {
         let call = |method, parameters| browser.devtools.call(None, method, parameters, PATIENCE);
-        let context = call(
-            "Target.createBrowserContext",
-            json!({ "disposeOnDetach": true }),
-        )?;
+        let mut wanted = json!({ "disposeOnDetach": true });
+        if let Some(vpn) = vpn {
+            wanted["proxyServer"] = vpn.into();
+        }
+        let context = call("Target.createBrowserContext", wanted)?;
         let context = text(&context["browserContextId"]);
         let refuse = json!({ "behavior": "deny", "browserContextId": context });
         call("Browser.setDownloadBehavior", refuse)?;

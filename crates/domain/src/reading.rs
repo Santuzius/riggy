@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::BrowserSettings;
+use crate::vpn::Way;
 
 /// How Riggy reads pages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,8 +160,26 @@ pub struct Visit<'a> {
     pub language: &'a str,
     /// Go there in the agent browser of these settings, with the sign-ins that the user has made there. Otherwise nobody can tell who reads.
     pub agent_browser: Option<&'a BrowserSettings>,
+    /// How the website is reached. The agent browser goes there directly in any case, since a sign-in from elsewhere can look like a stolen account.
+    pub way: Way<'a>,
     /// Whether a page with this title only asks for a human. Some let the agent browser through after a while.
     pub is_check: fn(&str) -> bool,
+}
+
+/// Why nothing was loaded. The reasons have no full stop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The VPN does not work.
+    Vpn(String),
+    /// The website does not answer or drops the connection, as some do with computers that they block.
+    Silent(String),
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Self::Other(reason)
+    }
 }
 
 /// What is at an address.

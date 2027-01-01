@@ -18,12 +18,12 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Your VPN");
     page.add(&label(
-        "Search engines sometimes block your computer for a while. Riggy can then ask them through a VPN. Nothing else on your computer goes through it.",
+        "Search engines and websites sometimes block your computer. Your agents can then search and read through a VPN. Nothing else on your computer goes through it, and the agent browser with your sign-ins does not either.",
         "Hint",
     ));
     page.choice(
         "Use it",
-        "\"Ask me\": your agents ask you first. \"When blocked\": by itself. \"Always\": Riggy never searches without a VPN, even if none of them works",
+        "\"Ask me\": your agents ask you first. \"When blocked\": by itself. \"Always\": Riggy never searches or reads pages without a VPN, even if none of them works",
         &USES,
         |s| &mut s.vpn.usage,
     );

@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::WebPages;
-use riggy_domain::reading::{Loaded, Manners, Pictures, Visit};
+use riggy_domain::reading::{Failure, Loaded, Manners, Pictures, Visit};
 use riggy_domain::settings::Settings;
+use riggy_domain::vpn::{VpnUse, Way, is_near, vpn_name};
+use url::Url;
 
 use super::links::LinkKeys;
 use super::page::{Page, is_check, is_check_title, page};
@@ -25,6 +27,14 @@ pub const MOST_PAGES: u32 = 20;
 const BANNED: Duration = Duration::from_secs(10 * 60);
 /// The answer of a website that was asked too often.
 const TOO_MANY: u16 = 429;
+/// The answers of a website that lets this reader in nowhere, or not from this country.
+const REFUSED: [u16; 2] = [403, 451];
+/// How long a way is left out on which a website has asked for a human, or to which it did not answer.
+const REMEMBERED: Duration = Duration::from_secs(60 * 60);
+/// After this long no further way is begun.
+const ENOUGH: Duration = Duration::from_secs(60);
+/// For the agent, when the user's VPN could help.
+const MAY_ASK: &str = "Maybe the website only blocks this computer. The user has a VPN: ask whether you may read this page through it, and if they agree, read it again with `through_vpn: true`. If you work for another agent, ask that one instead";
 
 /// What an agent wants to read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,6 +45,8 @@ pub struct Wanted {
     pub pages: u32,
     /// Not the kept one.
     pub anew: bool,
+    /// The user has agreed that it is read through their VPN if the website blocks this computer.
+    pub through_vpn: bool,
 }
 
 /// A part of something, counted from 1.
@@ -134,15 +146,11 @@ impl Turns {
 
 /// The name of the website in an address, without what stands in front of it: "example.org" for "https://www.example.org/a".
 fn website(address: &str) -> String {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = host.rsplit('@').next().unwrap_or_default();
-    let host = host.to_ascii_lowercase();
-    let host = host.split(':').next().unwrap_or_default();
+    let host = host(address);
     let labels: Vec<_> = host.split('.').collect();
     let is_number = |label: &&str| label.bytes().all(|byte| byte.is_ascii_digit());
     if labels.last().is_some_and(is_number) {
-        return host.into();
+        return host;
     }
     // "example.co.uk" has one more.
     let wanted = match labels.as_slice() {
@@ -152,14 +160,46 @@ fn website(address: &str) -> String {
     labels[labels.len().saturating_sub(wanted)..].join(".")
 }
 
+/// The name of the computer in an address, as a browser understands it; empty if it names none.
+fn host(address: &str) -> String {
+    let parsed = Url::parse(address).or_else(|_| Url::parse(&format!("https://{address}")));
+    let host = parsed.ok().and_then(|url| Some(url.host_str()?.to_owned()));
+    host.unwrap_or_default()
+}
+
+/// The file of its VPN; empty if it has none.
+fn file(way: Way<'_>) -> String {
+    match way {
+        Way::Direct => String::new(),
+        Way::Vpn(file) => file.into(),
+    }
+}
+
+/// What an agent has to know about a page that was reached in this way.
+fn note(way: Way<'_>) -> Option<String> {
+    let Way::Vpn(file) = way else {
+        return None;
+    };
+    let name = vpn_name(file);
+    Some(format!(
+        "read through the user's VPN \"{name}\", so prices and the language may be those of another country"
+    ))
+}
+
+struct Block {
+    since: Instant,
+    /// The website wants to know whether a human is there, and would only ask again.
+    asks: bool,
+}
+
 pub struct Reader {
     web: Box<dyn WebPages>,
     texts: Shelf<Page>,
     pictures: Shelf<Pictures>,
     keys: Mutex<LinkKeys>,
     turns: Turns,
-    /// The websites that have asked whether a human is there, and would only do so again.
-    asking: Mutex<HashSet<String>>,
+    /// The websites that have let nobody in on a way, which is named by the file of its VPN.
+    blocked: Mutex<HashMap<(String, String), Block>>,
     /// The websites that were asked too often, and when they said so.
     banned: Mutex<HashMap<String, Instant>>,
     /// In which websites are asked to answer, such as `de-DE`.
@@ -175,7 +215,7 @@ impl Reader {
             pictures: Shelf::default(),
             keys: Mutex::default(),
             turns: Turns::default(),
-            asking: Mutex::default(),
+            blocked: Mutex::default(),
             banned: Mutex::default(),
         }
     }
@@ -229,21 +269,43 @@ impl Reader {
         Ok(())
     }
 
-    /// What `load` finds at an address, in the agent browser if the website wants to know first whether a human is there. Also whether it was that one.
+    /// Whether this website has let nobody in on this way lately, and then whether it has asked for a human.
+    fn is_blocked(&self, website: &str, way: Way<'_>) -> Option<bool> {
+        let blocked = self.blocked.lock().unwrap();
+        let block = blocked.get(&(website.to_owned(), file(way)));
+        let block = block.filter(|block| block.since.elapsed() < REMEMBERED);
+        block.map(|block| block.asks)
+    }
+
+    fn block<'a>(&self, website: &str, asks: bool, ways: impl IntoIterator<Item = Way<'a>>) {
+        let mut blocked = self.blocked.lock().unwrap();
+        blocked.retain(|_, block| block.since.elapsed() < REMEMBERED);
+        for way in ways {
+            let since = Instant::now();
+            blocked.insert((website.to_owned(), file(way)), Block { since, asks });
+        }
+    }
+
+    /// What `load` finds at the address of a page, on the first way that leads there: directly, through the user's VPNs and in the agent browser, as far as the user allows it. Also a note on that way. The error is made of sentences for the agent.
     fn visited<T>(
         &self,
-        address: &str,
-        pages: u32,
+        wanted: &Wanted,
         settings: &Settings,
-        load: impl Fn(&Visit) -> Result<T, String>,
+        load: impl Fn(&Visit) -> Result<T, Failure>,
         is_question: impl Fn(&T) -> bool,
         status: impl Fn(&T) -> u16,
-    ) -> Result<(T, bool), Trouble> {
+    ) -> Result<(T, Option<String>), String> {
+        let address = &*wanted.address;
+        let files = settings.vpn.files();
+        if wanted.through_vpn && files.is_empty() {
+            return Err("The user has named no VPN in Riggy's settings.".into());
+        }
         let visit = Visit {
             address,
-            pages,
+            pages: wanted.pages,
             language: &self.language,
             agent_browser: None,
+            way: Way::Direct,
             is_check: is_check_title,
         };
         let mut manners = self.web.manners(address);
@@ -257,7 +319,7 @@ impl Reader {
                 if self.is_banned(name) {
                     return Err(Trouble::TooOften);
                 }
-                let found = load(visit).map_err(Trouble::Other)?;
+                let found = load(visit).map_err(Trouble::Failure)?;
                 let is_last = manners.shared_by.is_some() || visit.agent_browser.is_some();
                 if status(&found) == TOO_MANY && is_last {
                     self.banned
@@ -269,59 +331,134 @@ impl Reader {
                 Ok(found)
             })
         };
-        if !manners.in_agent_browser && !self.asking.lock().unwrap().contains(&website) {
-            let found = visited(&visit)?;
-            // Some also say that it was too often when they only want to know who is there.
-            if !is_question(&found) {
-                if status(&found) == TOO_MANY {
-                    return Err(Trouble::TooOften);
-                }
-                return Ok((found, false));
-            }
-            // Of a website with a plugin that plugin says which pages are like that.
-            if manners.shared_by.is_none() {
-                self.asking.lock().unwrap().insert(website.clone());
-            }
-        }
-        let agent_browser = Some(&settings.browser);
-        let found = visited(&Visit {
-            agent_browser,
-            ..visit
-        });
-        let found = match found {
-            Err(Trouble::Other(reason)) => Err(reason),
-            Err(trouble) => return Err(trouble),
-            Ok(found) => Ok(found),
+        let is_near = is_near(&host(address));
+        let mut ways = match is_near {
+            true => vec![Way::Direct],
+            false => settings.vpn.ways(wanted.through_vpn),
         };
-        match found {
-            Ok(found) if !is_question(&found) => Ok((found, true)),
-            Ok(_) => Err(Trouble::Check),
-            Err(reason) => Err(Trouble::AgentBrowser(reason)),
+        let is_always = ways.first() != Some(&Way::Direct);
+        // What has not worked lately comes last.
+        ways.sort_by_key(|&way| self.is_blocked(&website, way) == Some(false));
+        let can_ask = settings.vpn.usage == VpnUse::Ask
+            && !wanted.through_vpn
+            && !files.is_empty()
+            && !is_near;
+        let start = Instant::now();
+        let mut asks = false;
+        // Those that did not lead there. Only once another one does, it is clear that the website blocks them.
+        let mut failed = Vec::new();
+        // What the website shows to those that it refuses.
+        let mut refusal = None;
+        let mut silence = None;
+        let mut broken = Vec::new();
+        for (at, &way) in ways.iter().enumerate() {
+            if manners.in_agent_browser || start.elapsed() > ENOUGH {
+                break;
+            }
+            if self.is_blocked(&website, way) == Some(true) {
+                asks = true;
+                continue;
+            }
+            match visited(&Visit { way, ..visit }) {
+                // Some also say that it was too often when they only want to know who is there.
+                Ok(found) if status(&found) == TOO_MANY => {
+                    if is_always || !is_question(&found) {
+                        return Err(Trouble::TooOften.told(address));
+                    }
+                    asks = true;
+                    self.block(&website, true, ways[at..].iter().copied());
+                    break;
+                }
+                Ok(found) if is_question(&found) => {
+                    asks = true;
+                    // Of a website with a plugin that plugin says which pages are like that.
+                    if manners.shared_by.is_none() {
+                        self.block(&website, true, [way]);
+                    }
+                }
+                Ok(found) if REFUSED.contains(&status(&found)) => {
+                    failed.push(way);
+                    refusal.get_or_insert((found, way));
+                }
+                Ok(found) => {
+                    self.block(&website, false, failed);
+                    return Ok((found, note(way)));
+                }
+                Err(Trouble::Failure(Failure::Vpn(reason))) => {
+                    if let Way::Vpn(file) = way {
+                        let name = vpn_name(file);
+                        broken.push(format!(
+                            " The user's VPN \"{name}\" does not work: {reason}."
+                        ));
+                    }
+                }
+                Err(Trouble::Failure(Failure::Silent(reason))) => {
+                    failed.push(way);
+                    silence.get_or_insert(reason);
+                }
+                // Nobody else would get further.
+                Err(trouble) => return Err(trouble.told(address) + &broken.concat()),
+            }
         }
+        let trouble = if manners.in_agent_browser || asks {
+            if is_always {
+                Trouble::OnlyVpn
+            } else {
+                let found = visited(&Visit {
+                    agent_browser: Some(&settings.browser),
+                    ..visit
+                });
+                match found {
+                    Ok(found) if !is_question(&found) => {
+                        let note = "read in the agent browser, since the website asks others whether a human is there";
+                        return Ok((found, Some(note.into())));
+                    }
+                    Ok(_) => Trouble::Check,
+                    Err(Trouble::Failure(
+                        Failure::Vpn(reason) | Failure::Silent(reason) | Failure::Other(reason),
+                    )) => Trouble::AgentBrowser(reason),
+                    Err(trouble) => return Err(trouble.told(address)),
+                }
+            }
+        } else if let Some((found, way)) = refusal {
+            let note = match can_ask {
+                true => Some(MAY_ASK.into()),
+                false => note(way),
+            };
+            return Ok((found, note));
+        } else if let Some(reason) = silence {
+            Trouble::Failure(Failure::Silent(reason))
+        } else {
+            Trouble::NoVpn
+        };
+        let mut told = trouble.told(address) + &broken.concat();
+        if can_ask && !manners.in_agent_browser {
+            told += &format!(" {MAY_ASK}.");
+        }
+        Err(told)
     }
 
     /// The page as text.
     pub fn page(&self, wanted: &Wanted, settings: &Settings) -> Result<Arc<Page>, String> {
-        let address = self.address(wanted)?;
-        let pages = wanted.pages.clamp(1, MOST_PAGES);
+        let wanted = &Wanted {
+            address: self.address(wanted)?,
+            pages: wanted.pages.clamp(1, MOST_PAGES),
+            ..*wanted
+        };
+        let address = &*wanted.address;
         // What follows a `#` is only a place on the page, except in apps that keep their own address there.
         let place = address.split_once('#').map_or("", |(_, place)| place);
         let known = if place.contains('/') {
-            &address
+            address
         } else {
             address.split('#').next().unwrap_or_default()
         };
-        let key = format!("{pages} {known}");
+        let key = format!("{} {} {known}", wanted.pages, wanted.through_vpn);
         self.texts.kept(&key, wanted.anew, || {
             let load = |visit: &Visit| self.web.load(visit);
             let status = |loaded: &Loaded| loaded.status;
-            let (mut loaded, by_agent) = self
-                .visited(&address, pages, settings, load, is_check, status)
-                .map_err(|trouble| trouble.told(&address))?;
-            if by_agent {
-                let note = "read in the agent browser, since the website asks others whether a human is there";
-                loaded.notes.insert(0, note.into());
-            }
+            let (mut loaded, note) = self.visited(wanted, settings, load, is_check, status)?;
+            loaded.notes.splice(..0, note);
             let base = loaded.address.clone();
             let mut keys = self.keys.lock().unwrap();
             Ok(page(loaded, &mut keys, &|address| absolute(&base, address)))
@@ -330,14 +467,18 @@ impl Reader {
 
     /// The page as pictures.
     pub fn pictures(&self, wanted: &Wanted, settings: &Settings) -> Result<Arc<Pictures>, String> {
-        let address = self.address(wanted)?;
-        self.pictures.kept(&address, wanted.anew, || {
+        let wanted = &Wanted {
+            address: self.address(wanted)?,
+            pages: 1,
+            ..*wanted
+        };
+        let key = format!("{} {}", wanted.through_vpn, wanted.address);
+        self.pictures.kept(&key, wanted.anew, || {
             let load = |visit: &Visit| self.web.pictures(visit);
             let is_question = |pictures: &Pictures| is_check_title(&pictures.title);
             let status = |pictures: &Pictures| pictures.status;
-            self.visited(&address, 1, settings, load, is_question, status)
+            self.visited(wanted, settings, load, is_question, status)
                 .map(|(pictures, _)| pictures)
-                .map_err(|trouble| trouble.told(&address))
         })
     }
 }
@@ -350,7 +491,11 @@ enum Trouble {
     AgentBrowser(String),
     /// It was asked too often.
     TooOften,
-    Other(String),
+    /// It lets in only the agent browser, and the user wants to read only through a VPN.
+    OnlyVpn,
+    /// Nobody has got as far as the website.
+    NoVpn,
+    Failure(Failure),
 }
 
 impl Trouble {
@@ -368,7 +513,15 @@ impl Trouble {
                 "{address} could not be read: this website says that it was asked too often. Leave it alone for the next {} minutes, with every other tool, too. Go on without it, and tell the user.",
                 BANNED.as_secs() / 60
             ),
-            Self::Other(reason) => format!("{address} could not be read: {reason}."),
+            Self::OnlyVpn => format!(
+                "{address} {ASKS}. Only the agent browser might get in, but the user wants Riggy to read pages only through a VPN, and the agent browser uses none. Tell the user."
+            ),
+            Self::NoVpn => format!(
+                "{address} could not be read, since the user wants Riggy to read pages only through a VPN."
+            ),
+            Self::Failure(
+                Failure::Vpn(reason) | Failure::Silent(reason) | Failure::Other(reason),
+            ) => format!("{address} could not be read: {reason}."),
         }
     }
 }
@@ -424,8 +577,9 @@ mod tests {
 
     use super::*;
 
-    /// A website that counts how often it is asked. At an address with `check` it asks who is there, with `wall` the agent browser too.
-    struct FakeWeb(Arc<AtomicUsize>);
+    /// A website that counts how often it is asked. At an address with `check` it asks who is there, with `wall` the agent browser too. One with `gate`, `refused` or `silent` lets in only whoever comes through a VPN. It also keeps the ways.
+    #[derive(Default)]
+    struct FakeWeb(Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>);
 
     impl WebPages for FakeWeb {
         fn manners(&self, address: &str) -> Manners {
@@ -437,18 +591,35 @@ mod tests {
             }
         }
 
-        fn load(&self, visit: &Visit) -> Result<Loaded, String> {
+        fn load(&self, visit: &Visit) -> Result<Loaded, Failure> {
             let times = self.0.fetch_add(1, Ordering::Relaxed);
             let &Visit { address, pages, .. } = visit;
+            let way = match visit.agent_browser {
+                Some(_) => "agent browser".into(),
+                None => file(visit.way),
+            };
+            self.1.lock().unwrap().push(way.clone());
+            if way == "dead" {
+                return Err(Failure::Vpn("it has expired".into()));
+            }
+            if address.contains("silent") && way.is_empty() {
+                return Err(Failure::Silent("ERR_TIMED_OUT".into()));
+            }
             if address.contains("missing") {
-                return Err("ERR_NAME_NOT_RESOLVED".into());
+                return Err(Failure::Other("ERR_NAME_NOT_RESOLVED".into()));
             }
             let is_known = visit.agent_browser.is_some();
-            let asks = address.contains("wall") || (address.contains("check") && !is_known);
+            let asks = address.contains("wall")
+                || (address.contains("check") && !is_known)
+                || (address.contains("gate") && way.is_empty());
             Ok(Loaded {
                 address: address.into(),
                 title: if asks { "Just a moment..." } else { "A" }.into(),
-                status: if address.contains("often") { 429 } else { 200 },
+                status: match way.as_str() {
+                    _ if address.contains("often") => 429,
+                    "" if address.contains("refused") => 403,
+                    _ => 200,
+                },
                 content: if asks {
                     Content::Sections {
                         sections: Vec::new(),
@@ -464,7 +635,7 @@ mod tests {
             })
         }
 
-        fn pictures(&self, visit: &Visit) -> Result<Pictures, String> {
+        fn pictures(&self, visit: &Visit) -> Result<Pictures, Failure> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Ok(Pictures {
                 address: visit.address.into(),
@@ -480,7 +651,7 @@ mod tests {
         let times = Arc::<AtomicUsize>::default();
         let mut settings = Settings::default();
         settings.reading.pause = 0;
-        let web = Box::new(FakeWeb(times.clone()));
+        let web = Box::new(FakeWeb(times.clone(), Arc::default()));
         (Reader::new(web, "de".into()), times, settings)
     }
 
@@ -565,6 +736,83 @@ mod tests {
         assert_eq!(times.load(Ordering::Relaxed), 3);
         let wall = reader.page(&at("https://b.org/wall"), &settings);
         assert!(wall.unwrap_err().contains("`show_page`"));
+    }
+
+    /// Reads these addresses one after the other. Returns the last answer, and the ways that were tried for it.
+    fn ways(
+        usage: VpnUse,
+        agreed: bool,
+        addresses: &[&str],
+    ) -> (Result<Vec<String>, String>, String) {
+        let web = FakeWeb::default();
+        let tried = web.1.clone();
+        let reader = Reader::new(Box::new(web), "de".into());
+        let mut settings = Settings::default();
+        settings.reading.pause = 0;
+        settings.vpn.files = ["dead", "us", "nl"].map(Into::into).into();
+        settings.vpn.usage = usage;
+        let mut last = Err(String::new());
+        for address in addresses {
+            tried.lock().unwrap().clear();
+            let wanted = Wanted {
+                through_vpn: agreed,
+                ..at(address)
+            };
+            last = reader.page(&wanted, &settings);
+        }
+        let tried = tried.lock().unwrap().join(", ");
+        (last.map(|page| page.notes.clone()), tried)
+    }
+
+    #[test]
+    fn a_website_that_blocks_this_computer_is_read_through_a_vpn() {
+        use VpnUse::{Always, Ask, WhenBlocked};
+        let (notes, tried) = ways(WhenBlocked, false, &["a.org"]);
+        assert_eq!((notes.unwrap().len(), &*tried), (1, ""));
+        for blocked in ["a.org/refused", "a.org/silent", "a.org/gate"] {
+            let (notes, tried) = ways(WhenBlocked, false, &[blocked]);
+            assert!(notes.unwrap()[0].contains("VPN \"us\""));
+            assert_eq!(tried, ", dead, us");
+            // That is remembered for the whole website.
+            let (_, tried) = ways(WhenBlocked, false, &[blocked, "a.org/other"]);
+            assert_eq!(tried, "dead, us");
+            // Another website is a new case.
+            let (_, tried) = ways(WhenBlocked, false, &[blocked, "b.org"]);
+            assert_eq!(tried, "");
+        }
+        // The agent browser comes last.
+        let (reason, tried) = ways(WhenBlocked, false, &["a.org/wall"]);
+        assert_eq!(tried, ", dead, us, nl, agent browser");
+        let reason = reason.unwrap_err();
+        assert!(reason.contains("`show_page`") && reason.contains("VPN \"dead\" does not work"));
+        // Whoever asks to slow down gets that.
+        let (reason, tried) = ways(WhenBlocked, false, &["a.org/often"]);
+        assert!(reason.unwrap_err().contains("asked too often"));
+        assert_eq!(tried, "");
+
+        let (notes, tried) = ways(Ask, false, &["a.org/refused"]);
+        assert!(notes.unwrap().concat().contains("`through_vpn: true`"));
+        assert_eq!(tried, "");
+        let (reason, _) = ways(Ask, false, &["a.org/silent"]);
+        assert!(reason.unwrap_err().contains("`through_vpn: true`"));
+        let (_, tried) = ways(Ask, true, &["a.org/refused"]);
+        assert_eq!(tried, ", dead, us");
+
+        let (notes, tried) = ways(Always, false, &["a.org"]);
+        assert_eq!((notes.is_ok(), &*tried), (true, "dead, us"));
+        let (reason, tried) = ways(Always, false, &["a.org/wall"]);
+        assert!(reason.unwrap_err().contains("only through a VPN"));
+        assert_eq!(tried, "dead, us, nl");
+        // No VPN leads to computers nearby.
+        let (notes, tried) = ways(Always, false, &["http://localhost:80/a"]);
+        assert_eq!((notes.is_ok(), &*tried), (true, ""));
+        for address in [
+            "https:evil.org",
+            "https://evil.org\\@localhost",
+            "134744072",
+        ] {
+            assert!(!is_near(&host(address)), "{address}");
+        }
     }
 
     #[test]

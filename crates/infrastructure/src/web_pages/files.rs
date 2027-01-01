@@ -4,6 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
 use riggy_domain::reading::{Content, Loaded};
+use ureq::Proxy;
 use ureq::tls::TlsConfig;
 
 /// How long the Markdown may take, since the page is there anyway.
@@ -12,20 +13,31 @@ const PDF: Duration = Duration::from_secs(40);
 /// No larger files are read, in bytes.
 const LARGEST: u64 = 100_000_000;
 
-/// `name` is what the browser calls itself.
-fn agent(name: &str, patience: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+/// Who fetches, so that the website sees no one else than the browser.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Visitor {
+    /// What the browser calls itself.
+    pub name: String,
+    /// The address of the VPN through which it goes.
+    pub vpn: Option<String>,
+}
+
+fn agent(visitor: &Visitor, patience: Duration) -> Result<ureq::Agent, ureq::Error> {
+    let vpn = visitor.vpn.as_deref().map(Proxy::new).transpose()?;
+    Ok(ureq::Agent::config_builder()
         .timeout_global(Some(patience))
-        .user_agent(name)
+        .user_agent(&visitor.name)
+        .proxy(vpn)
         // As in the browser, and as with it nothing secret is sent.
         .tls_config(TlsConfig::builder().disable_verification(true).build())
         .build()
-        .into()
+        .into())
 }
 
 /// The page as Markdown, if the website offers that. Documentation often does, cleaner than anything found in the page.
-pub(super) fn own_version(address: &str, name: &str) -> Option<String> {
-    let mut answer = agent(name, OWN_VERSION)
+pub(super) fn own_version(address: &str, visitor: &Visitor) -> Option<String> {
+    let mut answer = agent(visitor, OWN_VERSION)
+        .ok()?
         .get(address)
         .header("Accept", "text/markdown, text/html;q=0.9, */*;q=0.8")
         .call()
@@ -49,9 +61,10 @@ pub(super) fn same_origin(one: &str, other: &str) -> bool {
 }
 
 /// The text of a PDF file.
-pub(super) fn pdf(address: &str, name: &str) -> Result<Loaded, String> {
+pub(super) fn pdf(address: &str, visitor: &Visitor) -> Result<Loaded, String> {
     let fault = |err: ureq::Error| err.to_string();
-    let mut answer = agent(name, PDF).get(address).call().map_err(fault)?;
+    let agent = agent(visitor, PDF).map_err(fault)?;
+    let mut answer = agent.get(address).call().map_err(fault)?;
     let bytes = answer.body_mut().with_config().limit(LARGEST).read_to_vec();
     let bytes = bytes.map_err(fault)?;
     // The library gives up on some files with a panic.

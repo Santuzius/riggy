@@ -208,6 +208,8 @@ fn command(program: &Path, folder: &Path) -> Command {
             "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
+            // Calls between browsers would pass by a VPN and tell a website where this computer is.
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--hide-scrollbars",
             "--mute-audio",
         ])

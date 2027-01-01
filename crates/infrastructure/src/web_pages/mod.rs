@@ -16,18 +16,21 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::WebPages;
-use riggy_domain::reading::{Content, Loaded, Manners, Origin, Pictures, Visit};
+use riggy_domain::reading::{Content, Failure, Loaded, Manners, Origin, Pictures, Visit};
 use riggy_domain::settings::BrowserSettings;
+use riggy_domain::vpn::Way;
 
 pub use self::browser::pack as browser_pack;
 use self::browser::{Browser, program};
 use self::devtools::DevTools;
+use self::files::Visitor;
 pub use self::hands::HandsInBrowser;
 use self::loading::Reading;
 use self::plugins::Plugins;
 pub use self::plugins::pack;
 use self::tab::{Frame, Tab};
 use crate::packs::Pack;
+use crate::vpn::{VpnInUse, Vpns};
 use crate::window_manager::Backstage;
 
 /// How many pages are open at once.
@@ -43,6 +46,15 @@ const DROPPED: [&str; 4] = [
     "ERR_CONNECTION_CLOSED",
     "ERR_EMPTY_RESPONSE",
     "ERR_NETWORK_CHANGED",
+];
+
+/// Parts of its names for websites that do not answer, or that end what they have begun.
+const SILENCE: [&str; 5] = [
+    "ERR_CONNECTION_",
+    "ERR_TIMED_OUT",
+    "ERR_EMPTY_RESPONSE",
+    "ERR_HTTP2_PROTOCOL_ERROR",
+    "does not answer",
 ];
 
 const PDF: &str = "application/pdf";
@@ -63,6 +75,7 @@ pub struct PageReader {
     /// For the browser's profile.
     folder: PathBuf,
     plugins: PluginFolders,
+    vpns: Arc<Vpns>,
     /// Where the agent browser's window is drawn.
     backstage: Backstage,
     shared: Arc<Shared>,
@@ -90,6 +103,7 @@ impl PageReader {
         folder: PathBuf,
         fetched: Arc<Pack>,
         plugins: PluginFolders,
+        vpns: Arc<Vpns>,
         agent_browser: AgentBrowser,
         backstage: Backstage,
     ) -> Self {
@@ -98,6 +112,7 @@ impl PageReader {
             fetched,
             folder,
             plugins,
+            vpns,
             backstage,
             shared: Arc::default(),
         }
@@ -158,7 +173,7 @@ impl PageReader {
     }
 
     /// What `work` does with the browser, which gets a second try if the browser has crashed meanwhile, maybe because of another page.
-    fn with_browser<T>(&self, work: impl Fn(&Browser) -> Result<T, String>) -> Result<T, String> {
+    fn with_browser<T>(&self, work: impl Fn(&Browser) -> Result<T, Failure>) -> Result<T, Failure> {
         {
             let (browser, _use) = self.used()?;
             let result = work(&browser);
@@ -170,12 +185,12 @@ impl PageReader {
         work(&browser)
     }
 
-    /// What `work` finds in a tab where the page begins to load. Without an agent browser it also gets the name of the browser.
+    /// What `work` finds in a tab where the page begins to load. Outside of the agent browser it also gets to know as whom to fetch more.
     fn in_tab<T>(
         &self,
         visit: &Visit,
-        work: impl Fn(Tab, Option<&str>) -> Result<T, String>,
-    ) -> Result<T, String> {
+        work: impl Fn(Tab, Option<&Visitor>) -> Result<T, String>,
+    ) -> Result<T, Failure> {
         let address = Plugins::present(&(self.plugins)()).completed(visit.address);
         if let Some(settings) = visit.agent_browser {
             let devtools = Arc::new(DevTools::over_socket(&(self.agent_browser)(settings)?)?);
@@ -183,29 +198,45 @@ impl PageReader {
             let _front = self.backstage.front().lock().unwrap();
             let tab = Tab::in_agent_browser(&devtools, &address, visit.is_check)?;
             is_page(&tab)?;
-            return work(tab, None);
+            return work(tab, None).map_err(Failure::Other);
         }
+        // It stays at least until the page has been read.
+        let vpn = match visit.way {
+            Way::Direct => None,
+            Way::Vpn(file) => Some(self.vpns.used(file).map_err(Failure::Vpn)?),
+        };
+        let open_address = vpn.as_ref().map(VpnInUse::open_address).transpose();
+        let open_address = open_address.map_err(Failure::Vpn)?;
         self.with_browser(|browser| {
-            let mut tab = Tab::opened(browser, visit.language)?;
+            let mut tab = Tab::opened(browser, visit.language, open_address.as_deref())?;
             go_to(&mut tab, &address)?;
-            work(tab, Some(&browser.name))
+            let visitor = Visitor {
+                name: browser.name.clone(),
+                vpn: vpn.as_ref().map(VpnInUse::address),
+            };
+            work(tab, Some(&visitor)).map_err(Failure::Other)
         })
     }
 
-    fn read(&self, mut tab: Tab, name: Option<&str>, visit: &Visit) -> Result<Loaded, String> {
+    fn read(
+        &self,
+        mut tab: Tab,
+        visitor: Option<&Visitor>,
+        visit: &Visit,
+    ) -> Result<Loaded, String> {
         let &Visit { address, pages, .. } = visit;
         let plugins = Plugins::present(&(self.plugins)());
         let until = Instant::now() + PATIENCE;
         let response = tab.response().clone();
         if response.kind == PDF {
-            return files::pdf(address, name.unwrap_or_default());
+            return files::pdf(address, &visitor.cloned().unwrap_or_default());
         }
         // In the agent browser the user may be signed in, which a request without it would not show.
         // Nor is a website with a plugin asked twice.
-        let name = name.filter(|_| pages <= 1 && !plugins.is_known(address));
-        let own_version = name.map(|name| {
-            let (address, name) = (address.to_owned(), name.to_owned());
-            std::thread::spawn(move || files::own_version(&address, &name))
+        let visitor = visitor.filter(|_| pages <= 1 && !plugins.is_known(address));
+        let own_version = visitor.map(|visitor| {
+            let (address, visitor) = (address.to_owned(), visitor.clone());
+            std::thread::spawn(move || files::own_version(&address, &visitor))
         });
         let mut reading = Reading {
             tab: &mut tab,
@@ -273,8 +304,8 @@ impl PageReader {
         let own_version = own_version
             .and_then(|own| own.join().ok().flatten())
             .or_else(|| {
-                let (named, name) = named.as_str().zip(name)?;
-                files::same_origin(named, &now).then(|| files::own_version(named, name))?
+                let (named, visitor) = named.as_str().zip(visitor)?;
+                files::same_origin(named, &now).then(|| files::own_version(named, visitor))?
             });
         Ok(Loaded {
             address: now,
@@ -307,16 +338,30 @@ fn is_shown(kind: &str) -> bool {
 }
 
 /// Lets the page begin to load.
-fn go_to(tab: &mut Tab, address: &str) -> Result<(), String> {
+fn go_to(tab: &mut Tab, address: &str) -> Result<(), Failure> {
     if let Err(reason) = tab.go(address, PATIENCE) {
         // Some websites drop a connection now and then.
         if !DROPPED.contains(&reason.as_str()) {
-            return Err(reason);
+            return Err(failure(reason));
         }
         tab.wait(Duration::from_secs(1));
-        tab.go(address, PATIENCE)?;
+        tab.go(address, PATIENCE).map_err(failure)?;
     }
-    is_page(tab)
+    is_page(tab).map_err(Failure::Other)
+}
+
+/// What it means that a page does not open for this reason.
+fn failure(reason: String) -> Failure {
+    if reason.contains("ERR_PROXY_") {
+        Failure::Vpn("it has stopped".into())
+    } else if reason.contains("ERR_SOCKS_") {
+        // The VPN has been tried out before, so this is the fault of the website or of its name.
+        Failure::Silent("the website cannot be reached through the VPN".into())
+    } else if SILENCE.iter().any(|part| reason.contains(part)) {
+        Failure::Silent(reason)
+    } else {
+        Failure::Other(reason)
+    }
 }
 
 /// An error if it is something else.
@@ -334,11 +379,11 @@ impl WebPages for PageReader {
         Plugins::present(&(self.plugins)()).manners(address)
     }
 
-    fn load(&self, visit: &Visit) -> Result<Loaded, String> {
-        self.in_tab(visit, |tab, name| self.read(tab, name, visit))
+    fn load(&self, visit: &Visit) -> Result<Loaded, Failure> {
+        self.in_tab(visit, |tab, visitor| self.read(tab, visitor, visit))
     }
 
-    fn pictures(&self, visit: &Visit) -> Result<Pictures, String> {
+    fn pictures(&self, visit: &Visit) -> Result<Pictures, Failure> {
         self.in_tab(visit, |mut tab, _| {
             if tab.response().kind == PDF {
                 return Err("a PDF file can only be read as text".into());
@@ -457,6 +502,7 @@ script = "list.js"
             folder.clone(),
             Arc::new(browser_pack(folder.join("browser"), folder.join("trial"))),
             Box::new(move || vec![plugins.clone()]),
+            Arc::new(Vpns::new("none".into(), folder.join("vpn"))),
             Box::new(|_| Err("there is none".into())),
             Backstage::new(&folder, "none"),
         );
@@ -472,6 +518,7 @@ script = "list.js"
             pages: 1,
             language: "de-DE",
             agent_browser: None,
+            way: Way::Direct,
             is_check: |_| false,
         };
         let loaded = reader.load(&visit(&website)).unwrap();
@@ -507,8 +554,17 @@ script = "list.js"
         let missing = reader.load(&visit(&nothing)).unwrap();
         assert_eq!(missing.status, 404);
         let file = reader.load(&visit(&file));
-        assert!(file.unwrap_err().contains("application/zip"));
-        assert!(reader.load(&visit("http://127.0.0.1:1/")).is_err());
+        let Err(Failure::Other(reason)) = file else {
+            panic!("a file is no page");
+        };
+        assert!(reason.contains("application/zip"));
+        let nobody = reader.load(&visit("http://127.0.0.1:2/"));
+        assert!(matches!(nobody, Err(Failure::Silent(_))), "{nobody:?}");
+        let no_vpn = reader.load(&Visit {
+            way: Way::Vpn("/none.conf"),
+            ..visit(&website)
+        });
+        assert!(matches!(no_vpn, Err(Failure::Vpn(_))), "{no_vpn:?}");
 
         let own = folder.join("plugins/lists");
         std::fs::create_dir_all(&own).unwrap();

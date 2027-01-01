@@ -71,7 +71,7 @@ And those of the adapters:
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
 | `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `page.rs` opens it to the user's browser |
-| `vpn.rs` | connects Riggy's tools with the user's VPNs |
+| `vpn.rs` | connects Riggy's tools with the user's VPNs, and lets the browser in without a password |
 | `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |

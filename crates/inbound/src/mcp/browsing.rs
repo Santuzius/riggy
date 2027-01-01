@@ -618,7 +618,7 @@ mod tests {
     use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
     use riggy_domain::clicking::{Course, Gain, Step};
     use riggy_domain::ports::{Pipes, WebPages};
-    use riggy_domain::reading::{Loaded, Manners, Pictures, Visit};
+    use riggy_domain::reading::{Failure, Loaded, Manners, Pictures, Visit};
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
@@ -809,11 +809,11 @@ mod tests {
             Manners::default()
         }
 
-        fn load(&self, visit: &Visit) -> Result<Loaded, String> {
-            Err(format!("{} is not there", visit.address))
+        fn load(&self, visit: &Visit) -> Result<Loaded, Failure> {
+            Err(Failure::Other(format!("{} is not there", visit.address)))
         }
 
-        fn pictures(&self, _: &Visit) -> Result<Pictures, String> {
+        fn pictures(&self, _: &Visit) -> Result<Pictures, Failure> {
             unreachable!("nobody asks for them")
         }
     }
