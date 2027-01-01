@@ -32,8 +32,8 @@ struct Sender {
 struct Employee {
     id: AgentId,
     name: String,
-    /// The name of its program; `name` may have a number too.
-    program: String,
+    /// With the name of its program; `name` may have a number too.
+    caller: Caller,
     about: About,
     tasks: VecDeque<Task>,
     /// What it works on.
@@ -54,6 +54,8 @@ pub struct About {
     pub model: String,
     /// Where it works.
     pub folder: String,
+    /// The name its program gives to the conversation, if it tells this.
+    pub thread: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +78,17 @@ pub enum Next {
     Nothing(Duration),
     /// It is gone.
     Over,
+}
+
+/// Why an employee need not be held any longer at the end of its turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Released {
+    /// This agent has a task for it.
+    Task(String),
+    /// The user has stopped it, so it waits no more.
+    Stopped(Caller),
+    /// It is no employee, has stopped waiting, or has ended its turn in the middle of a task.
+    Free,
 }
 
 /// What an agent learns about a task it has sent.
@@ -118,6 +131,8 @@ pub struct Outline {
     pub queued: usize,
     /// Whether it asks for a task just now.
     pub waits: bool,
+    /// Whether it has stopped waiting, until the user writes to it.
+    pub rests: bool,
     /// Whether it goes on with its task only after the user has answered.
     pub waits_for_user: bool,
     /// How long ago it called last.
@@ -183,7 +198,7 @@ impl State {
         self.employees.push(Employee {
             id: caller.id,
             name,
-            program: caller.name.clone(),
+            caller: caller.clone(),
             about,
             tasks: VecDeque::new(),
             open: None,
@@ -282,13 +297,43 @@ impl Employees {
             let Some(employee) = state.employee(id) else {
                 return false;
             };
-            let left = patience(&employee.program).saturating_sub(employee.idle_for());
+            let left = patience(&employee.caller.name).saturating_sub(employee.idle_for());
             let has_news = employee.open.is_some() || !employee.tasks.is_empty();
             if has_news || left.is_zero() || !is_there() {
                 return true;
             }
             employee.waiting += 1;
             state = self.changed.wait_timeout(state, left.min(CHECK)).unwrap().0;
+            if let Some(employee) = state.employee(id) {
+                employee.waiting -= 1;
+                employee.heard = Instant::now();
+            }
+        }
+    }
+
+    /// Holds the employee in this conversation at the end of its turn until a task comes. If nobody waits any more by `is_there`, the user has stopped it.
+    pub fn hold(&self, thread: &str, is_there: impl Fn() -> bool) -> Released {
+        let mut state = self.state();
+        loop {
+            let mut employees = state.employees.iter_mut();
+            let Some(employee) =
+                employees.find(|known| known.about.thread.as_deref() == Some(thread))
+            else {
+                return Released::Free;
+            };
+            if employee.open.is_some() || employee.idle.is_none() {
+                return Released::Free;
+            }
+            if let Some(task) = employee.tasks.front() {
+                return Released::Task(task.sender.clone());
+            }
+            if !is_there() {
+                employee.idle = None;
+                return Released::Stopped(employee.caller.clone());
+            }
+            let id = employee.id;
+            employee.waiting += 1;
+            state = self.changed.wait_timeout(state, CHECK).unwrap().0;
             if let Some(employee) = state.employee(id) {
                 employee.waiting -= 1;
                 employee.heard = Instant::now();
@@ -442,6 +487,7 @@ impl Employees {
             task: employee.open.as_ref().map(|task| task.number),
             queued: employee.tasks.len(),
             waits: employee.waiting > 0,
+            rests: employee.open.is_none() && employee.idle.is_none(),
             waits_for_user: employee.waits_for_user,
             silence: employee.heard.elapsed(),
         };
@@ -592,6 +638,40 @@ mod tests {
                 assert_eq!(matches!(news, News::Reports(_)), is_told, "{news:?}");
             });
         }
+    }
+
+    #[test]
+    fn who_is_held_waits_for_a_task_until_the_user_stops_it() {
+        let employees = Employees::default();
+        let (main, codex) = (agent(1, "Claude Code"), agent(2, "Codex"));
+        let begin = |report: Option<&str>| {
+            let about = About {
+                thread: Some("a".into()),
+                ..About::default()
+            };
+            employees.next(&codex, about, report.map(Into::into), Duration::ZERO)
+        };
+        assert_eq!(employees.hold("a", || true), Released::Free);
+        begin(None);
+        assert_eq!(employees.hold("b", || true), Released::Free);
+        std::thread::scope(|scope| {
+            let held = scope.spawn(|| employees.hold("a", || true));
+            std::thread::sleep(SHORT);
+            assert!(!held.is_finished() && employees.outlines()[0].waits);
+            employees.send(&main, "Codex", "Count".into()).unwrap();
+            assert_eq!(held.join().unwrap(), Released::Task("Claude Code".into()));
+        });
+        assert!(matches!(begin(None), Next::Task(_)));
+        // It asks the user something in the middle of the task.
+        assert_eq!(employees.hold("a", || true), Released::Free);
+        begin(Some("Seven"));
+        let stopped = employees.hold("a", || false);
+        assert_eq!(stopped, Released::Stopped(codex.clone()));
+        assert!(employees.outlines()[0].rests);
+        // The user talks with it about something else.
+        assert_eq!(employees.hold("a", || true), Released::Free);
+        begin(None);
+        assert!(!employees.outlines()[0].rests);
     }
 
     #[test]
@@ -828,6 +908,7 @@ mod tests {
         let about = About {
             model: "Flash".into(),
             folder: "/work".into(),
+            ..About::default()
         };
         std::thread::scope(|scope| {
             let waiting_about = about.clone();

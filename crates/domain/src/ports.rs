@@ -201,6 +201,10 @@ pub trait AgentPrograms: Send + Sync {
         server: McpServer,
         start: &[String],
     ) -> Result<Entered, String>;
+    /// Whether Codex runs this command at the end of each turn; none if Codex is not there.
+    fn is_codex_held(&self, command: &str) -> Option<bool>;
+    /// Has Codex run this command at the end of each turn, or not any more.
+    fn hold_codex(&self, command: &str, is_on: bool) -> Result<(), String>;
 }
 
 /// The files that the user keeps for agents.

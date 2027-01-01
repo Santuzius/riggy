@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod ancestors;
 pub mod child;
+pub mod codex;
 pub mod graphics;
 pub mod signals;
 pub mod tools;

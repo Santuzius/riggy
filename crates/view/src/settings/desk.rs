@@ -56,6 +56,7 @@ impl Default for Desk {
                 has_room: false,
                 can_dim: false,
                 servers: Servers::default(),
+                wakes_codex: None,
                 browser: None,
                 agents: Vec::new(),
                 skills: Vec::new(),

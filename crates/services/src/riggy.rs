@@ -130,6 +130,7 @@ impl Riggy {
             has_room: ports.view.has_room(),
             can_dim: ports.others.is_offered(),
             servers: ports.servers,
+            wakes_codex: None,
             browser: None,
             agents: ports.agents.installed(),
             skills: Vec::new(),
@@ -433,6 +434,21 @@ impl Riggy {
         self.audience.tell(&Event::Entered { agent, outcome });
     }
 
+    /// Whether Codex runs Riggy's command at the end of each turn, as its own settings say now.
+    pub fn wakes_codex(&self) -> bool {
+        let command = self.servers().holding_codex();
+        self.agents.is_codex_held(&command).unwrap_or_default()
+    }
+
+    /// Has Codex run Riggy's command at the end of each turn, or not any more.
+    pub fn wake_codex(&self, is_on: bool) {
+        let command = self.servers().holding_codex();
+        if let Err(reason) = self.agents.hold_codex(&command, is_on) {
+            self.complain(format!("Codex's settings could not be changed: {reason}"));
+        }
+        self.change_offer(|offer| offer.wakes_codex = self.agents.is_codex_held(&command));
+    }
+
     /// Whether the user can choose a room.
     pub fn has_room(&self) -> bool {
         self.view.has_room()
@@ -549,6 +565,7 @@ impl Riggy {
             offer.reader = self.reader.state();
             offer.has_room = self.view.has_room();
             offer.agents = self.agents.installed();
+            offer.wakes_codex = self.agents.is_codex_held(&offer.servers.holding_codex());
         });
         let settings = self.settings.lock().unwrap();
         self.keep_search_page(&settings);
@@ -1128,7 +1145,7 @@ mod tests {
                 search_page: Box::new(FakeSearchPage),
                 vpns: Arc::new(FakeVpns),
                 browser: Box::new(browser.clone()),
-                agents: Box::new(FakeAgents),
+                agents: Box::new(FakeAgents::default()),
                 agent_files: Box::new(files.clone()),
                 servers: Servers::default(),
             },
@@ -1216,6 +1233,21 @@ mod tests {
             outcome(AgentProgram::Codex, &[speaking]),
             "This did not work: no"
         );
+    }
+
+    #[test]
+    fn the_user_chooses_whether_codex_is_held() {
+        let scene = scene(false);
+        assert!(!scene.riggy.wakes_codex());
+        let events = scene.riggy.settings_joined();
+        for is_on in [true, false] {
+            scene.riggy.wake_codex(is_on);
+            assert_eq!(scene.riggy.wakes_codex(), is_on);
+            let Some(Event::Offer(offer)) = events.try_iter().last() else {
+                panic!("no offer");
+            };
+            assert_eq!(offer.wakes_codex, Some(is_on));
+        }
     }
 
     fn codex() -> Caller {

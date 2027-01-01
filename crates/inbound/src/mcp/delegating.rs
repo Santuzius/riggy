@@ -6,8 +6,11 @@ use std::time::Duration;
 use riggy_domain::agent::AgentState;
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{McpServer, Servers, quoted};
+use riggy_domain::ports::AgentEvents;
 use riggy_domain::settings::{Role, Suggestions};
-use riggy_services::employees::{About, Employees, News, Next, Outline, Report, ReportKind, Task};
+use riggy_services::employees::{
+    About, Employees, News, Next, Outline, Released, Report, ReportKind, Task,
+};
 use serde_json::{Value, json};
 
 use super::{Agent, Effect, Present, Tools, annotations, failed, text};
@@ -30,6 +33,8 @@ enum Waiting {
     InBackground(&'static str),
     /// The agent stays in its turn until `riggy wait` has ended, since nothing would wake it.
     OnTheLine,
+    /// The agent ends its turn, and a command of Riggy holds the end until there is something. Costs nothing.
+    AtTheEnd,
     /// Only with calls, which have to be short.
     WithCalls,
 }
@@ -49,13 +54,15 @@ impl Waiting {
     /// How long an employee may be without a task before it is told to stop, by what waiting costs.
     fn idle(self) -> Duration {
         match self {
-            Self::InBackground(_) => Duration::MAX,
+            Self::InBackground(_) | Self::AtTheEnd => Duration::MAX,
             Self::OnTheLine => Duration::from_secs(60 * 60),
             Self::WithCalls => Duration::from_secs(10 * 60),
         }
     }
 }
 
+/// What the user sees of an employee that waits no more.
+const STOPS: &str = "Stops waiting for tasks.";
 /// How long an employee with a task may be silent before `riggy wait` tells its employer.
 const SILENT: Duration = Duration::from_secs(20 * 60);
 
@@ -66,6 +73,10 @@ pub struct Delegating<'a> {
     servers: Servers,
     /// The agent's role as it knows it; none while this is switched off.
     role: Mutex<Option<Role>>,
+    /// The agent's conversation, if its program names it.
+    thread: Mutex<Option<String>>,
+    /// Whether Codex runs Riggy's command at the end of each turn.
+    wakes_codex: &'a (dyn Fn() -> bool + Sync),
     patience: Duration,
 }
 
@@ -75,6 +86,7 @@ impl<'a> Delegating<'a> {
         settings: &'a Present<'a>,
         employees: &'a Employees,
         servers: Servers,
+        wakes_codex: &'a (dyn Fn() -> bool + Sync),
     ) -> Self {
         let mut server = Self {
             agent,
@@ -82,6 +94,8 @@ impl<'a> Delegating<'a> {
             employees,
             servers,
             role: Mutex::default(),
+            thread: Mutex::default(),
+            wakes_codex,
             patience: PATIENCE,
         };
         server.role = Mutex::new(server.role());
@@ -100,9 +114,22 @@ impl<'a> Delegating<'a> {
     }
 
     fn waiting(&self) -> Waiting {
-        match self.servers.delegating.first() {
-            Some(_) => Waiting::of(&self.agent.caller().name),
-            None => Waiting::WithCalls,
+        if self.servers.delegating.is_empty() {
+            return Waiting::WithCalls;
+        }
+        let way = Waiting::of(&self.agent.caller().name);
+        let is_employee = self.role() == Some(Role::Employee);
+        match way {
+            // Its model would be asked every minute, though it is told to wait longer, and read everything each time.
+            Waiting::OnTheLine if is_employee => {
+                let is_known = self.thread.lock().unwrap().is_some();
+                if is_known && (self.wakes_codex)() {
+                    Waiting::AtTheEnd
+                } else {
+                    Waiting::WithCalls
+                }
+            }
+            way => way,
         }
     }
 
@@ -117,7 +144,7 @@ impl<'a> Delegating<'a> {
             Waiting::OnTheLine => Some(format!(
                 "run {command} now and stay in this turn until it ends, with as few calls as possible: let each look at it wait as long as it can (`yield_time_ms` 300000)"
             )),
-            Waiting::WithCalls => None,
+            Waiting::AtTheEnd | Waiting::WithCalls => None,
         }
     }
 
@@ -128,7 +155,7 @@ impl<'a> Delegating<'a> {
     /// How long a call of this agent waits. Who goes on in the background only looks.
     fn patience(&self) -> Duration {
         match self.waiting() {
-            Waiting::InBackground(_) => Duration::ZERO,
+            Waiting::InBackground(_) | Waiting::AtTheEnd => Duration::ZERO,
             Waiting::OnTheLine | Waiting::WithCalls => self.patience,
         }
     }
@@ -137,6 +164,7 @@ impl<'a> Delegating<'a> {
         let about = About {
             model: written(arguments, "model").unwrap_or_default(),
             folder: written(arguments, "folder").unwrap_or_default(),
+            thread: self.thread.lock().unwrap().clone(),
         };
         let report = written(arguments, "report");
         let caller = self.agent.caller();
@@ -154,9 +182,14 @@ impl<'a> Delegating<'a> {
             }
             None => {}
         }
+        let way = self.waiting();
+        // After a task, waiting with calls would cost the most, since the conversation has become long.
+        let longest = match way {
+            Waiting::WithCalls if report.is_some() => Duration::ZERO,
+            way => way.idle(),
+        };
         let patience = self.patience();
         let next = self.employees.next(&caller, about, report, patience);
-        let longest = self.waiting().idle();
         match &next {
             Next::Task(Task { number, sender, .. }) => {
                 shows(
@@ -166,7 +199,7 @@ impl<'a> Delegating<'a> {
             }
             Next::Nothing(idle) if *idle >= longest => {
                 self.employees.rest(caller.id);
-                shows(AgentState::Done, "Stops waiting for tasks.".into());
+                shows(AgentState::Done, STOPS.into());
             }
             Next::Again(_) | Next::Nothing(_) | Next::Over => {}
         }
@@ -176,7 +209,8 @@ impl<'a> Delegating<'a> {
                 "You have not reported on this task yet. If it is done, call `wait_for_task` again with your `report`.\n\n{}",
                 self.handed(&task)
             ),
-            Next::Nothing(idle) if idle >= longest => "No task has come for a long time. Stop waiting and end your turn. Tell the user to write to you when you should wait for tasks again.".into(),
+            Next::Nothing(idle) if idle >= longest => "There is no task for you now. Stop waiting and end your turn, since waiting would use up tokens. Tell the user to write \"Work for Riggy\" to you when you should do another one.".into(),
+            Next::Nothing(_) if way == Waiting::AtTheEnd => "No task yet. End your turn now: when a task comes, you go on by yourself, and until then nothing is used up. Tell the user in one short sentence that you wait, and that they have to press stop before they write to you.".into(),
             Next::Nothing(_) => {
                 let name = self.employees.name(caller.id).unwrap_or(caller.name);
                 match self.way_to_wait(&format!("tasks as {}", quoted(&name))) {
@@ -242,10 +276,12 @@ impl<'a> Delegating<'a> {
         let mut employees = self.employees.outlines().into_iter();
         let employee = employees.find(|known| known.name.eq_ignore_ascii_case(employee));
         let is_asleep = employee.is_some_and(|employee| {
-            !employee.waits && employee.task.is_none() && employee.silence > ASLEEP
+            !employee.waits
+                && employee.task.is_none()
+                && (employee.rests || employee.silence > ASLEEP)
         });
         if is_asleep {
-            " This employee does not wait for tasks at the moment: ask the user to write \"Go on working for Riggy\" to it."
+            " This employee does not wait for tasks at the moment: ask the user to write \"Work for Riggy\" to it."
         } else {
             ""
         }
@@ -290,6 +326,10 @@ impl Tools for Delegating<'_> {
             self.agent.meet(agent);
             *self.role.lock().unwrap() = self.role();
         }
+    }
+
+    fn is_in(&self, thread: &str) {
+        *self.thread.lock().unwrap() = Some(thread.into());
     }
 
     fn instructions(&self) -> Option<String> {
@@ -344,7 +384,7 @@ fn instructions(role: Role, is_linear: bool, waiting: Waiting) -> String {
     let waiting = match waiting {
         Waiting::InBackground(_) => IN_BACKGROUND,
         Waiting::OnTheLine => ON_THE_LINE,
-        Waiting::WithCalls => CALLING,
+        Waiting::AtTheEnd | Waiting::WithCalls => CALLING,
     };
     match role {
         Role::Employer => format!("{EMPLOYER}\n{way}\n{waiting}"),
@@ -371,6 +411,25 @@ pub fn wait_for_tasks(
         format!(
             "No employee called {employee} is registered. Call `wait_for_task` to register again."
         )
+    }
+}
+
+/// Holds Codex at the end of a turn in this conversation, if it waits for tasks there. Returns why it has to go on; nothing if the turn may end.
+pub fn hold(
+    employees: &Employees,
+    events: &dyn AgentEvents,
+    thread: &str,
+    is_there: impl Fn() -> bool,
+) -> String {
+    match employees.hold(thread, is_there) {
+        Released::Task(sender) => format!(
+            "{sender} has a task for you. Call `wait_for_task` now, without `report`, to get it."
+        ),
+        Released::Stopped(caller) => {
+            events.helps(&caller, AgentState::Done, STOPS.into());
+            String::new()
+        }
+        Released::Free => String::new(),
     }
 }
 
@@ -427,10 +486,11 @@ fn reported(report: &Report) -> String {
 fn outlined(employee: &Outline) -> String {
     let Outline {
         name,
-        about: About { model, folder },
+        about: About { model, folder, .. },
         task,
         queued,
         waits,
+        rests,
         waits_for_user,
         silence,
     } = employee;
@@ -447,8 +507,11 @@ fn outlined(employee: &Outline) -> String {
             "works on task {number}, last heard of {} min ago",
             silence.as_secs() / 60
         ),
-        None if *waits || *silence <= ASLEEP => "waits for a task".into(),
-        None => "does not wait for tasks at the moment; the user has to write to it".into(),
+        None if *waits || (!*rests && *silence <= ASLEEP) => "waits for a task".into(),
+        None => {
+            "does not wait for tasks at the moment; the user has to write \"Work for Riggy\" to it"
+                .into()
+        }
     };
     let queued = match queued {
         0 => String::new(),
@@ -571,7 +634,7 @@ mod tests {
             agent.meet(name);
             Delegating {
                 patience: Duration::ZERO,
-                ..Delegating::new(agent, &present, &employees, servers())
+                ..Delegating::new(agent, &present, &employees, servers(), &|| false)
             }
         };
         let (main, employee) = (server(1, "Claude Code"), server(2, "OpenCode"));
@@ -626,7 +689,7 @@ mod tests {
         agent.meet("OpenCode");
         let server = Delegating {
             patience: Duration::ZERO,
-            ..Delegating::new(agent, &present, &employees, servers())
+            ..Delegating::new(agent, &present, &employees, servers(), &|| false)
         };
         let greeting = (AgentState::Working, "I work for Riggy now.".to_owned());
         events.helped.lock().unwrap().push(greeting.clone());
@@ -643,15 +706,14 @@ mod tests {
         let present = || settings(true);
         for (id, program, way) in [
             (1, "OpenCode", "tasks as OpenCode` in the background"),
-            (2, "Codex", "tasks as Codex` now and stay in this turn"),
-            (3, "Codex", "tasks as 'Codex 2'` now and stay in this turn"),
+            (2, "Codex", "Call `wait_for_task` again now"),
             (4, "Pi", "Call `wait_for_task` again now"),
         ] {
             let agent = Agent::new(&events, AgentId(id), Vec::new());
             agent.meet(program);
             let server = Delegating {
                 patience: Duration::ZERO,
-                ..Delegating::new(agent, &present, &employees, servers())
+                ..Delegating::new(agent, &present, &employees, servers(), &|| false)
             };
             let nothing = server.call("wait_for_task", &json!({})).unwrap();
             assert!(said(&nothing).contains(way), "{}", said(&nothing));
@@ -660,6 +722,47 @@ mod tests {
         let gone = wait_for_tasks(&employees, "Codex", || true);
         assert!(gone.starts_with("No employee called Codex"));
         assert!(wait_for_tasks(&employees, "OpenCode", || false).starts_with("Call"));
+    }
+
+    #[test]
+    fn codex_is_held_at_the_end_or_stops_after_a_task() {
+        for is_held in [true, false] {
+            let (events, employees) = (FakeEvents::default(), Employees::default());
+            let present = || settings(true);
+            let wakes_codex = || is_held;
+            let agent = Agent::new(&events, AgentId(2), Vec::new());
+            agent.meet("Codex");
+            let server = Delegating {
+                patience: Duration::ZERO,
+                ..Delegating::new(agent, &present, &employees, servers(), &wakes_codex)
+            };
+            let asks = |arguments| {
+                let answer = server.call("wait_for_task", &arguments).unwrap();
+                said(&answer).to_owned()
+            };
+            // Without the name of its conversation it cannot be found again.
+            assert!(asks(json!({})).contains("again now"));
+            server.is_in("a");
+            let first = asks(json!({}));
+            assert_eq!(first.contains("End your turn now"), is_held, "{first}");
+            let main = Caller {
+                id: AgentId(1),
+                name: "Claude Code".into(),
+                ancestors: Vec::new(),
+            };
+            employees.send(&main, "Codex", "Count".into()).unwrap();
+            let go_on = hold(&employees, &events, "a", || true);
+            assert!(go_on.starts_with("Claude Code has a task for you."));
+            assert!(asks(json!({})).starts_with("Task 1"));
+            let after = asks(json!({ "report": "Seven" }));
+            assert_eq!(after.contains("End your turn now"), is_held);
+            assert_eq!(after.contains("Stop waiting"), !is_held);
+            assert_eq!(hold(&employees, &events, "a", || false), "");
+            assert!(server.list().contains("does not wait for tasks"));
+            assert!(server.warning("Codex").contains("Work for Riggy"));
+            let last = events.helped.lock().unwrap().last().cloned();
+            assert_eq!(last, Some((AgentState::Done, STOPS.into())));
+        }
     }
 
     #[test]
@@ -673,7 +776,7 @@ mod tests {
         };
         let agent = Agent::new(&events, AgentId(2), Vec::new());
         agent.meet("OpenCode");
-        let server = Delegating::new(agent, &present, &employees, servers());
+        let server = Delegating::new(agent, &present, &employees, servers(), &|| false);
         server.call("wait_for_task", &json!({}));
         let employer = Caller {
             id: AgentId(1),
@@ -699,7 +802,7 @@ mod tests {
         let (events, employees) = (FakeEvents::default(), Employees::default());
         let present = || settings(false);
         let agent = Agent::new(&events, AgentId(1), Vec::new());
-        let server = Delegating::new(agent, &present, &employees, servers());
+        let server = Delegating::new(agent, &present, &employees, servers(), &|| false);
         assert!(server.instructions().is_none() && server.tools().0.is_empty());
         assert_eq!(
             server.call("list_employees", &Value::Null).unwrap()["isError"],
@@ -718,7 +821,7 @@ mod tests {
             settings
         };
         let agent = Agent::new(&events, AgentId(1), Vec::new());
-        let codex = Delegating::new(agent, &present, &employees, servers());
+        let codex = Delegating::new(agent, &present, &employees, servers(), &|| false);
         codex.meet("Codex");
         let first = || codex.tools().0[0]["name"].clone();
         let is_refused = |tool| codex.call(tool, &json!({})).unwrap()["isError"] == true;

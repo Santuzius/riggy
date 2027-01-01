@@ -298,8 +298,9 @@ impl AgentBrowser for FakeBrowser {
     }
 }
 
-/// Claude Code has an entry for the browser already, and Codex takes none.
-pub struct FakeAgents;
+/// Claude Code has an entry for the browser already, and Codex takes none. Keeps whether Codex is held.
+#[derive(Default)]
+pub struct FakeAgents(AtomicBool);
 
 impl AgentPrograms for FakeAgents {
     fn installed(&self) -> Vec<AgentProgram> {
@@ -317,6 +318,16 @@ impl AgentPrograms for FakeAgents {
             (_, McpServer::Speaking) => Ok(Entered::Added),
             (_, _) => Ok(Entered::WasThere),
         }
+    }
+
+    fn is_codex_held(&self, _: &str) -> Option<bool> {
+        Some(self.0.load(Ordering::Relaxed))
+    }
+
+    fn hold_codex(&self, command: &str, is_on: bool) -> Result<(), String> {
+        assert_eq!(command, "riggy hold-codex");
+        self.0.store(is_on, Ordering::Relaxed);
+        Ok(())
     }
 }
 

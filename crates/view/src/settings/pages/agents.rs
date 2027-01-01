@@ -1,9 +1,11 @@
 //! What Riggy tells the agents.
 
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::messages::Request;
 use riggy_domain::settings::Suggestions;
 
 use super::setup::{skills, telling, web, work};
+use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, SharedDesk, label};
 
 const SUGGESTIONS: [(&str, Suggestions); 3] = [
@@ -42,6 +44,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "One agent works at a time, so that you can follow everything: the employer gives out one task and waits for the report before it goes on",
         |s| &mut s.agents.linear,
     );
+    waiting_codex(&mut page);
     page.group("Instructions");
     page.group_while(|desk| desk.settings().servers.speaking);
     page.switch(
@@ -72,4 +75,32 @@ pub fn page(desk: SharedDesk) -> Page {
         "Hint",
     ));
     page
+}
+
+/// Whether Codex waits for tasks in a command of Riggy.
+fn waiting_codex(page: &mut Page) {
+    let is_held = |desk: &Desk| desk.offer().wakes_codex == Some(true);
+    let desk = page.desk();
+    let mut press = page.button(
+        "Codex waits without using tokens",
+        "As an employee, Codex stops after each task, and you write \"Work for Riggy\" to it again. With this command in its settings it waits for the next one by itself, for up to a day. Its thread looks busy meanwhile: press stop before you write to it",
+        "Enter it",
+        move || {
+            let mut desk = desk.borrow_mut();
+            let is_on = !is_held(&desk);
+            desk.ask(Request::WakeCodex(is_on));
+        },
+    );
+    page.only_while(|desk| desk.offer().wakes_codex.is_some());
+    let mut command = label("", "Entry");
+    page.add_below(&command);
+    page.keep_fresh(move |desk| {
+        press.set_text(if is_held(desk) {
+            "Take it out"
+        } else {
+            "Enter it"
+        });
+        command.set_text(&desk.offer().servers.holding_codex());
+        command.set_visible(desk.offer().wakes_codex.is_some());
+    });
 }

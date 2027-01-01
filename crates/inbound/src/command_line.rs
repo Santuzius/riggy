@@ -1,13 +1,15 @@
 //! The command line of `riggy`.
 
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent::AgentState;
-use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::agent_programs::{AgentProgram, HOLD_CODEX};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Event, McpServer, Request};
 use riggy_domain::ports::{CoreLink, LinkClosed};
 use riggy_domain::search::Query;
+use serde_json::{Value, json};
 
 pub const USAGE: &str = r#"Usage:
   riggy                                start Riggy
@@ -61,6 +63,8 @@ pub enum Invocation {
     Dim,
     /// This too: the browser of the agents, described by the input, closes when nobody needs it any more.
     WatchBrowser,
+    /// Codex asks this at the end of each turn: whether it has to go on because there is a task for it.
+    HoldCodex,
     Mcp(McpServer),
     McpHelp(McpServer),
     Say {
@@ -144,6 +148,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("search") => search(args),
         Some("dim") => Ok(Invocation::Dim),
         Some("watch-browser") => Ok(Invocation::WatchBrowser),
+        Some(HOLD_CODEX) => Ok(Invocation::HoldCodex),
         Some("say") => say(args, None, None),
         Some("repeat") => match args.next() {
             None => Ok(Invocation::Repeat),
@@ -324,6 +329,17 @@ pub fn news(link: &mut dyn CoreLink, request: &Request) -> Result<String, LinkCl
             return Ok(news);
         }
     }
+}
+
+/// What Codex has to read after it has described the end of a turn in `input`: nothing, or that it has to go on. Returns as soon as that is clear, which may take a day.
+pub fn held(
+    link: &mut dyn CoreLink,
+    input: impl Read,
+) -> Result<Option<Value>, Box<dyn std::error::Error>> {
+    let turn: Value = serde_json::from_reader(input)?;
+    let thread = turn["session_id"].as_str().ok_or("no session_id")?;
+    let news = news(link, &Request::HoldCodex(thread.into()))?;
+    Ok((!news.is_empty()).then(|| json!({ "decision": "block", "reason": news })))
 }
 
 /// What the search engines have found, as the user reads it.

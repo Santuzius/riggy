@@ -64,6 +64,7 @@ fn main() -> ExitCode {
         Ok(Invocation::WatchBrowser) => {
             agent_browser::watch(std::io::stdin().lock()).map_err(Into::into)
         }
+        Ok(Invocation::HoldCodex) => hold_codex(),
         Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say {
             agent,
@@ -354,6 +355,17 @@ fn search(query: Query) -> Outcome {
 fn wait(request: Request) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
     println!("{}", command_line::news(&mut link, &request)?);
+    Ok(())
+}
+
+/// Lets Codex end its turn, or not yet. Without a Riggy it just ends, as it does for everyone who does not use this.
+fn hold_codex() -> Outcome {
+    let Ok(mut link) = CoreSocket::connected(&folders::socket(), Client::Terminal) else {
+        return Ok(());
+    };
+    if let Ok(Some(answer)) = command_line::held(&mut link, std::io::stdin().lock()) {
+        println!("{answer}");
+    }
     Ok(())
 }
 

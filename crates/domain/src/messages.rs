@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
-use crate::agent_programs::AgentProgram;
+use crate::agent_programs::{AgentProgram, HOLD_CODEX};
 use crate::language::Language;
 use crate::monitors::Content;
 use crate::packs::PackState;
@@ -109,6 +109,10 @@ pub enum Request {
     WaitForReports(String),
     /// The employee with this name wants to know when it has to ask for its next task. The core answers with [`Event::News`] as soon as that is so.
     WaitForTasks(String),
+    /// Codex wants to end a turn in the conversation with this name. The core answers with [`Event::News`]: with a text for Codex once there is a task for it, or with an empty one if it has nothing to wait for.
+    HoldCodex(String),
+    /// The user wants Codex to run Riggy's command at the end of each turn, or not any more.
+    WakeCodex(bool),
     /// The user has changed this, in the settings or by moving things.
     Change(Change),
     /// The user has changed an entry of the word list.
@@ -151,7 +155,7 @@ pub enum Event {
     Played,
     /// The state of [`Request::Try`] is shown.
     Trying,
-    /// What the agent of [`Request::WaitForReports`] or [`Request::WaitForTasks`] has to know, as a text for it.
+    /// What the agent of [`Request::WaitForReports`], [`Request::WaitForTasks`] or [`Request::HoldCodex`] has to know, as a text for it.
     News(String),
     /// What [`Request::Search`] has found, as a text for the user.
     Found(String),
@@ -226,6 +230,9 @@ pub struct Offer {
     pub browser: Option<BrowserChoices>,
     /// Those whose command is there, so that Riggy can enter its servers itself.
     pub agents: Vec<AgentProgram>,
+    /// Whether Codex waits for tasks in a command of Riggy, so that its model is not asked meanwhile; none if there is no Codex.
+    #[serde(default)]
+    pub wakes_codex: Option<bool>,
     /// Those of the user; none while no agent gets any.
     pub skills: Vec<SkillOutline>,
     /// Where Riggy could not keep its section, and why.
@@ -258,6 +265,12 @@ impl Servers {
             McpServer::Library => &self.library,
             McpServer::Delegating => &self.delegating,
         }
+    }
+
+    /// The command that Codex runs at the end of each turn, so that Riggy can hold it.
+    pub fn holding_codex(&self) -> String {
+        let program = self.delegating.first().map_or("riggy", String::as_str);
+        format!("{} {HOLD_CODEX}", quoted(program))
     }
 }
 

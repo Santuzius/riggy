@@ -117,6 +117,8 @@ pub trait Tools: Sync {
 
     /// The agent says who it is, with its name as people write it.
     fn meet(&self, agent: &str);
+    /// The name of the conversation that the next call comes from, if the agent's program tells it.
+    fn is_in(&self, _thread: &str) {}
     /// What the agent is told to do.
     fn instructions(&self) -> Option<String>;
     /// The tools there are now, and whether more may come.
@@ -292,6 +294,10 @@ impl<'a, T: Tools, W: Write + Send> Conversation<'a, T, W> {
             "tools/call" => {
                 let tool = params["name"].as_str().unwrap_or_default();
                 let arguments = &params["arguments"];
+                // Codex names it, as its commands at the end of a turn do.
+                if let Some(thread) = params["_meta"]["threadId"].as_str() {
+                    tools.is_in(thread);
+                }
                 let result = if T::SIDE_BY_SIDE {
                     let call = (tool.to_owned(), arguments.clone());
                     self.calls

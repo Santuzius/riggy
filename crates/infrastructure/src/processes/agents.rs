@@ -8,6 +8,7 @@ use riggy_domain::agent_programs::{AgentProgram, Entered};
 use riggy_domain::messages::McpServer;
 use riggy_domain::ports::AgentPrograms;
 
+use super::codex;
 use super::tools::command;
 
 /// How long such a command may take. Both need less than a second.
@@ -56,5 +57,13 @@ impl AgentPrograms for InstalledAgents {
         }
         let reason = said.lines().map(str::trim).find(|line| !line.is_empty());
         Err(reason.unwrap_or("It gives no reason").into())
+    }
+
+    fn is_codex_held(&self, command: &str) -> Option<bool> {
+        codex::program().map(|_| codex::is_held(command))
+    }
+
+    fn hold_codex(&self, command: &str, is_on: bool) -> Result<(), String> {
+        codex::hold(command, is_on)
     }
 }

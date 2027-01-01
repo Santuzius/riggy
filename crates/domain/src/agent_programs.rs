@@ -64,6 +64,9 @@ impl AgentProgram {
     }
 }
 
+/// The word after which `riggy` holds Codex at the end of a turn until a task comes.
+pub const HOLD_CODEX: &str = "hold-codex";
+
 /// What became of an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entered {

@@ -414,6 +414,13 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Waiting without calls for the others and for employees, too (user, 2026-12-31): tried out over ACP with the real agents in both roles, and not yet seen in Zed
 			- OpenCode 2.7.0 is woken by the end of a background command like Claude Code. A `timeout` that is given stops the command, so it gets none. As an employee it ends its turn and wakes with the next task, however long that takes.
 			- Codex 0.179.0 is not woken. It stays in its turn with one command, where one look lasts up to 5 minutes: 7 minutes needed two or three requests to its model. As an employee it stops after an hour without a task.
+			- [x] Codex as an employee waits without asking its model (user, 2027-01-01). Seen in use: it looked every minute instead of every 5, and read about 147,000 tokens each time; the last ten minutes of waiting took its 5-hour limit from 95 to 97 %.
+				- A button on the page "Agents" enters the command `riggy hold-codex` into Codex's settings. Codex runs it [when a turn stops](https://learn.chatgpt.com/docs/hooks), and it holds the turn until a task comes, for up to a day.
+				- Without it, Codex is a one-time worker: it does one task, reports and stops, and the user writes "Work for Riggy" to it for the next one.
+				- Tried with the real Codex as Zed starts it and a stand-in for its model: waiting for 11 minutes without a request, task, report, waiting again, stop, and the same without the command. Other commands in Codex's settings stay and stay confirmed.
+				- What the user writes while it waits reaches it only with the next task, so they have to press stop first. Codex has no way to notice it earlier.
+				- [ ] Seen with the real model in Zed
+				- [ ] Codex as the employer still waits within its turn; the same command could hold it until a report comes (suggestion)
 			- Corrected on the way: an employee that had stopped waiting and was asked to go on was told to stop again after its first call.
 		- [x] Compacting between the parts of a task (user, 2026-12-31): when an employee has finished a part and its context is at least about half full, or it cannot tell how full it is, it reports the result so far to the employer, suggests compacting in its chat and with `speak`, and stops. The user compacts or lets it go on.
 			- [x] The employer sees that the employee waits for the user, and does not take the silence for a fault.

@@ -204,7 +204,9 @@ fn serve_agent(
             mcp::serve(&library, changes, requests, stream)
         }
         McpServer::Delegating => {
-            let delegating = Delegating::new(agent, &settings, &agents.employees, riggy.servers());
+            let wakes_codex = || riggy.wakes_codex();
+            let (employees, servers) = (&agents.employees, riggy.servers());
+            let delegating = Delegating::new(agent, &settings, employees, servers, &wakes_codex);
             mcp::serve(&delegating, changes, requests, stream)
         }
     }
@@ -240,6 +242,11 @@ fn serve_terminal(
             Request::WaitForTasks(employee) => {
                 let is_there = || send(stream, &Event::NoNews).is_ok();
                 let news = delegating::wait_for_tasks(employees, &employee, is_there);
+                send(stream, &Event::News(news))?;
+            }
+            Request::HoldCodex(thread) => {
+                let is_there = || send(stream, &Event::NoNews).is_ok();
+                let news = delegating::hold(employees, riggy, &thread, is_there);
                 send(stream, &Event::News(news))?;
             }
             Request::Say { text, language } => follow(stream, riggy.say(&text, language))?,
@@ -315,6 +322,7 @@ fn serve_view(
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),
             Request::Enter { agent, servers } => riggy.enter(agent, &servers),
+            Request::WakeCodex(is_on) => riggy.wake_codex(is_on),
             Request::Say { text, language } => {
                 if let Err(silence) = riggy.say(&text, language) {
                     riggy.complain(silence.to_string());
