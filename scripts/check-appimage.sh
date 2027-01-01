@@ -15,6 +15,8 @@ export LD_LIBRARY_PATH RIGGY_SOCKET=/nonexistent
 view="$(squashfs-root/usr/bin/riggy-view --headless --quit-after 100 2>&1)" || { echo "$view"; exit 1; }
 case "$view" in *ERROR*) echo "$view"; exit 1 ;; esac
 squashfs-root/usr/bin/wireproxy --version >/dev/null
+# It needs a newer C library than Riggy; every distribution with KDE Plasma 6 has it, and of these here Fedora.
+. /etc/os-release; [ "$ID" != fedora ] || squashfs-root/usr/bin/agent-kwin --version >/dev/null
 server="$(squashfs-root/usr/bin/tts-server --help 2>&1 || true)"
 case "$server" in *--model*) ;; *) echo "$server"; exit 1 ;; esac
 '

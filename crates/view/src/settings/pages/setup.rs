@@ -33,6 +33,7 @@ pub fn page(desk: SharedDesk) -> Page {
     web(&mut page);
     skills(&mut page);
     work(&mut page);
+    windows(&mut page);
 
     page.group("Voice");
     page.group_while(|desk| desk.settings().servers.speaking);
@@ -122,6 +123,15 @@ pub(super) fn work(page: &mut Page) {
     );
 }
 
+/// Whether agents can use programs with windows.
+pub(super) fn windows(page: &mut Page) {
+    page.switch(
+        "Use programs with windows",
+        "Each agent gets a desktop of its own that you neither see nor hear, and clicks and types there. It is no protection: what runs on it can reach your files and the network as you can. Needs KDE Plasma 6",
+        |s| &mut s.servers.desktop,
+    );
+}
+
 /// The servers whose tools agents can use.
 fn switched_on(desk: &Desk) -> Vec<Server> {
     let servers = desk.settings().servers;
@@ -130,12 +140,14 @@ fn switched_on(desk: &Desk) -> Vec<Server> {
         let start = desk.offer().servers.delegating.clone();
         (McpServer::Delegating, start)
     };
+    let desktop = || (McpServer::Desktop, desk.offer().servers.desktop.clone());
     let parts = [
         servers.speaking.then(speaking),
         servers.searching.then(|| searching(desk)),
         servers.browsing.then(|| browsing(desk)),
         servers.library.then(|| library(desk)),
         servers.delegating.then(delegating),
+        servers.desktop.then(desktop),
     ];
     parts.into_iter().flatten().collect()
 }

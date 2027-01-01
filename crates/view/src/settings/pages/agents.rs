@@ -4,7 +4,7 @@ use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::Request;
 use riggy_domain::settings::Suggestions;
 
-use super::setup::{skills, telling, web, work};
+use super::setup::{skills, telling, web, windows, work};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, SharedDesk, label};
 
@@ -27,6 +27,7 @@ pub fn page(desk: SharedDesk) -> Page {
     web(&mut page);
     skills(&mut page);
     work(&mut page);
+    windows(&mut page);
     page.add(&label(
         "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Claude Code notices a change at once, other agents may need a new start.",
         "Hint",

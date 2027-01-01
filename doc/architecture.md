@@ -6,7 +6,7 @@ Riggy consists of two programs. `riggy` is the core: it talks to the agents, spe
 
 ```text
 agents (Claude Code, Codex, …)
-   │  riggy mcp, riggy mcp browser, riggy mcp search, riggy mcp library, riggy mcp agents: started by each agent, only pass lines on
+   │  riggy mcp, riggy mcp browser, riggy mcp search, riggy mcp library, riggy mcp agents, riggy mcp desktop: started by each agent, only pass lines on
    │  riggy.sock: messages of MCP
    ▼
 riggy (core) ──┬── MCP servers, one for each connected agent
@@ -15,6 +15,7 @@ riggy (core) ──┬── MCP servers, one for each connected agent
    │           ├── SearXNG (child process), one for all agents and the user, only while someone searches
    │           ├── wireproxy (child process), one for each VPN of the user that is in use
    │           ├── browser for reading pages (child process, without a window), one for all agents, only while someone reads
+   │           ├── agent-kwin (child process), one for each agent that uses a desktop, with a KWin of its own
    │           └── agent browser, which runs on without the core ── `riggy watch-browser`, which closes it
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼

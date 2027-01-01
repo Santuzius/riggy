@@ -25,6 +25,9 @@ A new texture whose edges must stay sharp (paint, masks) gets `high_quality` in 
 ## Try out sound
 Tests of the sound output never use the real loudspeakers. A private PipeWire with a `support.null-audio-sink` and a WirePlumber of its own (own `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME`) takes the sound, and `pw-record` records it. Switch the hardware off in that WirePlumber (`hardware.audio`, `hardware.bluetooth`, `hardware.video-capture` and all `monitor.*` as `disabled` in the profile `main`): otherwise it takes over the real sound card, plays there and changes its volume. Check with `pw-dump` that the silent output is the only one before anything is played.
 
+## Try out windows
+Mascots and settings are tried out on a [desktop for agents](interfaces.md#for-agents-programs-with-windows), not on the one in use. Start `target/debug/riggy` there with `app_launch` and, in `env`, `RIGGY_VIEW` as the full path of `scripts/riggy-view` and a `RIGGY_SOCKET` of its own; without that it finds the Riggy of the user. Its settings are empty ones, since the home folder is. `RIGGY_STILL=1` keeps the mascots still for pictures.
+
 ## Check
 `scripts/check.sh` runs the formatter, clippy, all tests and Godot without a window. Every commit has to pass it, and GitHub runs the same for every push. The tests include one for the [layers](architecture.md#layers).
 

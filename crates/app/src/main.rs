@@ -15,7 +15,7 @@ use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
 use riggy_inbound::mcp::browsing::{self, Programs};
 use riggy_inbound::mcp::relay::relay;
-use riggy_inbound::mcp::{delegating, library, searching, speaking};
+use riggy_inbound::mcp::{delegating, desktop, library, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::{self, AgentsBrowser};
@@ -28,6 +28,7 @@ use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::packs::Pack;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::child;
+use riggy_infrastructure::processes::graphics;
 use riggy_infrastructure::processes::signals::{EndSignals, end_this_program};
 use riggy_infrastructure::processes::tools::{self, PipedProgram};
 use riggy_infrastructure::processes::view::GodotView;
@@ -83,6 +84,7 @@ fn main() -> ExitCode {
                 McpServer::Browsing => browsing::help(),
                 McpServer::Searching => searching::help(),
                 McpServer::Delegating => delegating::help(),
+                McpServer::Desktop => desktop::help(),
                 McpServer::Library => {
                     let settings = present_settings();
                     let skills = UsersAgentFiles.skills(settings.skills.folder());
@@ -172,7 +174,7 @@ fn core(asleep: bool) -> Outcome {
     );
     let backstage = Backstage::new(&folders::runtime(), agent_browser::WINDOW);
     let browsing = programs(plugins, reader, vpns, browser, backstage.clone());
-    let agents = Arc::new(Agents::new(browsing, search_engines));
+    let agents = Arc::new(Agents::new(browsing, search_engines, new_desktop()));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();
@@ -210,6 +212,7 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
             searching: command(&[&file, "mcp", "search"]),
             library: command(&[&file, "mcp", "library"]),
             delegating: command(&[&file, "mcp", "agents"]),
+            desktop: command(&[&file, "mcp", "desktop"]),
         },
         None => Servers {
             speaking: command(&["riggy", "mcp"]),
@@ -217,6 +220,7 @@ fn servers(app_image: Option<&OsStr>) -> Servers {
             searching: command(&["riggy", "mcp", "search"]),
             library: command(&["riggy", "mcp", "library"]),
             delegating: command(&["riggy", "mcp", "agents"]),
+            desktop: command(&["riggy", "mcp", "desktop"]),
         },
     }
 }
@@ -293,6 +297,21 @@ fn programs(
             language(),
         )),
     )
+}
+
+/// The program that makes a desktop for an agent, from next to Riggy or in `PATH`. It shows its pictures to the agent, and never asks about windows of the user, which it does not get to.
+fn new_desktop() -> desktop::NewDesktop {
+    let program = child::own_program("agent-kwin");
+    let options = ["mcp", "--screenshot-images", "--live-consent", "refuse"];
+    let command: Vec<String> = [&*program.to_string_lossy()]
+        .into_iter()
+        .chain(options)
+        .map(Into::into)
+        .collect();
+    Box::new(move || {
+        let program = PipedProgram::new("agent-kwin", command.clone(), folders::cache());
+        Arc::new(program.with("KWIN_RENDER_NODES", graphics::cards_for_kwin()))
+    })
 }
 
 /// The language of the desktop as websites understand it, such as `de-DE`.

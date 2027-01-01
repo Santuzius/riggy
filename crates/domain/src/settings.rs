@@ -51,6 +51,7 @@ impl Settings {
                 searching: false,
                 library: false,
                 delegating: false,
+                desktop: false,
             },
             ..Self::default()
         };
@@ -508,6 +509,8 @@ pub struct ServerSettings {
     pub library: bool,
     /// Work that agents hand to each other.
     pub delegating: bool,
+    /// Programs with windows, on a desktop that only the agent sees.
+    pub desktop: bool,
 }
 
 /// Those that were there before they could be switched off are on.
@@ -519,6 +522,7 @@ impl Default for ServerSettings {
             searching: false,
             library: false,
             delegating: false,
+            desktop: false,
         }
     }
 }

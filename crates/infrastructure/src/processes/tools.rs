@@ -17,6 +17,8 @@ pub struct PipedProgram {
     name: &'static str,
     /// The program with its arguments.
     command: Vec<String>,
+    /// What it gets besides Riggy's own variables.
+    variables: Vec<(&'static str, String)>,
     /// Where its tools are kept.
     folder: PathBuf,
 }
@@ -33,8 +35,14 @@ impl PipedProgram {
         Self {
             name,
             command,
+            variables: Vec::new(),
             folder,
         }
+    }
+
+    pub fn with(mut self, variable: &'static str, value: Option<String>) -> Self {
+        self.variables.extend(value.map(|value| (variable, value)));
+        self
     }
 
     fn tools_file(&self) -> PathBuf {
@@ -55,6 +63,7 @@ impl ToolProgram for PipedProgram {
         let mut command = command(&self.command)?;
         // In a group of its own, since a Ctrl+C in the agent's terminal would end it before its tabs are closed.
         command
+            .envs(self.variables.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .process_group(0);

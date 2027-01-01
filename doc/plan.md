@@ -8,26 +8,18 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Virtual desktop**: `riggy-desktop`, off by default
-	- [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen.
-	- [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one: a finished MCP server (MIT licence, one program of 5 MB), which needs KDE Plasma 6
-	- [ ] One desktop per agent, without sound, which ends with its agent
-	- [ ] The setup says that it is no protection: programs on it can reach the user's files and the network.
-	- [ ] Shots and clicking are the last option for an agent, after everything that works with text.
-	- [ ] Check: an agent uses a program with a window while nothing changes on the user's screen; afterwards nothing is left running.
-	- [ ] Afterwards the test session in `temp/2026-12-24_trials/` goes, and Riggy itself is tested on such a desktop.
-2. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
+1. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
 	- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 	- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans).
-3. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-4. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+2. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
+3. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-5. [ ] **Pre-release** with the window, after the user's approval
+4. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
@@ -41,6 +33,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 - [ ] The agent browser with Chrome, Edge and Brave
 - [ ] Claude Code and Codex load the skills that the instructions name, at the beginning and after compacting
 - [ ] The AppImage on another distribution: VPN, and the browser for reading on a Debian and an Ubuntu without any browser. Ubuntu lets only programs it knows lock web pages in; the page should say so then. Riggy never starts the browser without that protection.
+- [ ] Programs with windows: whether agents use their own desktop and keep clicking for the end; with GTK, Electron and a browser, and on another distribution with KDE Plasma 6
 - [ ] Windows, macOS and GNOME
 
 ## Before the first full release
@@ -102,7 +95,7 @@ Only if the room comes back:
 Engine and processes; the details are in [Architecture](architecture.md):
 
 - **MCP servers only** connect agents, for skills too, since almost every agent understands them. What only single programs offer (hooks, ACP) comes later, except the command that lets Codex wait.
-- **One small server per job**, all from one program, each with a switch: `riggy`, `riggy-search`, `riggy-browser`, `riggy-library`, `riggy-agents`, later `riggy-desktop`. Claude Code takes [4,096 characters](https://code.claude.com/docs/en/mcp) of instructions from each.
+- **One small server per job**, all from one program, each with a switch: `riggy`, `riggy-search`, `riggy-browser`, `riggy-library`, `riggy-agents`, `riggy-desktop`. Claude Code takes [4,096 characters](https://code.claude.com/docs/en/mcp) of instructions from each.
 - **The tools run in the core**, once for all agents: one search engine, one reader, one browser, one pause per domain.
 - **Godot 4.7** with the Mobile renderer, for the settings too; **Rust** through godot-rust, no GDScript. Android support of godot-rust is experimental.
 - **X11 mode** (Xwayland) for the mascots: in Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)).
@@ -125,5 +118,6 @@ Agents:
 
 - **One Riggy per agent program**, and texts are spoken one after the other.
 - **Employees** are started by the user in conversations of their own, where the user sees them. Not taken: Riggy starts them itself over ACP, since nobody would see them. [Channels](https://code.claude.com/docs/en/channels-reference) of Claude Code do not work in Zed.
+- **Desktops for agents** come from [agent-kwin](https://github.com/isac322/agent-kwin) instead of an own program, one for each agent. Its tool for the user's own desktop is left out, so an agent cannot reach it that way.
 - **Compacting** is suggested at a finished step once the context is about half full or holds about 200,000 tokens; the user decides.
 - **Skills:** agents neither look for skills on the internet nor install any, and there is no marketplace: [over 9,000 fake skills](https://thehackernews.com/2026/12/nearly-5000-fake-ai-agent-skills-flood.html) on skills.sh were made to steal passwords. The [official extension for skills](https://modelcontextprotocol.io/extensions/skills/overview) does not reach the Claude agent in Zed or [Codex](https://github.com/openai/codex/issues/48000) yet, so a tool loads them.

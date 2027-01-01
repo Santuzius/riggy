@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::mcp::browsing::{Browsing, Programs};
 use crate::mcp::delegating::{self, Delegating};
+use crate::mcp::desktop::{NewDesktop, OnDesktop};
 use crate::mcp::library::Library;
 use crate::mcp::searching::{self, Searching};
 use crate::mcp::speaking::Speaking;
@@ -62,6 +63,7 @@ pub fn listener(path: &Path) -> io::Result<UnixListener> {
 pub struct Agents {
     programs: Programs,
     search_engines: Arc<dyn SearchEngines>,
+    new_desktop: NewDesktop,
     employees: Employees,
     connected: Mutex<HashMap<AgentId, Connected>>,
     one_left: Condvar,
@@ -73,10 +75,15 @@ struct Connected {
 }
 
 impl Agents {
-    pub fn new(programs: Programs, search_engines: Arc<dyn SearchEngines>) -> Self {
+    pub fn new(
+        programs: Programs,
+        search_engines: Arc<dyn SearchEngines>,
+        new_desktop: NewDesktop,
+    ) -> Self {
         Self {
             programs,
             search_engines,
+            new_desktop,
             employees: Employees::default(),
             connected: Mutex::default(),
             one_left: Condvar::new(),
@@ -208,6 +215,10 @@ fn serve_agent(
             let (employees, servers) = (&agents.employees, riggy.servers());
             let delegating = Delegating::new(agent, &settings, employees, servers, &wakes_codex);
             mcp::serve(&delegating, changes, requests, stream)
+        }
+        McpServer::Desktop => {
+            let on_desktop = OnDesktop::new(agent, &settings, &agents.new_desktop);
+            mcp::serve(&on_desktop, changes, requests, stream)
         }
     }
 }

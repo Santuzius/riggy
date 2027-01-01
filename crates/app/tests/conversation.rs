@@ -142,7 +142,11 @@ fn an_agent_works_asks_and_finishes() {
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));
     let programs = Programs::new(nothing, None, Box::new(browser), reader);
-    let agents = Arc::new(socket::Agents::new(programs, search_engines));
+    let agents = Arc::new(socket::Agents::new(
+        programs,
+        search_engines,
+        Box::new(|| unreachable!("nobody asks for a desktop")),
+    ));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 
     let mut view = CoreSocket::connected(&path, Client::View).unwrap();

@@ -79,6 +79,12 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
             McpServer::Browsing.name()
         ));
     }
+    if servers.desktop {
+        points.push(format!(
+            "- If a task needs a program with a window, use the MCP server `{}`, never the user's screen, and follow its instructions.",
+            McpServer::Desktop.name()
+        ));
+    }
     if servers.library && !needed.is_empty() {
         let names: Vec<_> = needed.iter().map(|s| format!("`{}`", s.name)).collect();
         points.push(format!("- Before a task that one of these skills fits, load it with `load_skills` of the MCP server `{}`: {}.", McpServer::Library.name(), names.join(", ")));
@@ -174,6 +180,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.servers.library = true;
         settings.servers.delegating = true;
+        settings.servers.desktop = true;
         settings.skills.uses = [("talk".into(), SkillUse::AlwaysClaudeCode)].into();
         let skills = [
             skill(
@@ -189,6 +196,7 @@ mod tests {
         let codex = section(AgentProgram::Codex, &settings, &skills);
         assert!(codex.contains("`riggy-library`: `talk`, `jobs`.\n"));
         assert!(!codex.contains("# Talk"));
+        assert!(claude.contains("`riggy-desktop`"));
         assert!(claude.contains("hand work") && codex.contains("work for the Riggy Collective"));
 
         settings.servers = crate::settings::Settings::fresh().servers;

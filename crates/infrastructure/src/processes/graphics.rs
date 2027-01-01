@@ -54,9 +54,50 @@ fn driver_name(card: GraphicsCard, makers: &[String]) -> Option<&'static str> {
     })
 }
 
+/// The graphics cards for `KWIN_RENDER_NODES`, the one with the user's screen first, which programs draw with unless they choose another. Without this KWin may take the other one on its own desktop, and what these programs draw stays black. None leaves the choice to KWin, as with a single card.
+pub fn cards_for_kwin() -> Option<String> {
+    if std::env::var_os("KWIN_RENDER_NODES").is_some() {
+        return None;
+    }
+    let entries = std::fs::read_dir("/sys/class/drm").ok()?;
+    let cards = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let screen = std::fs::read_to_string(entry.path().join("device/boot_vga"));
+        let has_screen = screen.is_ok_and(|text| text.trim() == "1");
+        name.starts_with("renderD").then_some((name, has_screen))
+    });
+    in_order(cards.collect())
+}
+
+/// `cards` are their names and whether the screen is on them.
+fn in_order(mut cards: Vec<(String, bool)>) -> Option<String> {
+    cards.sort_by_key(|(name, has_screen)| (!has_screen, name.clone()));
+    let is_clear = cards.len() > 1 && cards[0].1;
+    let paths = cards.iter().map(|(name, _)| format!("/dev/dri/{name}"));
+    is_clear.then(|| paths.collect::<Vec<_>>().join(":"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kwin_gets_the_card_with_the_screen_first() {
+        let cards = |screens: &[bool]| {
+            let names = ["renderD129", "renderD128"].map(String::from);
+            in_order(names.into_iter().zip(screens.iter().copied()).collect())
+        };
+        assert_eq!(
+            cards(&[false, true]).as_deref(),
+            Some("/dev/dri/renderD128:/dev/dri/renderD129")
+        );
+        assert_eq!(
+            cards(&[true, false]).as_deref(),
+            Some("/dev/dri/renderD129:/dev/dri/renderD128")
+        );
+        assert_eq!(cards(&[false, false]), None);
+        assert_eq!(cards(&[true]), None);
+    }
 
     #[test]
     fn the_driver_is_chosen_only_between_makers() {

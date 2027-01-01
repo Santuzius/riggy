@@ -42,7 +42,9 @@ pub const USAGE: &str = r#"Usage:
   riggy mcp library                    MCP server (stdio) that hands the user's skills to an agent
   riggy mcp library --help             what that one tells the agent
   riggy mcp agents                     MCP server (stdio) with which agents hand work to each other
-  riggy mcp agents --help              what that one tells the agent"#;
+  riggy mcp agents --help              what that one tells the agent
+  riggy mcp desktop                    MCP server (stdio) for programs with windows, on a desktop that nobody sees
+  riggy mcp desktop --help             what that one tells the agent"#;
 
 /// How long to wait for the core at a time.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -89,12 +91,13 @@ pub enum Invocation {
 }
 
 /// Every MCP server with the word that chooses it after `riggy mcp`, and the name under which the program is this server too, for entries of agents made before 0.14; the later ones have none. The main server needs no word.
-const MCP_SERVERS: [(McpServer, Option<&str>, Option<&str>); 5] = [
+const MCP_SERVERS: [(McpServer, Option<&str>, Option<&str>); 6] = [
     (McpServer::Speaking, None, Some("riggy-mcp")),
     (McpServer::Browsing, Some("browser"), Some("riggy-browser")),
     (McpServer::Searching, Some("search"), None),
     (McpServer::Library, Some("library"), None),
     (McpServer::Delegating, Some("agents"), None),
+    (McpServer::Desktop, Some("desktop"), None),
 ];
 
 fn server_with_word(word: Option<&str>) -> Option<McpServer> {
@@ -424,6 +427,7 @@ mod tests {
             (McpServer::Searching, None, "riggy mcp search"),
             (McpServer::Library, None, "riggy mcp library"),
             (McpServer::Delegating, None, "riggy mcp agents"),
+            (McpServer::Desktop, None, "riggy mcp desktop"),
         ] {
             assert!(USAGE.contains(&format!("\n  {command} --help ")));
             let old = name.map(|name| format!("/usr/bin/{name}"));

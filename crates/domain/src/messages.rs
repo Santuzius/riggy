@@ -43,6 +43,8 @@ pub enum McpServer {
     Library,
     /// Work that agents hand to each other.
     Delegating,
+    /// Programs with windows, on a desktop that only the agent sees.
+    Desktop,
 }
 
 impl McpServer {
@@ -54,6 +56,7 @@ impl McpServer {
             Self::Searching => "riggy-search",
             Self::Library => "riggy-library",
             Self::Delegating => "riggy-agents",
+            Self::Desktop => "riggy-desktop",
         }
     }
 }
@@ -250,6 +253,9 @@ pub struct Servers {
     /// For work that agents hand to each other.
     #[serde(default)]
     pub delegating: Vec<String>,
+    /// For programs with windows.
+    #[serde(default)]
+    pub desktop: Vec<String>,
 }
 
 impl Servers {
@@ -260,6 +266,7 @@ impl Servers {
             McpServer::Searching => &self.searching,
             McpServer::Library => &self.library,
             McpServer::Delegating => &self.delegating,
+            McpServer::Desktop => &self.desktop,
         }
     }
 

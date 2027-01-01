@@ -2,7 +2,7 @@
 
 How agents, users and other programs reach Riggy.
 
-Each of the five servers below has a switch in the settings, kept as `speaking`, `browsing`, `searching`, `library` and `delegating` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name a switch, as after an update from 0.13, `speaking` and `browsing` are on, the others off. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
+Each of the six servers below has a switch in the settings, kept as `speaking`, `browsing`, `searching`, `library`, `delegating` and `desktop` under `[servers]` in `settings.toml`. A new Riggy has all of them off until the user chooses them in the setup; where the file does not name a switch, as after an update from 0.13, `speaking` and `browsing` are on, the others off. A server that is switched off lists no tools, gives no instructions and lets go of its programs; tabs that agents have opened are closed. The agents' entries can stay. Connected agents get `notifications/tools/list_changed` at once, but not all of them follow it: Codex sees the change in its next session. Instructions come only when an agent starts.
 
 ## For agents: the voice
 `riggy mcp` is an MCP server over stdin and stdout, one per agent. Agents know it as `riggy`. The program itself only connects the agent to the core, where the server runs; if Riggy is restarted, it connects again with the next call. It has one tool:
@@ -214,6 +214,16 @@ common-sense-communication = "always-claude-code"
 
 A test core writes into the real files too if its settings name none and its `HOME` is that of the user.
 
+## For agents: programs with windows
+`riggy mcp desktop` is an MCP server for agents that need a program with a window, for example to test one. They know it as `riggy-desktop`. Each agent gets a desktop of its own in the memory of the computer: the user neither sees nor hears it, and mouse, keyboard and clipboard there are not the user's. It needs KDE Plasma 6.
+
+Behind it is [agent-kwin](https://github.com/isac322/agent-kwin) 1.1.0, a program of its own under the MIT licence, which starts KWin without a screen. It comes along with Riggy (`nix/agent-kwin.nix`), and one in `PATH` counts as well. The program runs from the first call, the desktop from the first `app_launch` or `session_start`, and both end with the agent, with everything on them. On the test computer a program is there after about a second, and a desktop with a calculator took 234 MiB.
+
+Riggy passes on 19 of its 29 tools, without the descriptions of their results: to start programs and read what they print, to list, click and type into what windows contain, to move windows, to take pictures, and for the clipboard. Left out are `session_connect`, which would take over the user's own desktop, and tools that hardly any task needs. `session_start` is only for a desktop other than the usual one: 1440 × 900 pixels, one screen, an empty home folder that goes with the desktop. With `home: "host"` programs get the user's settings. A text of more than 20,000 characters is cut.
+
+- **It is no protection.** Programs there run as the user: they can change the user's files and use the network. Agents are [told so](../crates/inbound/src/mcp/desktop.md), and that pictures and clicking on points are the last option.
+- **Two graphics cards:** Riggy names the card with the user's screen first (`KWIN_RENDER_NODES`), unless that variable is set. Otherwise KWin may take the other one, and what programs draw with the graphics card stays black.
+
 ## Command line
 | Command | Effect |
 |---|---|
@@ -327,7 +337,7 @@ The core listens on `$XDG_RUNTIME_DIR/riggy/riggy.sock`. Without that variable, 
 {"hello":{"protocol":7,"client":"view"}}
 ```
 
-A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}`, `{"agent":"browsing"}`, `{"agent":"library"}` or `{"agent":"delegating"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which servers belong to the same agent.
+A view first gets the present state and then every change; so does the window with the settings (`"client":"settings"`). After the hello of an agent (`"client":{"agent":"speaking"}`, `{"agent":"browsing"}`, `{"agent":"searching"}`, `{"agent":"library"}`, `{"agent":"delegating"}` or `{"agent":"desktop"}`) the lines are messages of MCP in both directions instead. `ancestors` in the hello names the processes that started the client, its parent first; the core uses it to tell which servers belong to the same agent.
 
 `shown` holds one entry per program, identified by `session.name`. Each has its own state, text and `known` flag. The first entry is the one for a shared avatar, so the order changes as agents speak and rest. An empty list means idle. A new message or a repeat gets a new `message` number even when the words are the same. A change to another program leaves this number alone. An entry with `preview` set is an unnamed trial or a repeat of a departed agent’s message. A named trial goes to the program named by its entry. `figures` says which mascots should be visible, independently of `shown`. `asleep` lists sleeping programs and indicates whether all are asleep.
 

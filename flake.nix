@@ -31,6 +31,7 @@
             CGO_ENABLED = "0";
           };
         });
+        agent-kwin = pkgs.callPackage ./nix/agent-kwin.nix { };
       };
 
       nixosModules.default = import ./nix/module.nix self;
@@ -43,6 +44,8 @@
             pkgs.godot_4
             # libclang for signalsmith-stretch, which is written in C++.
             pkgs.rustPlatform.bindgenHook
+            # For the desktops of agents.
+            self.packages.${system}.agent-kwin
           ];
           buildInputs = [ pkgs.alsa-lib ];
           # The linker that comes with Rust does not record where the libraries of Nix are, so the programs would not find libstdc++.

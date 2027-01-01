@@ -37,6 +37,9 @@ modules="$(nix build --no-link --print-out-paths .#wireproxy.goModules)"
     echo "== ${license#"$modules/"}"; cat "$license"; echo
   done
 } >"$src/licenses/WIREPROXY.txt"
+# The program that makes desktops for agents, as released.
+tar -xzf "$(nix build --no-link --print-out-paths .#agent-kwin.src)" --strip-components=1 -C "$src" --wildcards '*/agent-kwin' '*/LICENSE' '*/THIRD-PARTY-LICENSES.txt'
+cat "$src/LICENSE" "$src/THIRD-PARTY-LICENSES.txt" >"$src/licenses/AGENT-KWIN.txt"
 
 echo "== View"
 # The editor loads the extension while it exports. The one that is packed comes from the container.
