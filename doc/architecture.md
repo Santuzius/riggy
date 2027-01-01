@@ -14,15 +14,14 @@ riggy (core) ──┬── MCP servers, one for each connected agent
    │           ├── speech server (child process)
    │           ├── SearXNG (child process), one for all agents and the user, only while someone searches
    │           ├── browser for reading pages (child process, without a window), one for all agents, only while someone reads
-   │           ├── agent-web-renderer (child process), one for all agents
-   │           └── agent browser (started by agent-web-renderer)
+   │           └── agent browser, which runs on without the core ── `riggy watch-browser`, which closes it
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
 riggy-view (Godot): desktop mascot | window with the room
 ```
 
 - **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
-- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. One agent-web-renderer ends with the last of them. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands.rs`), and knows nothing of the others and of the user's.
+- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands.rs`), and knows nothing of the others and of the user's.
 - **Sleep concerns voice and view only.** Each Riggy can sleep independently. The core drops its speech from the shared queue and stops the server when every Riggy sleeps. The tools work while Riggy sleeps. Before it quits, it closes the tabs the agents have opened.
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states and monitor content.
@@ -65,7 +64,7 @@ And those of the adapters:
 
 | Part | Does |
 |---|---|
-| `agent_browser.rs` | starts the agent browser through agent-web-renderer, brings it to the front, opens pages in it, and reads and changes its settings, which agent-web-renderer keeps |
+| `agent_browser/` | starts the agent browser, brings it to the front and opens pages in it; `choosing.rs` knows the browsers, the extensions and the user's choices, `window.rs` minimises and shows the window, `port.rs` talks to the browser over HTTP, `ending.rs` closes it when nobody needs it |
 | `core_socket.rs` | the connection to the core |
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |

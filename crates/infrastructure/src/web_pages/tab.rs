@@ -30,6 +30,8 @@ const ADMISSION: Duration = Duration::from_secs(30);
 const ADMITTED: Duration = Duration::from_secs(1);
 /// After this long a page without a title counts as let in, too.
 const UNTITLED: Duration = Duration::from_secs(4);
+const EMPTY: &str = "about:blank";
+const SILENT: &str = "the website does not answer";
 /// How long a page may take to hear of a moved pointer.
 const POINTED: Duration = Duration::from_millis(250);
 /// Scripts run in a world of their own, in which the page cannot change them, nor they the page's own.
@@ -120,7 +122,9 @@ impl Tab {
         is_check: fn(&str) -> bool,
     ) -> Result<Self, String> {
         let target = created(devtools, address, false)?;
-        Self::admitted(devtools, target, is_check)?.sized()
+        Self::admitted(devtools, target, is_check)?
+            .arrived(address)?
+            .sized()
     }
 
     /// A page in the agent browser for somebody who uses it. It stays as large as the window, and takes itself for the one the user looks at.
@@ -130,7 +134,7 @@ impl Tab {
         is_check: fn(&str) -> bool,
     ) -> Result<Self, String> {
         let target = created(devtools, address, true)?;
-        Self::taken_over(devtools, target, is_check)
+        Self::taken_over(devtools, target, is_check)?.arrived(address)
     }
 
     /// The same with a tab that another page has opened.
@@ -167,9 +171,9 @@ impl Tab {
             );
             let is_check = is_check(&title);
             was_check |= is_check;
-            let is_empty = address.is_empty() || address == "about:blank";
+            let is_empty = address.is_empty() || address == EMPTY;
             // Until the page is there, its address is its title, and some never have another one.
-            if title.is_empty() || title == "about:blank" || is_check {
+            if title.is_empty() || title == EMPTY || is_check {
                 since = Instant::now();
             }
             let waited = ADMISSION.saturating_sub(until.saturating_duration_since(Instant::now()));
@@ -185,29 +189,49 @@ impl Tab {
                         json!({ "targetId": target }),
                         PATIENCE,
                     );
-                    return Err("the website does not answer".into());
+                    return Err(SILENT.into());
                 }
                 break;
             }
         }
         let attached = Self::attached(devtools, None, target);
-        // A tab answers nothing before its website does.
+        // Some tabs answer nothing before their website does.
         let silent = |reason: String| match reason.contains("does not answer") {
-            true => "the website does not answer".into(),
+            true => SILENT.into(),
             false => reason,
         };
         let mut tab = attached.map_err(silent)?;
-        let about = "() => { const [answer] = performance.getEntriesByType('navigation'); return [answer?.responseStatus ?? 0, document.contentType, location.protocol]; }";
-        let about = tab.script(&tab.page(), about, &[])?;
+        tab.look_at_response()?;
+        Ok(tab)
+    }
+
+    /// Returns when the page at this address has come. Until the website answers, other tabs show an empty page, which looks like one that is there.
+    fn arrived(mut self, address: &str) -> Result<Self, String> {
+        let until = Instant::now() + ADMISSION;
+        while address != EMPTY && self.look_at_response()? == EMPTY {
+            if Instant::now() >= until {
+                let target = json!({ "targetId": self.target });
+                let _ = (self.devtools).call(None, "Target.closeTarget", target, PATIENCE);
+                return Err(SILENT.into());
+            }
+            self.wait(LOOK);
+        }
+        Ok(self)
+    }
+
+    /// Finds out how the website has answered, and returns where the tab is now.
+    fn look_at_response(&mut self) -> Result<String, String> {
+        let about = "() => { const [answer] = performance.getEntriesByType('navigation'); return [answer?.responseStatus ?? 0, document.contentType, location.protocol, location.href]; }";
+        let about = self.script(&self.page(), about, &[])?;
         if about[2] == "chrome-error:" {
             return Err("the page does not open".into());
         }
         let status = about[0].as_u64().and_then(|status| status.try_into().ok());
-        tab.response = Response {
+        self.response = Response {
             status: status.unwrap_or_default(),
             kind: text(&about[1]),
         };
-        Ok(tab)
+        Ok(text(&about[3]))
     }
 
     fn attached(

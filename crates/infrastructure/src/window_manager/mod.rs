@@ -25,6 +25,7 @@ use self::hints::{PLACING, bring_forward, place, set_hints, show_on_all_desktops
 pub use self::light::KWinLight;
 pub use self::pointer::KWinPointer;
 use self::screens::{is_locked, screens};
+pub(crate) use self::scripts::{are_scripts_offered, run_script_for_session};
 use crate::desktop::scheme;
 
 type Outcome<T> = Result<T, Box<dyn Error>>;

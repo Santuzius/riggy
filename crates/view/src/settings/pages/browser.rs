@@ -1,4 +1,4 @@
-//! The browser for the agents. Its settings are kept by agent-web-renderer, so the core is asked for every change.
+//! The browser for the agents. Its settings are kept next to its profiles, so the core is asked for every change.
 
 use godot::classes::control::SizeFlags;
 use godot::classes::{CheckButton, HBoxContainer, HSeparator, Os, Timer, VBoxContainer};
@@ -12,9 +12,6 @@ use super::setup::{agents, browsing, web};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button, row};
 
-// The branch with the agent browser, until it is merged into main.
-const RENDERER: &str =
-    "https://github.com/Santuzius/agent-web-renderer/tree/installed-browser#readme";
 const VIVALDI: &str = "https://vivaldi.com/download/";
 /// While something is missing that the user may be installing, the page looks for it this often, in seconds.
 const LOOK: f64 = 5.0;
@@ -163,10 +160,8 @@ fn missing(page: &mut Page) {
     let mut state = label("", "Hint");
     state.set_h_size_flags(SizeFlags::EXPAND_FILL);
     state.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-    let desk = page.desk();
-    let mut get = button("", move || {
-        let has_renderer = desk.borrow().offer().browser.is_some();
-        Os::singleton().shell_open(if has_renderer { VIVALDI } else { RENDERER });
+    let mut get = button("", || {
+        Os::singleton().shell_open(VIVALDI);
     });
     let mut look = Timer::new_alloc();
     look.set_wait_time(LOOK);
@@ -184,10 +179,7 @@ fn missing(page: &mut Page) {
     page.add(&line);
     page.keep_fresh(move |desk| {
         let (written, act) = match &desk.offer().browser {
-            None => (
-                "Riggy needs the program agent-web-renderer for this, which is not installed or too old.",
-                "How to install it",
-            ),
+            None => ("Riggy cannot read what was chosen about the browser.", ""),
             Some(choices) if choices.has("vivaldi") => (
                 "Vivaldi, Chrome, Edge, Brave and Chromium work. A change counts from the next start.",
                 "",
@@ -231,7 +223,7 @@ fn hiding(page: &mut Page) {
     });
 }
 
-/// A switch for each extension that agent-web-renderer knows.
+/// A switch for each extension that Riggy knows.
 fn extensions(page: &mut Page) {
     let mut rows = VBoxContainer::new_alloc();
     rows.set_theme_type_variation("Rows");

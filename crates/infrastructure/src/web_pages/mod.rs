@@ -1,7 +1,7 @@
 //! Web pages as an invisible browser shows them. It starts with the first page and ends when none has been read for a while.
 
 mod browser;
-mod devtools;
+pub(crate) mod devtools;
 mod files;
 mod hands;
 mod keys;

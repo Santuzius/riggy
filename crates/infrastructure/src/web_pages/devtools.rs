@@ -17,7 +17,7 @@ type Reply = Result<Value, String>;
 
 /// Something that has happened in a browser.
 #[derive(Debug)]
-pub(super) struct Event {
+pub(crate) struct Event {
     /// The session in which it happened.
     pub session: String,
     pub method: String,
@@ -28,7 +28,7 @@ pub(super) struct Event {
 type Input = Box<dyn FnMut(&str) -> io::Result<()> + Send>;
 
 /// The connection to one browser. Several threads can use it at once.
-pub(super) struct DevTools {
+pub(crate) struct DevTools {
     input: Mutex<Input>,
     state: Arc<Mutex<State>>,
     next: AtomicU64,

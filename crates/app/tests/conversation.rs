@@ -13,7 +13,7 @@ use riggy_domain::settings::{Dimming, Settings, Stage};
 use riggy_domain::speech::{Delivery, Loudness};
 use riggy_inbound::mcp::{browsing::Programs, relay::relay};
 use riggy_inbound::{command_line, socket};
-use riggy_infrastructure::agent_browser::RenderersBrowser;
+use riggy_infrastructure::agent_browser::AgentsBrowser;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::settings::SettingsFiles;
@@ -102,6 +102,7 @@ fn an_agent_works_asks_and_finishes() {
         folder.join("search"),
         folder.join("log"),
     ));
+    let browser = AgentsBrowser::new(&folder, &folder, Vec::new());
     let riggy = Riggy::started(
         Ports {
             store,
@@ -114,7 +115,7 @@ fn an_agent_works_asks_and_finishes() {
             search: search_pack,
             plugins: Arc::new(web_pages::pack(folder.join("plugins"))),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
-            browser: Box::new(RenderersBrowser),
+            browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
             servers: Servers::default(),
@@ -137,13 +138,7 @@ fn an_agent_works_asks_and_finishes() {
         Backstage::new(&std::env::temp_dir(), "none"),
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));
-    let programs = Programs::new(
-        nothing(),
-        nothing(),
-        None,
-        Box::new(RenderersBrowser),
-        reader,
-    );
+    let programs = Programs::new(nothing(), nothing(), None, Box::new(browser), reader);
     let agents = Arc::new(socket::Agents::new(programs, search_engines));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 

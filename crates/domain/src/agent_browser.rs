@@ -1,4 +1,4 @@
-//! What the user can choose about the browser for the agents. The choices are kept by agent-web-renderer, since agents use that browser without Riggy too.
+//! What the user can choose about the browser for the agents. The choices are kept next to its profiles, where agent-web-renderer finds them too, since agents use that browser without Riggy as well.
 
 use serde::{Deserialize, Serialize};
 

@@ -58,6 +58,8 @@ pub enum Invocation {
     Search(Query),
     /// Riggy asks this of itself, so users are not told about it: other programs get quieter by the shares that come in as lines, until the input ends.
     Dim,
+    /// This too: the browser of the agents, described by the input, closes when nobody needs it any more.
+    WatchBrowser,
     Mcp(McpServer),
     McpHelp(McpServer),
     Say {
@@ -140,6 +142,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("browse") => browse(args),
         Some("search") => search(args),
         Some("dim") => Ok(Invocation::Dim),
+        Some("watch-browser") => Ok(Invocation::WatchBrowser),
         Some("say") => say(args, None, None),
         Some("repeat") => match args.next() {
             None => Ok(Invocation::Repeat),

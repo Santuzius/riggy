@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use zbus::blocking::Connection as Bus;
+use zbus::blocking::connection::Builder;
 use zbus::message::Message;
 use zbus::zvariant::DynamicType;
 
@@ -11,6 +12,8 @@ use super::Outcome;
 
 /// How long KWin gets to read and run a script.
 const START: Duration = Duration::from_millis(500);
+/// How long KWin may take to answer.
+const ANSWER: Duration = Duration::from_secs(5);
 
 /// A script that KWin runs. Goes with this value.
 pub(super) struct KWinScript {
@@ -45,6 +48,16 @@ impl KWinScript {
     }
 }
 
+/// Runs `text` under this name, in place of the script that had it before, until KWin ends. The file stays, since KWin reads it at some time later. An error where there is no KWin.
+pub fn run_script_for_session(name: &str, file: &Path, text: &str) -> Outcome<()> {
+    let bus = Builder::session()?.method_timeout(ANSWER).build()?;
+    call(&bus, "unloadScript", &name)?;
+    crate::files::replace(file, text)?;
+    call(&bus, "loadScript", &(&*name_of(file), name))?;
+    call(&bus, "start", &())?;
+    Ok(())
+}
+
 impl Drop for KWinScript {
     fn drop(&mut self) {
         let _ = call(&self.bus, "unloadScript", &self.name);
@@ -57,7 +70,7 @@ pub(super) fn name_of(file: &Path) -> String {
 }
 
 /// Whether the window manager is one that runs scripts.
-pub(super) fn are_offered(bus: &Bus) -> bool {
+pub fn are_scripts_offered(bus: &Bus) -> bool {
     call(bus, "isScriptLoaded", &"riggy").is_ok()
 }
 

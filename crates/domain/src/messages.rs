@@ -213,7 +213,7 @@ pub struct Offer {
     /// Riggy can make quieter what other programs play.
     pub can_dim: bool,
     pub servers: Servers,
-    /// None while agent-web-renderer, which knows them, does not answer.
+    /// None while the choices cannot be read.
     pub browser: Option<BrowserChoices>,
     /// Those whose command is there, so that Riggy can enter its servers itself.
     pub agents: Vec<AgentProgram>,

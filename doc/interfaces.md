@@ -23,14 +23,14 @@ The server also tells the agent what to do, each part with a switch in the setti
 Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): tools that read pages or skills nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
-`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. Riggy reads pages and uses them itself. agent-web-renderer, which all agents share, starts the agent browser:
+`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. Riggy reads pages and uses them itself. It also starts the agent browser, an installed Vivaldi, Chrome, Edge, Brave or Chromium with a profile of its own:
 
 | Tools | From | Needs |
 |---|---|---|
 | `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge |
 | only without a browser for `read_page`: `render_page`, `render_pages` and tools for single websites, such as `geizhals_list` and `ats_jobs` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
-| `browser` for clicking and typing | Riggy | `agent-web-renderer`, which starts the agent browser |
-| `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
+| `browser` for clicking and typing | Riggy | the agent browser |
+| `show_page` | Riggy | the agent browser |
 
 Tools whose program is missing are not offered. The list comes at once, even while the programs still start, since the core keeps the tools they had the last time in `~/.cache/riggy`; if they have other ones now, the agent hears of it with `notifications/tools/list_changed`. To learn them, the core starts each program once as soon as the tools for web pages are switched on.
 
@@ -74,9 +74,11 @@ Nothing has to be cleaned up by the agent:
 |---|---|
 | tabs the agent has opened with `browser` | 30 seconds after `done`, 5 minutes after their last use while it works, or at once when the agent leaves or the user quits Riggy; not while it waits for the user (`question`, `plan`) |
 | a page of `show_page`, and tabs the user has opened | only when the user closes them |
-| the agent browser | 5 minutes after its last page was closed (agent-web-renderer sees to this, also without Riggy) |
+| the agent browser | 5 minutes after its last page was closed (a small program of Riggy sees to this, also after Riggy has ended); not while a file is downloaded |
 
 If a helper of the agent still uses a tab after `done`, the 5 minutes count. Sign-ins survive the end of the browser.
+
+The agent browser listens for DevTools at port 9333 of this computer only, but every program on it can use the browser there, with the user's sign-ins. Its profiles and its `settings.json`, where `port` chooses another port, are in `~/.config/riggy/agent-browser`, or in `~/.config/agent-web-renderer` if agent-web-renderer has started it before. Both programs then share it.
 
 Another command for agent-web-renderer goes into `settings.toml`. There Browser MCP can also be chosen for clicking and typing, as before version 0.17; it needs its extension in the agent browser and Node.js 20 or later:
 

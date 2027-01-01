@@ -18,7 +18,7 @@ use riggy_inbound::mcp::relay::relay;
 use riggy_inbound::mcp::{delegating, library, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
-use riggy_infrastructure::agent_browser::{RenderersBrowser, devtools_address};
+use riggy_infrastructure::agent_browser::{self, AgentsBrowser};
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
@@ -53,12 +53,15 @@ fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core { asleep }) => core(asleep),
         Ok(Invocation::Settings) => settings(),
-        Ok(Invocation::Browse(url)) => RenderersBrowser
+        Ok(Invocation::Browse(url)) => agents_browser()
             .show(&present_settings().browser, url.as_deref())
             .map_err(Into::into),
         Ok(Invocation::Search(query)) => search(query),
         Ok(Invocation::Dim) => {
             others::dim_until_the_input_ends(BufReader::new(std::io::stdin())).map_err(Into::into)
+        }
+        Ok(Invocation::WatchBrowser) => {
+            agent_browser::watch(std::io::stdin().lock()).map_err(Into::into)
         }
         Ok(Invocation::Mcp(server)) => mcp_server(server),
         Ok(Invocation::Say {
@@ -150,14 +153,14 @@ fn core(asleep: bool) -> Outcome {
             search: search_pack,
             plugins: plugins.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
-            browser: Box::new(RenderersBrowser),
+            browser: Box::new(agents_browser()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
             servers: servers(app_image.as_deref()),
         },
         asleep,
     );
-    let backstage = Backstage::new(&folders::runtime(), BROWSER_WINDOW);
+    let backstage = Backstage::new(&folders::runtime(), agent_browser::WINDOW);
     let browsing = programs(plugins, backstage.clone());
     let agents = Arc::new(Agents::new(browsing, search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
@@ -229,28 +232,37 @@ fn mcp_server(server: McpServer) -> Outcome {
     Ok(())
 }
 
-/// What the window of the agent browser is called by the desktop.
-const BROWSER_WINDOW: &str = "agent-web-renderer";
+/// The browser of the agents. A Riggy of its own ends it, which outlives this one.
+fn agents_browser() -> AgentsBrowser {
+    let riggy = child::riggy_program().unwrap_or_else(|_| "riggy".into());
+    let cache = folders::cache();
+    AgentsBrowser::new(
+        &folders::config(),
+        cache.parent().unwrap_or(&cache),
+        vec![riggy.into(), "watch-browser".into()],
+    )
+}
 
 /// The programs behind the browser tools.
 fn programs(fetched: Arc<Pack>, backstage: Backstage) -> Programs {
     let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
-    let hands = HandsInBrowser::new(
-        Box::new(devtools_address),
-        backstage.clone(),
-        is_check_title,
-    );
+    let browser = agents_browser();
+    let devtools_address = || {
+        let browser = browser.clone();
+        Box::new(move |settings: &_| browser.devtools_address(settings))
+    };
+    let hands = HandsInBrowser::new(devtools_address(), backstage.clone(), is_check_title);
     Programs::new(
         Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
         Some(Box::new(move || hands.for_agent())),
-        Box::new(RenderersBrowser),
+        Box::new(browser.clone()),
         Arc::new(Reader::new(
             Box::new(PageReader::new(
                 folders::runtime().join("reader"),
                 Box::new(move || fetched.present().into_iter().chain([own.clone()]).collect()),
-                Box::new(devtools_address),
+                devtools_address(),
                 backstage,
             )),
             language(),

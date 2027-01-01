@@ -563,7 +563,7 @@ impl Default for AgentSettings {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserSettings {
-    /// Reads pages and starts the agent browser: agent-web-renderer.
+    /// Reads pages where Riggy has no browser for it: agent-web-renderer.
     pub renderer: Vec<String>,
     /// The server of Browser MCP.
     pub browser_mcp: Vec<String>,

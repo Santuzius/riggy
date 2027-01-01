@@ -71,7 +71,7 @@ impl KWinPointer {
 
 impl Pointer for KWinPointer {
     fn is_offered(&self) -> bool {
-        bus().is_ok_and(|bus| scripts::are_offered(&bus))
+        bus().is_ok_and(|bus| scripts::are_scripts_offered(&bus))
     }
 
     fn watch(&self, area: Option<Area>) {
@@ -129,7 +129,7 @@ fn keep_watching(
         .method_timeout(ANSWER)
         .serve_at(PATH, Reports(seen.clone()))?
         .build()?;
-    if !scripts::are_offered(&bus) {
+    if !scripts::are_scripts_offered(&bus) {
         return Ok(());
     }
     let reader = bus.unique_name().ok_or("no number on the bus")?.to_string();
