@@ -449,6 +449,11 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	11. [ ] Google Antigravity as a fourth agent with a Riggy of its own (user, 2027-01-01), before the common window
 		- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 		- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans); more by credits is only possible with a paid Google AI Pro or Ultra.
+	12. [ ] Bubbles and work notes (user, 2027-01-01), before 0.17.0
+		- [ ] Tasks have a short name, which the employer gives; the user sees it instead of the number.
+		- [ ] What Riggy says keeps the bubble, with 🔊 before the text. What Riggy only shows about tasks is a small flat label without a pointer, with 🛠️ before the task's name; it goes after about 8 seconds and never replaces a bubble.
+		- [ ] No name on the bubble of an agent that has a Riggy of its own. It stays for agents that borrow the Riggy of Claude Code.
+		- [ ] Agents write versions and numbers as they are ("0.1.0"): the bubble shows their text as it is, and Riggy turns it into words for the voice itself.
 14. [ ] **Search**: `riggy-search`
 	1. [x] One tool, `search`, with words, language, website and period. It replaces the four tools of the SearXNG server used so far and is there from the start in Claude Code, like `speak`.
 	2. [x] SearXNG needs no Docker. The core starts it with the first search, talks to it through a socket file instead of an open port, and ends it when nobody has searched for a while.
