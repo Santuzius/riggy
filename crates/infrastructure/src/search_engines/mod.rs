@@ -96,7 +96,7 @@ struct Running {
 }
 
 /// For an agent, which passes it on to the user.
-const MISSING: &str = "The program for it is not on this computer yet. The user can download it in Riggy's settings, on the page \"Search\"";
+const MISSING: &str = "The program for it is not on this computer yet. The user can download it in Riggy's settings, under \"MCP servers\" on the tab \"Search\"";
 
 impl SearxNg {
     pub fn new(pack: Arc<Pack>, vpns: Arc<Vpns>, folder: PathBuf, log: PathBuf) -> Self {

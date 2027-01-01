@@ -1,7 +1,6 @@
-//! Where Riggy is seen.
+//! Where the mascots are seen, and how they behave there.
 
-use riggy_domain::agent_programs::AgentProgram;
-use riggy_domain::settings::{Bubbles, Colours, GraphicsCard, MascotPlace, MascotSettings, View};
+use riggy_domain::settings::{Bubbles, GraphicsCard, MascotSettings, View};
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
 use crate::start;
@@ -11,33 +10,19 @@ const CARDS: [(&str, GraphicsCard); 2] = [
     ("The power-saving one", GraphicsCard::PowerSaving),
     ("The strongest one", GraphicsCard::Strongest),
 ];
-const COLOURS: [(&str, Colours); 3] = [
-    ("Like the system", Colours::System),
-    ("Light", Colours::Light),
-    ("Dark", Colours::Dark),
-];
 const BUBBLES: [(&str, Bubbles); 3] = [
     ("Always", Bubbles::Always),
     ("Only when speech is off", Bubbles::WithoutVoice),
     ("Never", Bubbles::Never),
 ];
-/// The largest mascot of the slider, so that it does not cover the settings; the wheel goes further.
-const LARGEST: f32 = 800.0;
-const SIZE: Scale = Scale {
-    from: MascotPlace::SIZES.0 as f32,
-    to: LARGEST,
-    step: 10.0,
-    written: |value| format!("{value:.0} px"),
-};
-
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
-    place(&mut page);
+    page.group("Riggy is shown");
     page.choice(
-        "Colours",
-        "Of the text bubbles and the settings",
-        &COLOURS,
-        |s| &mut s.view.colors,
+        "Place",
+        "For all Riggies. To hide or show a single one, use \"View\" in the menu of its tray icon",
+        &VIEWS,
+        |s| &mut s.view.shown,
     );
     page.group("On the desktop");
     page.switch(
@@ -117,50 +102,5 @@ pub fn page(desk: SharedDesk) -> Page {
             |s| &mut s.view.mascot.pointer_speed,
         );
     }
-    for agent in AgentProgram::ALL {
-        own_place(&mut page, agent);
-    }
     page
-}
-
-/// What the user can also change by hand on the mascot of this agent.
-fn own_place(page: &mut Page, agent: AgentProgram) {
-    page.group(agent.name());
-    page.slider_for(
-        "Size",
-        "",
-        SIZE,
-        move |settings| settings.view.place_of(agent).size as f32,
-        move |settings, value| {
-            let places = &mut settings.view.agent_places;
-            places.entry(agent).or_default().size = value as u32;
-        },
-    );
-    let desk = page.desk();
-    let mut home = page.button(
-        "Place and direction",
-        "Back to where it stands at first, looking at you",
-        "Reset",
-        move || {
-            desk.borrow_mut().change(|settings| {
-                if let Some(place) = settings.view.agent_places.get_mut(&agent) {
-                    *place = place.sent_home();
-                }
-            });
-        },
-    );
-    page.keep_fresh(move |desk| {
-        let place = desk.settings().view.place_of(agent);
-        home.set_disabled(place == place.sent_home());
-    });
-}
-
-pub(super) fn place(page: &mut Page) {
-    page.group("Riggy is shown");
-    page.choice(
-        "Place",
-        "For all Riggies. To hide or show a single one, use \"View\" in the menu of its tray icon",
-        &VIEWS,
-        |s| &mut s.view.shown,
-    );
 }

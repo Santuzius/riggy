@@ -105,10 +105,10 @@ impl Tools for Delegating<'_> {
         Some(match (self.role(), needed) {
             (None, _) => failed("The user has switched this off in Riggy's settings."),
             (Some(Role::Employer), Role::Employee) => failed(
-                "You are the employer: you hand out tasks and take none. If the user wants it the other way round, they choose another employer in Riggy's settings, page \"Agents\".",
+                "You are the employer: you hand out tasks and take none. If the user wants it the other way round, they choose another employer in Riggy's settings, under \"MCP servers\" on the tab \"Teamwork\".",
             ),
             (Some(Role::Employee), Role::Employer) => failed(
-                "You are an employee: you do tasks and hand out none. If the user wants it the other way round, they choose you as the employer in Riggy's settings, page \"Agents\".",
+                "You are an employee: you do tasks and hand out none. If the user wants it the other way round, they choose you as the employer in Riggy's settings, under \"MCP servers\" on the tab \"Teamwork\".",
             ),
             _ => call(self, arguments),
         })

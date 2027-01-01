@@ -45,8 +45,8 @@ fn a_section_with_rules_follows_the_settings_and_goes_with_them() {
 fn the_user_learns_what_became_of_an_entry() {
     let scene = scene(false);
     let events = scene.riggy.settings_joined();
-    let outcome = |agent, servers: &[McpServer]| {
-        scene.riggy.enter(agent, servers);
+    let outcome = |agent, server| {
+        scene.riggy.enter(agent, server);
         let last = events.try_iter().last();
         let Some(Event::Entered { outcome, .. }) = last else {
             panic!("{last:?}");
@@ -55,15 +55,15 @@ fn the_user_learns_what_became_of_an_entry() {
     };
     let (speaking, browsing) = (McpServer::Speaking, McpServer::Browsing);
     assert_eq!(
-        outcome(AgentProgram::ClaudeCode, &[speaking]),
-        "Claude Code knows Riggy now. Start it anew."
+        outcome(AgentProgram::ClaudeCode, speaking),
+        "Claude Code knows riggy now. Start it anew."
     );
     assert_eq!(
-        outcome(AgentProgram::ClaudeCode, &[speaking, browsing]),
+        outcome(AgentProgram::ClaudeCode, browsing),
         "Claude Code already had an entry for riggy-browser, which stays as it is."
     );
     assert_eq!(
-        outcome(AgentProgram::Codex, &[speaking]),
+        outcome(AgentProgram::Codex, speaking),
         "This did not work: no"
     );
 }

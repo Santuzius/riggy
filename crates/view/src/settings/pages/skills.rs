@@ -1,13 +1,11 @@
-//! What all agents are to know: the user's skills, and the section that Riggy keeps in the agents' own files with rules.
+//! The user's skills, and when agents get each of them.
 
 use godot::classes::{HSeparator, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
-use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::settings::Settings;
 use riggy_domain::skills::{SkillOutline, SkillSettings, SkillUse, shortened};
 
-use super::setup::{entries_elsewhere, skills};
-use crate::settings::rows::{Page, Part, SharedDesk, label, option_button, row};
+use crate::settings::rows::{Page, SharedDesk, label, option_button, row};
 
 const USES: [(&str, SkillUse); 6] = [
     ("Off", SkillUse::Off),
@@ -22,70 +20,30 @@ const DESCRIPTION: usize = 110;
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
-    page.group("Rules for your agents");
+    page.group("No agent gets a skill yet");
+    page.group_while(|desk| !desk.settings().hand_out_skills());
     page.add(&label(
-        "Every agent reads a file with your rules when it starts. Riggy can keep a section there that tells it to use Riggy, and that holds the skills that always apply. What you write around this section stays; changes inside it are lost, since Riggy writes it anew.",
+        "Switch on \"Load your skills\" under \"MCP servers\", or Riggy's section in the rules of an agent under \"Agents\".",
         "Hint",
     ));
-    rules(
-        &mut page,
-        AgentProgram::ClaudeCode,
-        |s| &mut s.rules.claude_code.on,
-        |s| &mut s.rules.claude_code.path,
-    );
-    rules(
-        &mut page,
-        AgentProgram::Codex,
-        |s| &mut s.rules.codex.on,
-        |s| &mut s.rules.codex.path,
-    );
-    rules(
-        &mut page,
-        AgentProgram::Antigravity,
-        |s| &mut s.rules.antigravity.on,
-        |s| &mut s.rules.antigravity.path,
-    );
 
     page.group("Library");
-    skills(&mut page);
+    page.group_while(|desk| desk.settings().hand_out_skills());
     page.text(
         "Folder",
         "With a folder for each skill; empty for the one of Riggy",
         SkillSettings::USUAL_FOLDER,
         |s| &mut s.skills.folder,
     );
-    page.only_while(|desk| desk.settings().hand_out_skills());
-    entries_elsewhere(&mut page);
-    page.only_while(|desk| desk.settings().servers.library);
 
     page.group("Your skills");
     page.group_while(|desk| desk.settings().hand_out_skills());
     page.add(&label(
-        "\"Always\" puts the whole skill into the section with rules, or lets the agent load it first where there is no section. \"When needed\" needs the library: the agent then knows what the skill is for and loads it for a task that fits.",
+        "\"Always\" puts the whole skill into Riggy's section in the rules of an agent, or lets the agent load it first where there is no section. \"When needed\" needs \"Load your skills\" under \"MCP servers\": the agent then knows what the skill is for and loads it for a task that fits.",
         "Hint",
     ));
     list(&mut page);
     page
-}
-
-/// Whether Riggy keeps its section for this agent, and in which file.
-fn rules(page: &mut Page, agent: AgentProgram, on: Part<bool>, path: Part<String>) {
-    let name = agent.name();
-    let usual = agent.rules_file().unwrap_or_default();
-    let hint = format!("Riggy keeps its section in the rules of {name}");
-    page.switch(name, &hint, on);
-    page.text("File", "Empty for the usual one", usual, path);
-    page.only_while(move |desk| *on(&mut desk.settings().clone()));
-    let mut trouble = label("", "Hint");
-    page.add_below(&trouble);
-    page.keep_fresh(move |desk| {
-        let troubles = &desk.offer().rules_trouble;
-        let reason = troubles.iter().find(|(whose, _)| *whose == agent);
-        trouble.set_visible(reason.is_some());
-        if let Some((_, reason)) = reason {
-            trouble.set_text(&format!("This does not work: {reason}."));
-        }
-    });
 }
 
 /// The skills in the user's folder, each with the choice when agents get it.

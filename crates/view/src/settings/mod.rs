@@ -1,4 +1,4 @@
-//! The settings for the user: a menu of pages, shown in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame is in `godot/settings/`, its style in `godot/themes/`.
+//! The settings for the user: a menu of sections with their pages as tabs, shown in a window of its own. The panel holds no rules: it shows what the core reports and asks for changes. Its frame is in `godot/settings/`, its style in `godot/themes/`.
 
 mod desk;
 mod entries;
@@ -12,20 +12,19 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use godot::classes::{
-    Button, ButtonGroup, IPanelContainer, Label, MarginContainer, PanelContainer, ScrollContainer,
-    StyleBoxFlat, VBoxContainer,
+    Button, ButtonGroup, HFlowContainer, IPanelContainer, Label, MarginContainer, PanelContainer,
+    ScrollContainer, StyleBoxFlat, VBoxContainer,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
-use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::light::SideLight;
 use riggy_domain::messages::{Event, Request};
 use riggy_domain::screens::Scheme;
 use riggy_domain::settings::Colours;
 
-use self::pages::{AVATAR, EVERYDAY, PAGES, SETUP};
+use self::pages::{SERVERS, Section, Tab, sections};
 use self::preview::Preview;
-use self::rows::{Page, SharedDesk};
+use self::rows::SharedDesk;
 use crate::avatar::light_of;
 use crate::themes::theme;
 
@@ -36,9 +35,11 @@ const COMPLAINT: Duration = Duration::from_secs(12);
 #[class(base = PanelContainer, init)]
 pub struct SettingsPanel {
     base: Base<PanelContainer>,
-    /// Where the buttons of the menu, Riggy and the pages belong.
+    /// Where the buttons of the menu, the tabs, Riggy and the pages belong.
     #[export]
     menu: OnEditor<Gd<VBoxContainer>>,
+    #[export]
+    tabs: OnEditor<Gd<MarginContainer>>,
     #[export]
     stand: OnEditor<Gd<MarginContainer>>,
     #[export]
@@ -52,14 +53,16 @@ pub struct SettingsPanel {
     #[export]
     preview: OnEditor<Gd<PackedScene>>,
     desk: SharedDesk,
-    pages: Vec<Page>,
+    sections: Vec<Section>,
+    /// The buttons of the menu.
     buttons: Vec<Gd<Button>>,
-    /// The page the user has chosen, and the one that is open.
+    /// The tabs of each section; none for one with a single page.
+    rows: Vec<Option<Gd<HFlowContainer>>>,
+    /// The section the user has chosen, and the tab that is open in each.
     chosen: Rc<Cell<usize>>,
-    open: Option<usize>,
-    /// The user is in the setup, or has just finished it.
-    is_setup: bool,
-    is_finished: bool,
+    chosen_tabs: Vec<Rc<Cell<usize>>>,
+    /// The section and the tab that are open.
+    open: Option<(usize, usize)>,
     riggy: Option<Gd<Preview>>,
     complained: Option<Instant>,
     /// None while it has the colours of the scene.
@@ -69,52 +72,58 @@ pub struct SettingsPanel {
 #[godot_api]
 impl IPanelContainer for SettingsPanel {
     fn ready(&mut self) {
-        let mut group = ButtonGroup::new_gd();
-        group.set_allow_unpress(false);
-        for (number, (name, page)) in PAGES.iter().enumerate() {
-            let mut page = page(self.desk.clone());
-            page.node().clone().hide();
-            self.column.add_child(page.node());
-            page.refresh(&self.desk.borrow());
-            self.pages.push(page);
-
-            let mut button = Button::new_alloc();
-            button.set_text(*name);
-            button.set_theme_type_variation("PageButton");
-            button.set_text_alignment(HorizontalAlignment::LEFT);
-            button.set_toggle_mode(true);
-            button.set_button_group(&group);
-            let chosen = self.chosen.clone();
-            button
-                .signals()
-                .pressed()
-                .connect(move || chosen.set(number));
+        let group = ButtonGroup::new_gd();
+        for (number, mut section) in sections(&self.desk).into_iter().enumerate() {
+            let button = choosing(section.name, "PageButton", &group, number, &self.chosen);
             self.menu.add_child(&button);
             self.buttons.push(button);
+
+            let tab = Rc::new(Cell::new(0));
+            let row = (section.tabs.len() > 1).then(|| tab_row(&section, &tab));
+            if let Some(row) = &row {
+                self.tabs.add_child(row);
+            }
+            self.rows.push(row);
+            self.chosen_tabs.push(tab);
+
+            for Tab { page, .. } in &mut section.tabs {
+                page.node().clone().hide();
+                self.column.add_child(page.node());
+                page.refresh(&self.desk.borrow());
+            }
+            self.sections.push(section);
         }
     }
 
     fn process(&mut self, delta: f64) {
         let stale = self.desk.borrow_mut().is_stale();
-        self.follow_setup();
-        if self.open.is_none() && !self.desk.borrow().is_informed() {
-            return;
+        if self.open.is_none() {
+            if !self.desk.borrow().is_informed() {
+                return;
+            }
+            self.begin();
         }
-        let chosen = self.chosen.get();
+        let section = self.chosen.get();
+        let chosen = (section, self.chosen_tabs[section].get());
         let turned = self.open.replace(chosen) != Some(chosen);
         if turned {
             self.turn_to(chosen);
         }
         if stale || turned {
-            for page in &mut self.pages {
+            let tabs = self
+                .sections
+                .iter_mut()
+                .flat_map(|section| &mut section.tabs);
+            for Tab { page, .. } in tabs {
                 page.refresh(&self.desk.borrow());
             }
         }
         if (stale || turned)
             && let Some(riggy) = &mut self.riggy
+            && let Some(agent) = self.sections[chosen.0].tabs[chosen.1].riggy
         {
             let desk = self.desk.borrow();
-            let look = desk.settings().view.look_of(AgentProgram::HOST);
+            let look = desk.settings().view.look_of(agent);
             riggy.bind_mut().dress(&look);
         }
         self.light_riggy(delta as f32);
@@ -144,39 +153,38 @@ impl SettingsPanel {
         self.desk.borrow_mut().requests()
     }
 
-    /// Whether the user has just been through the setup. The core knows it already.
-    pub fn is_finished(&self) -> bool {
-        self.is_finished && self.desk.borrow().is_set_up()
+    /// Opens the first page, or the servers for a user who has never been here: everything is still off there. From then on the settings no longer open by themselves.
+    fn begin(&mut self) {
+        let is_new = !self.desk.borrow().settings().set_up;
+        let section = if is_new { SERVERS } else { 0 };
+        self.chosen.set(section);
+        self.buttons[section].set_pressed_no_signal(true);
+        self.desk
+            .borrow_mut()
+            .change(|settings| settings.set_up = true);
     }
 
-    /// Opens the setup for those who need it, and the everyday pages for everyone else and afterwards.
-    fn follow_setup(&mut self) {
-        let desk = self.desk.borrow();
-        if !desk.is_informed() {
-            return;
+    fn turn_to(&mut self, chosen: (usize, usize)) {
+        for (number, section) in self.sections.iter().enumerate() {
+            for (tab, Tab { page, .. }) in section.tabs.iter().enumerate() {
+                page.node().clone().set_visible((number, tab) == chosen);
+            }
         }
-        let needs_setup = !desk.settings().set_up;
-        self.is_finished |= self.is_setup && !needs_setup;
-        if self.open.is_none() || self.is_setup && !needs_setup {
-            self.is_setup = needs_setup;
-            let page = if needs_setup { SETUP } else { EVERYDAY };
-            self.chosen.set(page);
-            self.buttons[page].clone().set_pressed_no_signal(true);
+        for (number, row) in self.rows.iter_mut().enumerate() {
+            if let Some(row) = row {
+                row.set_visible(number == chosen.0);
+            }
         }
-    }
-
-    fn turn_to(&mut self, chosen: usize) {
-        for (number, page) in self.pages.iter().enumerate() {
-            page.node().clone().set_visible(number == chosen);
-        }
+        self.tabs.set_visible(self.rows[chosen.0].is_some());
         self.scroll.set_v_scroll(0);
-        let shows_riggy = PAGES[chosen].0 == AVATAR;
-        self.stand.set_visible(shows_riggy);
         // Riggy is there only while someone sees it, since it needs memory and moves.
-        if let Some(mut riggy) = self.riggy.take() {
-            riggy.queue_free();
-        }
-        if shows_riggy {
+        let shows_riggy = self.sections[chosen.0].tabs[chosen.1].riggy.is_some();
+        self.stand.set_visible(shows_riggy);
+        if !shows_riggy {
+            if let Some(mut riggy) = self.riggy.take() {
+                riggy.queue_free();
+            }
+        } else if self.riggy.is_none() {
             let riggy = self.preview.instantiate_as::<Preview>();
             self.stand.add_child(&riggy);
             self.riggy = Some(riggy);
@@ -211,4 +219,39 @@ impl SettingsPanel {
             self.complained = None;
         }
     }
+}
+
+/// The tabs of this section, of which the first is open.
+fn tab_row(section: &Section, chosen: &Rc<Cell<usize>>) -> Gd<HFlowContainer> {
+    let mut row = HFlowContainer::new_alloc();
+    row.hide();
+    let group = ButtonGroup::new_gd();
+    for (number, tab) in section.tabs.iter().enumerate() {
+        let mut button = choosing(tab.name, "TabButton", &group, number, chosen);
+        button.set_pressed_no_signal(number == 0);
+        row.add_child(&button);
+    }
+    row
+}
+
+/// A button that stays pressed until another one of its group is, and that sets `chosen` to its number.
+fn choosing(
+    name: &str,
+    kind: &str,
+    group: &Gd<ButtonGroup>,
+    number: usize,
+    chosen: &Rc<Cell<usize>>,
+) -> Gd<Button> {
+    let mut button = Button::new_alloc();
+    button.set_text(name);
+    button.set_theme_type_variation(kind);
+    button.set_text_alignment(HorizontalAlignment::LEFT);
+    button.set_toggle_mode(true);
+    button.set_button_group(group);
+    let chosen = chosen.clone();
+    button
+        .signals()
+        .pressed()
+        .connect(move || chosen.set(number));
+    button
 }

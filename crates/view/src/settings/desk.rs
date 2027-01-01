@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent_programs::AgentProgram;
-use riggy_domain::messages::{Event, Offer, Request, Servers};
+use riggy_domain::messages::{Event, McpServer, Offer, Request, Servers};
 use riggy_domain::packs::PackState;
 use riggy_domain::search::PageState;
 use riggy_domain::settings::{Settings, WordChange, Words};
@@ -25,7 +25,9 @@ pub struct Desk {
     words: Words,
     offer: Offer,
     /// What became of the entries that Riggy has made.
-    entered: HashMap<AgentProgram, String>,
+    entered: HashMap<(AgentProgram, McpServer), String>,
+    /// The entry that the user looks at, the same on the page of every server.
+    adds_to: usize,
     trouble: Option<String>,
     asleep: bool,
     touched: Option<Instant>,
@@ -62,6 +64,7 @@ impl Default for Desk {
                 rules_trouble: Vec::new(),
             },
             entered: HashMap::new(),
+            adds_to: 0,
             trouble: None,
             asleep: false,
             touched: None,
@@ -79,11 +82,6 @@ impl Desk {
         self.informed
     }
 
-    /// Whether the core knows that the setup is finished.
-    pub fn is_set_up(&self) -> bool {
-        self.known.set_up
-    }
-
     pub fn settings(&self) -> &Settings {
         &self.settings
     }
@@ -96,9 +94,19 @@ impl Desk {
         &self.offer
     }
 
-    /// What became of Riggy's entry in this agent, if the user has asked for it.
-    pub fn entered(&self, agent: AgentProgram) -> Option<&str> {
-        self.entered.get(&agent).map(String::as_str)
+    /// What became of the entry of this server in this agent, if the user has asked for it.
+    pub fn entered(&self, agent: AgentProgram, server: McpServer) -> Option<&str> {
+        self.entered.get(&(agent, server)).map(String::as_str)
+    }
+
+    /// The number of the agent whose entry the user looks at.
+    pub fn adds_to(&self) -> usize {
+        self.adds_to
+    }
+
+    pub fn add_to(&mut self, agent: usize) {
+        self.adds_to = agent;
+        self.stale = true;
     }
 
     /// Riggy sleeps, so the settings do not count yet.
@@ -141,8 +149,12 @@ impl Desk {
                 self.asleep = *all;
                 self.stale = true;
             }
-            Event::Entered { agent, outcome } => {
-                self.entered.insert(*agent, outcome.clone());
+            Event::Entered {
+                agent,
+                server,
+                outcome,
+            } => {
+                self.entered.insert((*agent, *server), outcome.clone());
                 self.stale = true;
             }
             Event::Trouble(reason) => self.trouble = Some(reason.clone()),

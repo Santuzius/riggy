@@ -77,7 +77,7 @@ fn the_settings_open_in_a_window_and_an_open_window_comes_to_the_front() {
 }
 
 #[test]
-fn the_setup_opens_until_the_user_has_finished_it() {
+fn the_settings_open_by_themselves_until_the_user_has_seen_them() {
     let store = Arc::new(FakeStore::default());
     let first = started(store.clone(), false, false);
     assert_eq!(first.view.1.load(Ordering::Relaxed), 1);

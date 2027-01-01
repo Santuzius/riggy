@@ -1,11 +1,8 @@
-//! What each agent has to be told, so that it starts Riggy's MCP servers.
+//! What each agent has to be told, so that it starts one of Riggy's MCP servers.
 
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::{McpServer, quoted};
 use serde_json::{Value, json};
-
-/// A server and the program that starts it, with its arguments.
-pub type Server = (McpServer, Vec<String>);
 
 pub struct Entry {
     pub agent: &'static str,
@@ -16,68 +13,46 @@ pub struct Entry {
     pub text: String,
 }
 
-impl Entry {
-    pub const COUNT: usize = 6;
-}
-
-/// The entries for `servers`.
-pub fn entries(servers: &[Server]) -> [Entry; Entry::COUNT] {
-    // One command per server.
-    let commands = |agent: AgentProgram| {
-        let line = |(server, start): &Server| {
-            let command = agent.entering(*server, start).unwrap_or_default();
-            let words: Vec<_> = command.iter().map(|word| quoted(word)).collect();
-            words.join(" ")
-        };
-        let lines: Vec<_> = servers.iter().map(line).collect();
+/// The entries for this server, which `start` starts: a program with its arguments.
+pub fn entries(server: McpServer, start: &[String]) -> Vec<Entry> {
+    let command = |agent: AgentProgram| {
+        let words = agent.entering(server, start).unwrap_or_default();
+        let words: Vec<_> = words.iter().map(|word| quoted(word)).collect();
         Entry {
             agent: agent.name(),
             program: Some(agent),
-            place: "Enter this in a terminal",
-            text: lines.join("\n"),
+            place: "Enter this in a terminal:",
+            text: words.join(" "),
         }
     };
-    // One object with every server.
-    let members = |described: fn(&[String]) -> Value| -> Value {
-        let member = |(server, command): &Server| (server.name().to_owned(), described(command));
-        Value::Object(servers.iter().map(member).collect())
+    // One line that can be pasted between others of a JSON file.
+    let member = |agent, place, value: Value| Entry {
+        agent,
+        program: None,
+        place,
+        text: format!("\"{}\": {value}", server.name()),
     };
-    [
-        commands(AgentProgram::ClaudeCode),
-        commands(AgentProgram::Codex),
-        Entry {
-            agent: "Zed",
-            program: None,
-            place: "Add this to its settings.json",
-            text: member("context_servers", members(started)),
-        },
-        Entry {
-            agent: "OpenCode 2",
-            program: None,
-            place: "Add this to ~/.config/opencode/opencode.json",
-            text: member(
-                "mcp",
-                json!({ "servers": members(|command| json!({ "type": "local", "command": command })) }),
-            ),
-        },
-        commands(AgentProgram::Antigravity),
-        Entry {
-            agent: "Other agents",
-            program: None,
-            place: "Most take this form in their settings for MCP servers",
-            text: member("mcpServers", members(started)),
-        },
+    let started = json!({ "command": start.first(), "args": start.get(1..) });
+    vec![
+        command(AgentProgram::ClaudeCode),
+        command(AgentProgram::Codex),
+        member(
+            "OpenCode 2",
+            "Add this to \"servers\" under \"mcp\" in ~/.config/opencode/opencode.json:",
+            json!({ "type": "local", "command": start }),
+        ),
+        command(AgentProgram::Antigravity),
+        member(
+            "Zed",
+            "Add this to \"context_servers\" in its settings.json:",
+            started.clone(),
+        ),
+        member(
+            "Other agents",
+            "Most take this form in their settings, under \"mcpServers\":",
+            started,
+        ),
     ]
-}
-
-/// The program apart from its arguments.
-fn started(command: &[String]) -> Value {
-    json!({ "command": command.first(), "args": command.get(1..) })
-}
-
-/// One line that can be pasted between others of a JSON file.
-fn member(name: &str, value: Value) -> String {
-    format!("\"{name}\": {value}")
 }
 
 #[cfg(test)]
@@ -85,46 +60,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_agent_gets_the_command_in_its_own_form() {
-        let command = ["/my apps/Riggy.AppImage", "mcp"].map(String::from);
-        let speaking = (McpServer::Speaking, command.to_vec());
-        let [claude, codex, zed, opencode, antigravity, other] =
-            entries(std::slice::from_ref(&speaking)).map(|entry| entry.text);
+    fn every_agent_gets_the_server_in_its_own_form() {
+        let start = ["/my apps/Riggy.AppImage", "mcp", "browser"].map(String::from);
+        let entries = entries(McpServer::Browsing, &start);
+        let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
+        let started =
+            r#""riggy-browser": {"args":["mcp","browser"],"command":"/my apps/Riggy.AppImage"}"#;
         assert_eq!(
-            claude,
-            "claude mcp add --scope user riggy -- '/my apps/Riggy.AppImage' mcp"
-        );
-        assert_eq!(
-            codex,
-            "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp"
-        );
-        assert_eq!(
-            zed,
-            r#""context_servers": {"riggy":{"args":["mcp"],"command":"/my apps/Riggy.AppImage"}}"#
-        );
-        assert_eq!(
-            opencode,
-            r#""mcp": {"servers":{"riggy":{"command":["/my apps/Riggy.AppImage","mcp"],"type":"local"}}}"#
-        );
-        assert_eq!(
-            antigravity,
-            "agy mcp add riggy -- '/my apps/Riggy.AppImage' mcp"
-        );
-        assert_eq!(
-            other,
-            r#""mcpServers": {"riggy":{"args":["mcp"],"command":"/my apps/Riggy.AppImage"}}"#
-        );
-        let browsing = (
-            McpServer::Browsing,
-            ["riggy", "mcp", "browser"].map(String::from).to_vec(),
-        );
-        let [_, codex, zed, ..] = entries(&[speaking, browsing]).map(|entry| entry.text);
-        assert_eq!(
-            codex,
-            "codex mcp add riggy -- '/my apps/Riggy.AppImage' mcp\ncodex mcp add riggy-browser -- riggy mcp browser"
-        );
-        assert!(
-            zed.ends_with(r#"},"riggy-browser":{"args":["mcp","browser"],"command":"riggy"}}"#)
+            texts,
+            [
+                "claude mcp add --scope user riggy-browser -- '/my apps/Riggy.AppImage' mcp browser",
+                "codex mcp add riggy-browser -- '/my apps/Riggy.AppImage' mcp browser",
+                r#""riggy-browser": {"command":["/my apps/Riggy.AppImage","mcp","browser"],"type":"local"}"#,
+                "agy mcp add riggy-browser -- '/my apps/Riggy.AppImage' mcp browser",
+                started,
+                started,
+            ]
         );
     }
 }

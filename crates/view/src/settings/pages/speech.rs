@@ -40,28 +40,12 @@ pub fn page(desk: SharedDesk) -> Page {
     others(&mut page);
 
     page.group("Default voice");
-    voice(&mut page);
+    page.add(&label(
+        "An agent can have a voice of its own, on its page under \"Agents\".",
+        "Hint",
+    ));
+    voice(&mut page, None);
     delivery(&mut page, None);
-
-    for agent in AgentProgram::ALL {
-        page.group(agent.name());
-        voice_for(&mut page, Some(agent));
-        delivery(&mut page, Some(agent));
-        let desk_for_button = page.desk();
-        let mut reset = page.button(
-            "Use the default voice",
-            "Follow the default voice, tempo and effects",
-            "Reset",
-            move || {
-                desk_for_button.borrow_mut().change(|settings| {
-                    settings.agent_voices.remove(&agent);
-                });
-            },
-        );
-        page.keep_fresh(move |desk| {
-            reset.set_disabled(!desk.settings().agent_voices.contains_key(&agent));
-        });
-    }
 
     page.group("Languages");
     page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
@@ -73,7 +57,7 @@ pub fn page(desk: SharedDesk) -> Page {
 }
 
 /// What the voice sounds like, how strongly, and how much noise is behind it.
-fn delivery(page: &mut Page, agent: Option<AgentProgram>) {
+pub(super) fn delivery(page: &mut Page, agent: Option<AgentProgram>) {
     let tempo = Scale {
         from: 0.5,
         to: 2.5,
@@ -161,7 +145,7 @@ fn others(page: &mut Page) {
 }
 
 /// Whether Riggy speaks, and whether it can.
-pub(super) fn speaking(page: &mut Page) {
+fn speaking(page: &mut Page) {
     let mut state = label("", "Hint");
     page.switch(
         "Speech",
@@ -184,7 +168,7 @@ pub(super) fn speaking(page: &mut Page) {
 }
 
 /// Which voice model Riggy uses, whether its files are here, and other servers.
-pub(super) fn source(page: &mut Page) {
+fn source(page: &mut Page) {
     page.choice(
         "Voice model",
         "The small one needs less graphics memory and sounds a little less clear",
@@ -251,13 +235,8 @@ fn edit_voice(settings: &mut Settings, agent: Option<AgentProgram>) -> &mut Voic
     }
 }
 
-/// The default voice selector is also part of the setup.
-pub(super) fn voice(page: &mut Page) {
-    voice_for(page, None);
-}
-
 /// The voices of the server, and a button to hear the chosen one.
-fn voice_for(page: &mut Page, agent: Option<AgentProgram>) {
+pub(super) fn voice(page: &mut Page, agent: Option<AgentProgram>) {
     let mut voices = option_button();
     let desk = page.desk();
     let names = voices.clone();
@@ -317,7 +296,7 @@ fn voice_for(page: &mut Page, agent: Option<AgentProgram>) {
 
 fn languages(page: &mut Page) {
     let mut grid = GridContainer::new_alloc();
-    grid.set_columns(5);
+    grid.set_columns(4);
     for language in Language::ALL {
         let mut control = CheckBox::new_alloc();
         control.set_text(language.name());

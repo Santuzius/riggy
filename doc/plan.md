@@ -11,6 +11,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
+	- [ ] The guided setup for a new user, which the settings no longer have (user, 2027-01-02)
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer". Each agent program has one role, as it has one Riggy; "employer" and "employee" are the first two.
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
@@ -20,7 +21,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 ## To be seen in use
 
 - [ ] Codex as an employee: answers the user first, asks for bot checks, and its texts are spoken to the end
-- [ ] Claude Code and Codex search with Riggy and not with their own search. Only if they do not: a switch in the setup that turns off `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions) and `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
+- [ ] Claude Code and Codex search with Riggy and not with their own search. Only if they do not: a switch in the settings that turns off `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions) and `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
 - [ ] Codex speaks only once when it waits for tasks, and writes how to let it wait again
 - [ ] Employees wait without asking their model, and suggest compacting between the parts of a task
 - [ ] How well DeepSeek in OpenCode does real tasks, and how much of the main agent's limit that saves
@@ -81,7 +82,7 @@ In descending priority; most of it appears in the common window.
 	- Tried out with Claude Code 2.1.355: a [hook](https://code.claude.com/docs/en/hooks) of the type `mcp_tool` on `UserPromptSubmit` calls a tool of the agent's own server about a second before the tool search. It needs an entry in `~/.claude/settings.json`. An agent that works or waits has to keep its state, since the hook also fires when a background agent reports.
 9. [ ] Tools of other MCP servers through `riggy-library`, so that they too are set up only once. It would save no context, since Claude Code and Codex load tool descriptions only when they need them.
 10. [ ] Humanoid avatars with proper base bodies and animations, behind `AvatarRig`
-11. [ ] A button on the page "Agents" that lets Google Antigravity use Riggy's tools without asking each time, as it does by default even on "Auto". It enters only rules for Riggy's own servers and its waiting command into [`permissions`](https://antigravity.google/docs/permissions/?tab=cli) of `~/.gemini/antigravity-cli/settings.json`, and takes them out again. Claude Code and Codex do not need it.
+11. [ ] A button on Antigravity's tab under "Agents" that lets it use Riggy's tools without asking each time, as it does by default even on "Auto". It enters only rules for Riggy's own servers and its waiting command into [`permissions`](https://antigravity.google/docs/permissions/?tab=cli) of `~/.gemini/antigravity-cli/settings.json`, and takes them out again. Claude Code and Codex do not need it.
 
 Priority open: a reduced Android version, with remote control of the Riggy on the desktop.
 

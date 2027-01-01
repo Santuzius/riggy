@@ -30,7 +30,7 @@ pub enum Client {
 }
 
 /// The MCP servers that Riggy offers to agents.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum McpServer {
     /// The voice, and what the agent is doing.
@@ -139,10 +139,10 @@ pub enum Request {
     ShowBrowser,
     /// Opens a page from the command line in the agent browser of the running core.
     Browse(Option<String>),
-    /// The user wants Riggy to enter these servers into the agent with its own command. The core answers with [`Event::Entered`].
+    /// The user wants Riggy to enter this server into the agent with its own command. The core answers with [`Event::Entered`].
     Enter {
         agent: AgentProgram,
-        servers: Vec<McpServer>,
+        server: McpServer,
     },
 }
 
@@ -185,6 +185,7 @@ pub enum Event {
     /// What became of [`Request::Enter`], as a sentence.
     Entered {
         agent: AgentProgram,
+        server: McpServer,
         outcome: String,
     },
     /// Riggy starts to say this; none when it falls silent.

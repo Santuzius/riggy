@@ -103,11 +103,6 @@ impl Page {
         });
     }
 
-    /// What is added from now on belongs to no group.
-    pub fn end_group(&mut self) {
-        self.card = None;
-    }
-
     /// Adds something as wide as the page, to the present group if there is one.
     pub fn add(&mut self, node: &Gd<impl Inherits<Node>>) {
         let node = node.clone().upcast::<Node>();
@@ -357,7 +352,7 @@ pub fn label(text: &str, kind: &str) -> Gd<Label> {
     let mut label = Label::new_alloc();
     label.set_text(text);
     label.set_theme_type_variation(kind);
-    if kind == "Hint" {
+    if matches!(kind, "Name" | "Hint") {
         label.set_autowrap_mode(AutowrapMode::WORD_SMART);
     }
     label

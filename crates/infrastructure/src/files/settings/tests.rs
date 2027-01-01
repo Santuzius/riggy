@@ -193,7 +193,7 @@ fn values_that_cannot_work_are_replaced() {
     let text = "[speech]\ntempo = 0.0\npause = -1.0\nlanguages = []\nnoise = { radio = 7, intercom = nan }\nstrength = { tinny = 0, radio_strong = 9, hologram = nan }\ndimming = 3\n";
     std::fs::write(store.settings_file(), text).unwrap();
     let speech = store.settings().unwrap().speech;
-    // Whoever has written them needs no setup, and keeps the features that were in use.
+    // Whoever has written them has seen the settings, and keeps the features that were in use.
     assert!(store.settings().unwrap().set_up);
     assert_eq!(
         store.settings().unwrap().servers,

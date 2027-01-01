@@ -37,7 +37,7 @@ Each layer is a crate of its own in `crates/`, so a use that is not listed here 
 | Layer | Holds | May use |
 |---|---|---|
 | `domain` | types, state rules, port traits, the messages between the processes; no I/O | nothing |
-| `services` | use cases: agent sessions, speech queue, pronunciation, settings, setup, search, reading pages | `domain` |
+| `services` | use cases: agent sessions, speech queue, pronunciation, settings, search, reading pages | `domain` |
 | `infrastructure` | adapters behind the ports: speech server, search engines, web pages, sound, files, downloads, autostart, view process, browser | `domain` |
 | `inbound` | what calls Riggy from outside: MCP servers, socket, tray, command line | `domain`, `services` |
 | `view` | the Godot extension: windows, avatar, GUI | `domain`; its start-up module also `infrastructure` |
@@ -79,7 +79,7 @@ Those of the view:
 | `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone/`, Riggy itself, `camera.rs`, how it focuses, `iris.rs`, how wide its pupil is, `lids.rs`, how far its eyelids can close, and `mood.rs`, what it does while its agent is at a state |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `games/` one per game, `projection.rs` makes their meshes and light, `shares.rs` divides them among the projectors |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `travelling.rs`, `flight.rs` and `passage.rs` its ways, `handling.rs` what the mouse does with it, `surroundings.rs` what it notices, `placement.rs` where it stands, `zoom.rs` how it changes its size |
-| `settings/` | the settings: `pages/` one file per page, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
+| `settings/` | the settings: `pages/` the sections of the menu with one file per page, the MCP servers in `servers/`, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
 | `themes.rs` | light or dark colours of the bubble and the settings; they are in `godot/themes/`, two files that differ only in colours (a test compares them). |
 | `window.rs` | X11 window handles and drawing rate shared by the mascot and settings windows |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
@@ -227,5 +227,5 @@ Tried with Godot's export, the Rust extension, the speech server and a small sta
 - **Godot:** `--export-pack` writes only the pack. The official Linux template (needs glibc 2.28) becomes the program `riggy-view`; the pack of the same name and the extension's `.so` lie next to it.
 - **Speech server:** built with `GGML_BACKEND_DL`, it finds its parts next to itself. Ubuntu 22.04 has no `glslc`; it comes from LunarG's package source, as in the server's own Dockerfile.
 - **No leftovers:** children started with `PR_SET_PDEATHSIG` end with the core even after `kill -9`, and the AppImage's mount disappears.
-- **First sentence:** the graphics driver compiles the speech server's programs once, on the T1000 for 14 seconds; from the second start on, speech is as fast as usual. The setup therefore says one silent sentence, and so does the core after an update of Riggy or of the driver.
+- **First sentence:** the graphics driver compiles the speech server's programs once, on the T1000 for 14 seconds; from the second start on, speech is as fast as usual.
 - **Testing in containers** on a computer that starts AppImages through `binfmt_misc`: blank the three marker bytes at offset 8 in the test copy, or the kernel looks for its handler inside the container.

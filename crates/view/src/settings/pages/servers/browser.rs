@@ -5,12 +5,12 @@ use godot::classes::{CheckButton, HBoxContainer, HSeparator, Os, Timer, VBoxCont
 use godot::obj::Singleton;
 use godot::prelude::*;
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices, NONE};
-use riggy_domain::messages::Request;
+use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::packs::Present;
 
-use super::fetching::{Part, fetching};
-use super::setup::{entries_elsewhere, web};
+use super::adding;
 use crate::settings::desk::Desk;
+use crate::settings::pages::fetching::{Part, fetching};
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button, row};
 
 const VIVALDI: &str = "https://vivaldi.com/download/";
@@ -20,9 +20,16 @@ const LOOK: f64 = 5.0;
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web pages");
-    web(&mut page);
-    entries_elsewhere(&mut page);
-    page.only_while(is_on);
+    page.switch(
+        "Read and use web pages",
+        "Your agents read pages, and click and type in a browser of their own. Websites learn the same as when you visit them, such as your internet address",
+        |s| &mut s.servers.browsing,
+    );
+
+    adding(&mut page, McpServer::Browsing);
+
+    page.group("Reading");
+    page.group_while(is_on);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -36,7 +43,6 @@ pub fn page(desk: SharedDesk) -> Page {
         |settings| settings.reading.pause as f32,
         |settings, pause| settings.reading.pause = pause as u32,
     );
-    page.only_while(is_on);
 
     page.group("Browser for reading");
     page.group_while(|desk| is_on(desk) && desk.offer().reader.present != Present::OfSystem);
@@ -113,7 +119,7 @@ fn is_on(desk: &Desk) -> bool {
 }
 
 /// Which browser the agents get, and what is missing for it.
-pub(super) fn choice(page: &mut Page) {
+fn choice(page: &mut Page) {
     let mut browsers = option_button();
     let desk = page.desk();
     browsers.signals().item_selected().connect(move |chosen| {

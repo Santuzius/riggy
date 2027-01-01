@@ -3,21 +3,25 @@
 use godot::classes::control::SizeFlags;
 use godot::classes::{CheckButton, HBoxContainer, Os};
 use godot::obj::{NewAlloc, Singleton};
-use riggy_domain::messages::Request;
+use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::search::{ENGINES, Engine, PageState, SOURCES};
 use riggy_domain::settings::Settings;
 use riggy_domain::vpn::{VpnUse, Way, vpn_name};
 
-use super::fetching::{Part, fetching};
-use super::setup::{entries_elsewhere, finding};
+use super::adding;
 use crate::settings::desk::Desk;
+use crate::settings::pages::fetching::{Part, fetching};
 use crate::settings::rows::{Page, SharedDesk, button, label, option_button};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web search");
-    finding(&mut page);
-    entries_elsewhere(&mut page);
+    page.switch(
+        "Search the web",
+        "Your agents ask several search engines at once, without an account. These learn the words and your internet address",
+        |s| &mut s.servers.searching,
+    );
+    program(&mut page);
     page.only_while(is_on);
     page.switch(
         "Update it by itself",
@@ -26,17 +30,7 @@ pub fn page(desk: SharedDesk) -> Page {
     );
     page.only_while(|desk| is_on(desk) || in_browser(desk));
 
-    page.group("Your own searches");
-    page.switch(
-        "Search in your browser too",
-        "Opens SearXNG's own page on this computer, without ads or an account. It runs only while you or your agents search",
-        |s| &mut s.search.in_browser,
-    );
-    // Without agents that search it is not further up.
-    program(&mut page);
-    page.only_while(|desk| in_browser(desk) && !is_on(desk));
-    own_page(&mut page);
-    page.only_while(in_browser);
+    adding(&mut page, McpServer::Searching);
 
     page.group("Search engines for your AI agents");
     page.group_while(is_on);
@@ -82,6 +76,18 @@ pub fn page(desk: SharedDesk) -> Page {
     for source in &SOURCES {
         warned(&mut page, source);
     }
+
+    page.group("Your own searches");
+    page.switch(
+        "Search in your browser too",
+        "Opens SearXNG's own page on this computer, without ads or an account. It runs only while you or your agents search",
+        |s| &mut s.search.in_browser,
+    );
+    // Without agents that search it is not further up.
+    program(&mut page);
+    page.only_while(|desk| in_browser(desk) && !is_on(desk));
+    own_page(&mut page);
+    page.only_while(in_browser);
     page
 }
 
@@ -215,7 +221,7 @@ fn in_browser(desk: &Desk) -> bool {
 }
 
 /// Whether the program that asks the search engines is here, or how far it is.
-pub(super) fn program(page: &mut Page) {
+fn program(page: &mut Page) {
     fetching(page, |desk| {
         let part = Part {
             name: "SearXNG",
@@ -228,6 +234,6 @@ pub(super) fn program(page: &mut Page) {
     });
 }
 
-pub(super) fn is_on(desk: &Desk) -> bool {
+fn is_on(desk: &Desk) -> bool {
     desk.settings().servers.searching
 }

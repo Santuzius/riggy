@@ -24,7 +24,7 @@ pub fn page(desk: SharedDesk) -> Page {
             VoiceModel::Large => ("large", "small"),
             VoiceModel::Small => ("small", "large"),
         };
-        whose.set_text(&format!("These words count for the {this} voice model. The {other} one reads words differently, so it has lists of its own; choose the model on the page \"Speech\"."));
+        whose.set_text(&format!("These words count for the {this} voice model. The {other} one reads words differently, so it has lists of its own; choose the model on the tab \"Voice\"."));
     });
 
     page.group("Default words");

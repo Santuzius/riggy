@@ -66,16 +66,12 @@ impl INode for SettingsWindow {
         let scheme = colours.scheme(self.manager.surroundings().scheme);
         self.panel.bind_mut().wear(scheme);
         let requests = self.panel.bind_mut().requests();
-        let is_finished = self.panel.bind().is_finished();
         for request in requests {
             if let Some(link) = &mut self.link
                 && let Err(err) = link.send(&request)
             {
                 self.leave(&err.to_string());
             }
-        }
-        if is_finished {
-            self.leave("The setup is finished.");
         }
     }
 }

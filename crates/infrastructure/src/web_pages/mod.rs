@@ -74,7 +74,7 @@ const NOWHERE: &str = "socks5://127.0.0.1:1";
 const PDF: &str = "application/pdf";
 
 /// For an agent, which passes it on to the user.
-const MISSING: &str = "there is no browser for reading on this computer. The user can download one in the settings of Riggy, on the page \"Browser\"";
+const MISSING: &str = "there is no browser for reading on this computer. The user can download one in the settings of Riggy, under \"MCP servers\" on the tab \"Browser\"";
 
 /// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
 pub type AgentBrowser =

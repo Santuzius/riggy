@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent_programs::AgentProgram;
 use crate::look::CommonLook;
+use crate::messages::McpServer;
 use crate::reading::ReadingSettings;
 use crate::rules::RulesSettings;
 use crate::search::SearchSettings;
@@ -33,7 +34,7 @@ pub use view::{Colours, GraphicsCard, View, ViewSettings};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// The user has been through the setup. A file from before there was one counts as that.
+    /// The user has seen the settings once. A file from before this was kept counts as that.
     #[serde(default = "yes")]
     pub set_up: bool,
     pub speech: SpeechSettings,
@@ -173,6 +174,19 @@ pub struct ServerSettings {
     pub delegating: bool,
     /// Programs with windows, on a desktop that only the agent sees.
     pub desktop: bool,
+}
+
+impl ServerSettings {
+    pub fn has(&self, server: McpServer) -> bool {
+        match server {
+            McpServer::Speaking => self.speaking,
+            McpServer::Browsing => self.browsing,
+            McpServer::Searching => self.searching,
+            McpServer::Library => self.library,
+            McpServer::Delegating => self.delegating,
+            McpServer::Desktop => self.desktop,
+        }
+    }
 }
 
 /// Those that were there before they could be switched off are on.

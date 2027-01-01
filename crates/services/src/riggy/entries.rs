@@ -8,30 +8,22 @@ use riggy_domain::skills::Skill;
 use super::Riggy;
 
 impl Riggy {
-    /// Tells the agent about these servers with its own command, and the audience what became of it.
-    pub fn enter(&self, agent: AgentProgram, servers: &[McpServer]) {
-        let starts = self.servers();
-        let name = agent.name();
-        let mut kept = Vec::new();
-        for &server in servers {
-            match self.agents.enter(agent, server, starts.start(server)) {
-                Ok(Entered::Added) => {}
-                Ok(Entered::WasThere) => kept.push(server.name()),
-                Err(reason) => {
-                    let outcome = format!("This did not work: {reason}");
-                    return self.audience.tell(&Event::Entered { agent, outcome });
-                }
+    /// Tells the agent about this server with its own command, and the audience what became of it.
+    pub fn enter(&self, agent: AgentProgram, server: McpServer) {
+        let (name, known) = (agent.name(), server.name());
+        let start = self.servers();
+        let outcome = match self.agents.enter(agent, server, start.start(server)) {
+            Ok(Entered::Added) => format!("{name} knows {known} now. Start it anew."),
+            Ok(Entered::WasThere) => {
+                format!("{name} already had an entry for {known}, which stays as it is.")
             }
-        }
-        let outcome = if kept.is_empty() {
-            format!("{name} knows Riggy now. Start it anew.")
-        } else {
-            format!(
-                "{name} already had an entry for {}, which stays as it is.",
-                kept.join(" and ")
-            )
+            Err(reason) => format!("This did not work: {reason}"),
         };
-        self.audience.tell(&Event::Entered { agent, outcome });
+        self.audience.tell(&Event::Entered {
+            agent,
+            server,
+            outcome,
+        });
     }
 
     /// Whether Codex runs Riggy's command at the end of each turn, as its own settings say now.

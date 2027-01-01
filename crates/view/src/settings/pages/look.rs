@@ -1,6 +1,5 @@
-//! Riggy's colours and lights, the same as in Blender, and its movements.
+//! The colours and lights that all Riggies share, the same as in Blender, and their movements.
 
-use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::look::CommonLook;
 
 use crate::settings::rows::{Page, Scale, SharedDesk};
@@ -49,63 +48,20 @@ pub fn page(desk: SharedDesk) -> Page {
     page.switch("Plain stripes", "", |s| &mut s.view.look.stripes_plain);
     page.switch("Plain nozzles", "", |s| &mut s.view.look.nozzles_plain);
 
-    for agent in AgentProgram::ALL {
-        colours(&mut page, agent);
-    }
-
     page.group("Start again");
     let desk = page.desk();
     let mut reset = page.button(
         "Back to the default",
-        "Takes back everything on this page",
+        "Takes back everything on this page; the colours of each agent stay",
         "Reset",
         move || {
             desk.borrow_mut().change(|settings| {
                 settings.view.look = CommonLook::default();
-                settings.view.agent_colors.clear();
             });
         },
     );
     page.keep_fresh(move |desk| {
-        let view = &desk.settings().view;
-        reset.set_disabled(view.look == CommonLook::default() && view.agent_colors.is_empty());
+        reset.set_disabled(desk.settings().view.look == CommonLook::default());
     });
     page
-}
-
-/// The colours that tell this agent's mascot from the others.
-fn colours(page: &mut Page, agent: AgentProgram) {
-    page.group(agent.name());
-    page.colour_for(
-        "Hologram",
-        "Also for its body lights, text bubble and tray icon",
-        move |settings| settings.view.look_of(agent).holo_color,
-        move |settings, colour| {
-            let colours = settings.view.agent_colors.entry(agent).or_default();
-            colours.holo_color = Some(colour);
-        },
-    );
-    page.colour_for(
-        "Second colour of the body",
-        "",
-        move |settings| settings.view.look_of(agent).paint_secondary,
-        move |settings, colour| {
-            let colours = settings.view.agent_colors.entry(agent).or_default();
-            colours.paint_secondary = Some(colour);
-        },
-    );
-    let desk = page.desk();
-    let mut reset = page.button(
-        "Usual colours",
-        "Back to those of its logo",
-        "Reset",
-        move || {
-            desk.borrow_mut().change(|settings| {
-                settings.view.agent_colors.remove(&agent);
-            });
-        },
-    );
-    page.keep_fresh(move |desk| {
-        reset.set_disabled(!desk.settings().view.agent_colors.contains_key(&agent));
-    });
 }

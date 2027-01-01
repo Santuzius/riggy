@@ -87,7 +87,7 @@ pub struct Riggy {
 }
 
 impl Riggy {
-    /// Riggy with the kept settings, asleep if it was not the user who started it. Where nothing is kept yet, it opens the setup and is awake.
+    /// Riggy with the kept settings, asleep if it was not the user who started it. Where nothing is kept yet, it opens the settings and is awake.
     pub fn started(ports: Ports, asleep: bool) -> Arc<Self> {
         let settings = ports.store.settings().unwrap_or_else(|err| {
             eprintln!("riggy: {err}; starting with the defaults");

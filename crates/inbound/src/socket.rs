@@ -338,7 +338,7 @@ fn serve_view(
             Request::ChangeBrowser(change) => riggy.change_browser(&change),
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),
-            Request::Enter { agent, servers } => riggy.enter(agent, &servers),
+            Request::Enter { agent, server } => riggy.enter(agent, server),
             Request::WakeCodex(is_on) => riggy.wake_codex(is_on),
             Request::Say { text, language } => {
                 if let Err(silence) = riggy.say(&text, language) {

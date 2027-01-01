@@ -3,13 +3,14 @@
 [ext_resource type="Theme" path="res://themes/dark.tres" id="theme"]
 [ext_resource type="PackedScene" path="res://settings/preview.tscn" id="preview"]
 
-[node name="Settings" type="SettingsPanel" node_paths=PackedStringArray("menu", "stand", "scroll", "column", "trouble")]
+[node name="Settings" type="SettingsPanel" node_paths=PackedStringArray("menu", "tabs", "stand", "scroll", "column", "trouble")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme = ExtResource("theme")
 theme_type_variation = &"Ground"
 menu = NodePath("Whole/Side/Menu")
+tabs = NodePath("Whole/Page/Tabs")
 stand = NodePath("Whole/Page/Stand")
 scroll = NodePath("Whole/Page/Scroll")
 column = NodePath("Whole/Page/Scroll/Column")
@@ -34,6 +35,12 @@ text = "Settings"
 [node name="Page" type="VBoxContainer" parent="Whole"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 0
+
+[node name="Tabs" type="MarginContainer" parent="Whole/Page"]
+visible = false
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 28
 
 [node name="Stand" type="MarginContainer" parent="Whole/Page"]
 visible = false
