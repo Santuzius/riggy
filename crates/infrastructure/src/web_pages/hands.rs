@@ -27,10 +27,14 @@ const SETTLE: Duration = Duration::from_secs(8);
 const PICTURE: Duration = Duration::from_secs(6);
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// Says why an address cannot be opened in the agent browser as it runs now.
+type CheckAddress = dyn Fn(&str) -> Result<(), String> + Send + Sync;
+
 /// What all agents' hands have in common.
 #[derive(Clone)]
 pub struct HandsInBrowser {
     agent_browser: Arc<AgentBrowser>,
+    check_address: Arc<CheckAddress>,
     backstage: Backstage,
     is_check: fn(&str) -> bool,
 }
@@ -39,11 +43,13 @@ impl HandsInBrowser {
     /// `is_check` tells by the title of a page whether it asks for a proof of a human.
     pub fn new(
         agent_browser: AgentBrowser,
+        check_address: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
         backstage: Backstage,
         is_check: fn(&str) -> bool,
     ) -> Self {
         Self {
             agent_browser: Arc::new(agent_browser),
+            check_address: Arc::new(check_address),
             backstage,
             is_check,
         }
@@ -170,7 +176,7 @@ impl Desk {
             self.notes
                 .push("The agent browser was closed meanwhile, and your tabs with it.".into());
         }
-        let address = (shared.agent_browser)(settings)?;
+        let address = (shared.agent_browser)(settings, None)?;
         self.devtools = Some(Arc::new(DevTools::over_socket(&address)?));
         Ok(())
     }
@@ -232,6 +238,7 @@ impl Desk {
     }
 
     fn go(&mut self, address: &str, shared: &HandsInBrowser) -> Result<(), String> {
+        (shared.check_address)(address)?;
         let Ok(sheet) = self.sheet() else {
             return self.open(address, shared);
         };
@@ -563,7 +570,8 @@ mod tests {
         };
         let website = website(&[("/", "text/html", FORM), ("/inner", "text/html", INNER)]);
         let shared = HandsInBrowser::new(
-            Box::new(move |_| Ok(address.clone())),
+            Box::new(move |_, _| Ok(address.clone())),
+            |_| Ok(()),
             Backstage::new(&trial.1, "none"),
             |_| false,
         );

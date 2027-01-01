@@ -1,5 +1,6 @@
 //! The user's VPNs, through which Riggy can reach websites that block this computer.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ pub struct VpnSettings {
     /// When they are used.
     #[serde(rename = "use")]
     pub usage: VpnUse,
+    /// Which VPN each website uses in the browser with the user's sign-ins.
+    pub signed_in: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +48,23 @@ impl VpnSettings {
         files.filter(|file| !file.is_empty()).collect()
     }
 
+    /// The public host names as Chromium understands them, with the files the user chose.
+    pub fn signed_in_sites(&self) -> BTreeMap<String, &str> {
+        self.signed_in
+            .iter()
+            .filter_map(|(address, file)| Some((signed_in_host(address)?, file.trim())))
+            .collect()
+    }
+
+    /// The chosen file, if it is still named. A named site with no file must stay unreachable.
+    pub fn signed_in_file(&self, address: &str) -> Option<Option<&str>> {
+        let host = site_host(address)?;
+        let sites = self.signed_in_sites();
+        let name = matching_site(&host, sites.keys().map(String::as_str))?;
+        let file = sites[name];
+        Some(self.files().contains(&file).then_some(file))
+    }
+
     /// The ways to try, one after the other, for as long as something blocks. `is_agreed`: the user has said yes for this task.
     pub fn ways(&self, is_agreed: bool) -> Vec<Way<'_>> {
         let files = self.files();
@@ -56,6 +76,58 @@ impl VpnSettings {
         }
     }
 }
+
+/// A host name the user can add to the agent browser's VPN list.
+pub fn signed_in_host(address: &str) -> Option<String> {
+    let host = site_host(address)?;
+    let valid = host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        });
+    valid.then_some(host)
+}
+
+/// The public host in a web address or a bare host name. IP literals are left out.
+pub fn site_host(address: &str) -> Option<String> {
+    let address = address.trim();
+    let url = if address.contains("://") {
+        url::Url::parse(address)
+    } else {
+        url::Url::parse(&format!("https://{address}"))
+    }
+    .ok()?;
+    if !matches!(url.scheme(), "http" | "https" | "ws" | "wss") {
+        return None;
+    }
+    let url::Host::Domain(host) = url.host()? else {
+        return None;
+    };
+    let host = host.trim_end_matches('.');
+    (!host.is_empty() && !is_near(host)).then(|| host.to_owned())
+}
+
+/// The name that applies to this host, with a more specific name taking priority.
+pub fn matching_site<'a>(host: &str, sites: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    sites
+        .filter(|&site| {
+            host == site
+                || host
+                    .strip_suffix(site)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+        .max_by_key(|site| site.len())
+}
+
+pub const REOPEN_AGENT_BROWSER: &str =
+    "The VPN website list changed. Ask the user to close the agent browser once, then try again";
+pub const CHOOSE_SIGNED_IN_VPN: &str =
+    "Ask the user to choose a VPN for this website on the VPN page in Riggy's settings";
 
 /// What to call the VPN of this file. The user knows it by that, and the rest of the path concerns nobody.
 pub fn vpn_name(file: &str) -> &str {
@@ -136,5 +208,39 @@ mod tests {
     fn a_vpn_is_called_like_its_file() {
         assert_eq!(vpn_name("~/vpn/proton-us.conf"), "proton-us");
         assert_eq!(vpn_name("proton"), "proton");
+    }
+
+    #[test]
+    fn signed_in_sites_choose_the_most_specific_available_file() {
+        let vpn = VpnSettings {
+            files: vec!["a.conf".into(), " b.conf ".into()],
+            signed_in: [
+                ("https://EXAMPLE.org/path", "a.conf"),
+                ("child.example.org", "b.conf"),
+                ("broken.child.example.org", "gone.conf"),
+                ("https://printer.local", "a.conf"),
+                ("9.9.9.9", "a.conf"),
+                ("*.example.net", "a.conf"),
+            ]
+            .map(|(site, file)| (site.into(), file.into()))
+            .into(),
+            ..VpnSettings::default()
+        };
+        assert_eq!(vpn.signed_in_sites().len(), 3);
+        assert_eq!(
+            vpn.signed_in_file("https://example.org/a"),
+            Some(Some("a.conf"))
+        );
+        assert_eq!(
+            vpn.signed_in_file("https://a.child.EXAMPLE.org./"),
+            Some(Some("b.conf"))
+        );
+        assert_eq!(vpn.signed_in_file("broken.child.example.org"), Some(None));
+        assert_eq!(vpn.signed_in_file("otherexample.org"), None);
+        assert_eq!(
+            signed_in_host("bücher.example"),
+            Some("xn--bcher-kva.example".into())
+        );
+        assert_eq!(signed_in_host("https://localhost./"), None);
     }
 }

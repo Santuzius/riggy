@@ -261,13 +261,23 @@ impl<'a> Browsing<'a> {
         let missing = match browser_mcp.running(Instant::now() + START) {
             Ok(running) => {
                 return running.has(tool).then(|| {
-                    self.tabs
-                        .used(|| match self.reach_browser(behind, &running) {
+                    self.tabs.used(|| {
+                        match self.reach_browser(behind, &running).and_then(|()| {
+                            if behind.has_browser {
+                                for address in
+                                    opened(arguments["commands"].as_str().unwrap_or_default())
+                                {
+                                    self.programs.browser.check_address(address)?;
+                                }
+                            }
+                            Ok(())
+                        }) {
                             Ok(()) => running
                                 .call(tool, arguments)
                                 .unwrap_or_else(|reason| failed(format!("{name}: {reason}"))),
                             Err(reason) => failed(reason),
-                        })
+                        }
+                    })
                 });
             }
             Err(Absence::StillStarting) => format!("{name} still starts"),

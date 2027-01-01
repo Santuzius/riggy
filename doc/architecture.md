@@ -81,6 +81,8 @@ And those of the adapters:
 
 The browser for reading uses a separate proxy setting for each page. In "Always", a near page gets a proxy with bypass rules for near destinations. If no VPN works, the proxy is an address that refuses everything. Refetches in `web_pages/files.rs` check the destination of every redirect. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 
+The agent browser's `vpn.rs` gives Chromium a name-based PAC script and resolver rules that block direct DNS for the same names. The launch's names and shared loopback SOCKS port are kept with the browser's DevTools address so a new core can resume listening for that browser. For every SOCKS connection the gate checks the local user and chooses the file from the current settings using the requested name and the launch's list. The chosen tunnel stays open for the connection. When the VPN setting is "Always", only an explicit named read can use the agent browser. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
+
 ## Gaps left open on purpose
 
 Each gap is a trait or a manifest without unused code behind it:

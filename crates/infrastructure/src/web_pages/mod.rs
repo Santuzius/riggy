@@ -77,7 +77,8 @@ const PDF: &str = "application/pdf";
 const MISSING: &str = "there is no browser for reading on this computer. The user can download one in the settings of Riggy, on the page \"Browser\"";
 
 /// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
-pub type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
+pub type AgentBrowser =
+    Box<dyn Fn(&BrowserSettings, Option<(&str, bool)>) -> Result<String, String> + Send + Sync>;
 
 /// The folders that have plugins at the moment. The plugin in a later one takes the place of one with the same name.
 type PluginFolders = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
@@ -206,8 +207,10 @@ impl PageReader {
         work: impl Fn(Tab, Option<&Visitor>) -> Result<T, String>,
     ) -> Result<T, Failure> {
         let address = Plugins::present(&(self.plugins)()).completed(visit.address);
-        if let Some(settings) = visit.agent_browser {
-            let devtools = Arc::new(DevTools::over_socket(&(self.agent_browser)(settings)?)?);
+        if let Some(browser) = visit.agent_browser {
+            let socket =
+                (self.agent_browser)(browser.settings, Some((&address, browser.requested)))?;
+            let devtools = Arc::new(DevTools::over_socket(&socket)?);
             let _drawn = self.backstage.entered();
             let _front = self.backstage.front().lock().unwrap();
             let tab = Tab::in_agent_browser(&devtools, &address, visit.is_check)?;
@@ -581,7 +584,7 @@ script = "list.js"
             Arc::new(browser_pack(folder.join("browser"), folder.join("trial"))),
             Box::new(move || vec![plugins.clone()]),
             Arc::new(Vpns::new("none".into(), folder.join("vpn"))),
-            Box::new(|_| Err("there is none".into())),
+            Box::new(|_, _| Err("there is none".into())),
             Backstage::new(&folder, "none"),
         );
         let website = website(&[

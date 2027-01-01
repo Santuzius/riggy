@@ -117,6 +117,7 @@ impl Riggy {
         if let Err(err) = ports.autostart.set(settings.start.at_login) {
             eprintln!("riggy: {err}");
         }
+        ports.browser.keep_vpn(&settings.vpn);
         let offer = Mutex::new(Offer {
             server: ports.server.state(),
             voices: ports.server.voices(),
@@ -403,9 +404,13 @@ impl Riggy {
 
     /// Brings the agents' browser to the front, which takes seconds if it does not run.
     pub fn show_browser(&self) {
-        if let Err(reason) = self.browser.show(&self.settings().browser, None) {
+        if let Err(reason) = self.open_browser(None) {
             self.complain(format!("The agent browser does not open: {reason}"));
         }
+    }
+
+    pub fn open_browser(&self, url: Option<&str>) -> Result<(), String> {
+        self.browser.show(&self.settings().browser, url)
     }
 
     /// Tells the agent about these servers with its own command, and the audience what became of it.
@@ -570,6 +575,7 @@ impl Riggy {
         let settings = self.settings.lock().unwrap();
         self.keep_search_page(&settings);
         self.keep_vpns(&settings);
+        self.browser.keep_vpn(&settings.vpn);
     }
 
     /// Opens or closes the page on which the user can search. The settings stay locked, so that an older choice cannot win.
@@ -772,6 +778,9 @@ impl Riggy {
         }
         if settings.vpn.files != before.vpn.files {
             self.keep_vpns(settings);
+        }
+        if settings.vpn != before.vpn {
+            self.browser.keep_vpn(&settings.vpn);
         }
     }
 

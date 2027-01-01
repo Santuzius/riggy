@@ -230,6 +230,17 @@ fn process(profile: &Path) -> Option<Pid> {
     Pid::from_raw(number)
 }
 
+/// Whether the browser that uses the profile was started with these arguments. Chromium writes its command line anew, with spaces in between.
+pub(super) fn has_arguments(profile: &Path, arguments: &[String]) -> bool {
+    process(profile).is_some_and(|pid| {
+        let path = format!("/proc/{}/cmdline", pid.as_raw_pid());
+        fs::read(path).is_ok_and(|command| {
+            let command = String::from_utf8_lossy(&command);
+            arguments.iter().all(|wanted| command.contains(wanted))
+        })
+    })
+}
+
 fn runs(process: Pid) -> bool {
     test_kill_process(process).is_ok()
 }

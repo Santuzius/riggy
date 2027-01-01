@@ -137,6 +137,8 @@ pub enum Request {
     LookForBrowsers,
     /// The user wants to see the agents' browser, for example to sign in there.
     ShowBrowser,
+    /// Opens a page from the command line in the agent browser of the running core.
+    Browse(Option<String>),
     /// The user wants Riggy to enter these servers into the agent with its own command. The core answers with [`Event::Entered`].
     Enter {
         agent: AgentProgram,
@@ -159,6 +161,7 @@ pub enum Event {
     News(String),
     /// What [`Request::Search`] has found, as a text for the user.
     Found(String),
+    Browsed,
     /// There is no news yet. The core finds out by this whether the client is still there.
     NoNews,
     /// One session per program, the one for a shared avatar first. An empty list means idle.

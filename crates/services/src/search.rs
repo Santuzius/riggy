@@ -348,6 +348,7 @@ mod tests {
         let vpn = VpnSettings {
             usage: VpnUse::Always,
             files: vec![" ".into()],
+            ..VpnSettings::default()
         };
         assert_eq!(
             search(&fake, &SearchSettings::default(), &vpn, &words("riggy")),
@@ -366,6 +367,7 @@ mod tests {
         let vpn = VpnSettings {
             usage: VpnUse::WhenBlocked,
             files: vec!["us".into(), "nl".into()],
+            ..VpnSettings::default()
         };
         let found = search(&fake, &SearchSettings::default(), &vpn, &words("riggy")).unwrap();
         assert_eq!(found, pages(&FIVE));
@@ -474,6 +476,7 @@ mod tests {
         VpnSettings {
             files: vec!["~/a.conf".into(), "~/b.conf".into()],
             usage,
+            ..VpnSettings::default()
         }
     }
 

@@ -159,13 +159,20 @@ pub struct Visit<'a> {
     /// The language in which websites are asked to answer, such as `de-DE`.
     pub language: &'a str,
     /// Go there in the agent browser of these settings, with the sign-ins that the user has made there. Otherwise nobody can tell who reads.
-    pub agent_browser: Option<&'a BrowserSettings>,
-    /// How the website is reached. The agent browser goes there directly in any case, since a sign-in from elsewhere can look like a stolen account.
+    pub agent_browser: Option<AgentVisit<'a>>,
+    /// How the website is reached by the browser for reading.
     pub way: Way<'a>,
     /// A local page in Always mode. Public destinations use one of these VPNs or stay unreachable.
     pub local_vpns: Option<&'a [&'a str]>,
     /// Whether a page with this title only asks for a human. Some let the agent browser through after a while.
     pub is_check: fn(&str) -> bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AgentVisit<'a> {
+    pub settings: &'a BrowserSettings,
+    /// The agent asked to read with the user's sign-ins.
+    pub requested: bool,
 }
 
 /// The status of a website that wants the reader to slow down.

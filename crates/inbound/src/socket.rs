@@ -234,6 +234,13 @@ fn serve_terminal(
                 };
                 send(stream, &answer)?;
             }
+            Request::Browse(address) => {
+                let answer = match riggy.open_browser(address.as_deref()) {
+                    Ok(()) => Event::Browsed,
+                    Err(reason) => Event::Trouble(reason),
+                };
+                send(stream, &answer)?;
+            }
             Request::WaitForReports(employer) => {
                 delegating::wait_for(employees, &employer, |news| {
                     send(stream, &Event::News(news)).is_ok()

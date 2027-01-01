@@ -26,6 +26,7 @@ pub fn tool() -> Value {
                 "as": { "type": "string", "enum": ["text", "picture"], "description": "picture: how the page looks, in parts of 1280 × 1900 pixels. For what the text only marks as `(picture N)`, where N is the part, and when the text may lack something. Default: text." },
                 "pages": { "type": "integer", "minimum": 1, "maximum": MOST_PAGES, "description": "For a list that goes on on further pages: how many of them to read." },
                 "anew": { "type": "boolean", "description": "Load the page again, if it may have changed in the last 10 minutes." },
+                "browser": { "type": "string", "enum": ["agent"], "description": "Open in the agent browser with the user's sign-ins." },
                 "through_vpn": { "type": "boolean", "description": "Read a page that blocks this computer through the user's VPN. Only after this tool has told you to ask the user for it and they have agreed; then also for the other pages of that website." },
             },
         },
@@ -46,6 +47,7 @@ pub fn read(reader: &Reader, settings: &(dyn Fn() -> Settings + Sync), arguments
         pages: number(&arguments["pages"]),
         anew: arguments["anew"] == true,
         through_vpn: arguments["through_vpn"] == true,
+        agent_browser: arguments["browser"] == "agent",
     };
     let part = number(&arguments["part"]).max(1) as usize;
     if arguments["as"] == "picture" {

@@ -159,6 +159,7 @@ pub enum Change {
     Reading(ReadingSettings),
     Browser(BrowserSettings),
     Vpn(VpnSettings),
+    SignedIn(BTreeMap<String, String>),
 }
 
 impl Change {
@@ -186,7 +187,11 @@ impl Change {
             Self::Search(search) => settings.search = search,
             Self::Reading(reading) => settings.reading = reading,
             Self::Browser(browser) => settings.browser = browser,
-            Self::Vpn(vpn) => settings.vpn = vpn,
+            Self::Vpn(vpn) => {
+                settings.vpn.files = vpn.files;
+                settings.vpn.usage = vpn.usage;
+            }
+            Self::SignedIn(sites) => settings.vpn.signed_in = sites,
         }
     }
 }
@@ -264,7 +269,13 @@ impl Settings {
             part(&self.search, &before.search, Change::Search),
             part(&self.reading, &before.reading, Change::Reading),
             part(&self.browser, &before.browser, Change::Browser),
-            part(&self.vpn, &before.vpn, Change::Vpn),
+            (self.vpn.files != before.vpn.files || self.vpn.usage != before.vpn.usage).then(|| {
+                Change::Vpn(VpnSettings {
+                    signed_in: BTreeMap::new(),
+                    ..self.vpn.clone()
+                })
+            }),
+            part(&self.vpn.signed_in, &before.vpn.signed_in, Change::SignedIn),
         ];
         let own = AgentProgram::ALL.into_iter().flat_map(|agent| {
             let voice = self.agent_voices.get(&agent);
@@ -1042,7 +1053,7 @@ mod tests {
     #[test]
     fn every_part_of_the_settings_can_be_changed() {
         let before = Settings::default();
-        let changed: [fn(&mut Settings); 14] = [
+        let changed: [fn(&mut Settings); 15] = [
             |s| s.set_up = !s.set_up,
             |s| s.speech.on = !s.speech.on,
             |s| {
@@ -1055,6 +1066,11 @@ mod tests {
             |s| s.reading.pause += 1,
             |s| s.browser.use_browser_mcp = !s.browser.use_browser_mcp,
             |s| s.vpn.files.push("vpn.conf".into()),
+            |s| {
+                s.vpn
+                    .signed_in
+                    .insert("example.org".into(), "vpn.conf".into());
+            },
             |s| s.view.click_through = !s.view.click_through,
             |s| s.view.shown = View::Off,
             |s| s.view.mascot.size += 1,

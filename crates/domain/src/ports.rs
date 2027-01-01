@@ -157,6 +157,12 @@ pub trait Vpns: Send + Sync {
 
 /// The browser the agents use, with a profile of its own.
 pub trait AgentBrowser: Send + Sync {
+    /// Keeps the running browser's VPN routing in step with the user's settings.
+    fn keep_vpn(&self, _: &crate::vpn::VpnSettings) {}
+    /// Whether a URL can be opened in the running browser with these VPN settings.
+    fn check_address(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// Does the work while a page is open in it that no other browser has, in a tab nobody sees; the work gets its address. Starts the browser minimised if it does not run.
     fn while_marked(
         &self,

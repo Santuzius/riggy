@@ -44,6 +44,7 @@ Calls run side by side, so a slow page holds no other up. An agent waits at most
 | `pages` | for a list that goes on on further pages: how many of them, up to 20 |
 | `anew` | load the page again although it is kept |
 | `through_vpn` | `true` once the user has agreed that a page which blocks this computer is read through their VPNs |
+| `browser` | `"agent"` to read with the user's sign-ins. With VPN use set to "Always", this is available only for websites that the user assigned to a VPN |
 
 - **What it does by itself:** it runs the page's scripts, scrolls to the end and presses "Load more" as long as that adds something, opens what is folded, reads frames, and turns menus into tables. If the website offers the page as Markdown, that is taken, unless much is missing in it.
 - **What the text lacks** is told in the notes before it: how many letters are left out and where they stand, and how many pictures there are. A picture leaves a mark such as `(picture 3: a map)` in the text, where 3 is the part of the page as pictures in which it can be seen. Symbols that stand alone in the cell of a table count too, with the name they have in the page's code, such as `check`.
@@ -124,7 +125,7 @@ Search engines that block this computer can be asked through the user's VPN, see
 SearXNG has to follow the search engines when they change their pages, so it is a part of its own with updates apart from Riggy's. It comes from the release [`searxng`](https://github.com/Santuzius/riggy/releases/tag/searxng) of Riggy's repository, brings its own Python, and lies in `~/.local/share/riggy/search`, in a folder named after its day. Riggy looks for a new version when the user presses "Download" or "Update", or once a day with `updates`, which is off by default. It takes only a pack with Riggy's signature, never an older one, and only one that has started on this computer; until then the present one stays. A search that runs meanwhile keeps the old one, the next takes the new one.
 
 ## The user's VPN
-Riggy's search and `read_page` can go through a VPN. The system and its other programs notice nothing of it, and neither does the agent browser with the user's sign-ins: a sign-in from another country can look like a stolen account. The user names one or more WireGuard files on the page "VPN"; any provider that has such files will do, such as [Proton VPN](https://protonvpn.com/support/wireguard-configurations).
+Riggy's search and `read_page` can go through a VPN. The system and its other programs notice nothing of it. The user names one or more WireGuard files on the page "VPN". Any provider that has such files will do, such as [Proton VPN](https://protonvpn.com/support/wireguard-configurations).
 
 ```toml
 [vpn]
@@ -149,6 +150,15 @@ Pages are read for each website on its own.
 - A website that returns 429 is left alone for 10 minutes on every route.
 - In "Always", a page from the user's own network can still open directly. Public redirects, frames and other requests from that page need a VPN. The same rule applies when Riggy fetches a PDF or Markdown. Chromium's proxy rules use the name or address written in each URL. The browser for reading disables WebRTC traffic that would go around the proxy. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 - The notes name the VPN used to reach the page, since prices and the language may be those of another country.
+
+On the VPN page the user can choose a WireGuard file for each website that the agent browser opens through a VPN. A name also covers its subdomains, and the most specific entry wins. The site goes through its chosen VPN and fails if that file is unavailable. Some sites ask the user to confirm a sign-in from another country. A new VPN choice applies to new connections. After adding or removing a name, close the agent browser once so it starts with the new list.
+
+```toml
+[vpn.signed_in]
+"example.org" = "~/vpn/nl.conf"
+```
+
+In the agent browser, each request is routed by its own hostname. Resources from other websites go directly unless those websites have VPN entries of their own. A browser extension or managed policy can choose its own proxy settings. If another program takes the local SOCKS port while Riggy is away, the still-running browser can use that listener, and Riggy's tools refuse named sites if Riggy cannot reclaim the port.
 
 [wireproxy](https://github.com/windtf/wireproxy) runs each VPN while Riggy uses it and for 5 minutes after the last use. Current reads and searches can finish if the WireGuard file changes or a later check fails. The program listens on a port of this computer with a password. Riggy checks the owner of the SOCKS listener and its chosen method before telling it the password, then checks the authentication reply. Chromium does not support a SOCKS password, so Riggy gives it a local port for programs of the same user, with at most 256 connections and a deadline for each greeting. Riggy passes the WireGuard file by its path. The generated settings that contain passwords are accessible only to the same user. [Chromium SOCKS support](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 

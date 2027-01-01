@@ -141,7 +141,7 @@ fn an_agent_works_asks_and_finishes() {
         page_browser,
         Box::new(Vec::new),
         vpns,
-        Box::new(|_| Err("there is none".into())),
+        Box::new(|_, _| Err("there is none".into())),
         Backstage::new(&std::env::temp_dir(), "none"),
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));

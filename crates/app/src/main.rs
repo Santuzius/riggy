@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::language::Language;
-use riggy_domain::messages::{Client, McpServer, Request, Servers};
-use riggy_domain::ports::{AgentBrowser, AgentFiles, SettingsStore};
+use riggy_domain::messages::{Client, Event, McpServer, Request, Servers};
+use riggy_domain::ports::{AgentBrowser, AgentFiles, CoreLink, SettingsStore};
 use riggy_domain::search::Query;
 use riggy_domain::settings::Settings;
 use riggy_inbound::command_line::{self, Invocation, USAGE};
@@ -54,9 +54,7 @@ fn main() -> ExitCode {
     let result = match command_line::invocation(std::env::args()) {
         Ok(Invocation::Core { asleep }) => core(asleep),
         Ok(Invocation::Settings) => settings(),
-        Ok(Invocation::Browse(url)) => agents_browser()
-            .show(&present_settings().browser, url.as_deref())
-            .map_err(Into::into),
+        Ok(Invocation::Browse(url)) => browse(url),
         Ok(Invocation::Search(query)) => search(query),
         Ok(Invocation::Dim) => {
             others::dim_until_the_input_ends(BufReader::new(std::io::stdin())).map_err(Into::into)
@@ -135,6 +133,7 @@ fn core(asleep: bool) -> Outcome {
         child::own_program("wireproxy"),
         folders::runtime().join("vpn"),
     ));
+    let browser = agents_browser().with_vpns(vpns.clone());
     let search_engines = Arc::new(search_engines(search_pack.clone(), vpns.clone()));
     let plugins = Arc::new(web_pages::pack(folders::data().join("riggy/plugins")));
     let reader = Arc::new(web_pages::browser_pack(
@@ -165,7 +164,7 @@ fn core(asleep: bool) -> Outcome {
             reader: reader.clone(),
             search_page: Box::new(SearchPage::new(search_engines.clone())),
             vpns: vpns.clone(),
-            browser: Box::new(agents_browser()),
+            browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
             servers: servers(app_image.as_deref()),
@@ -173,7 +172,7 @@ fn core(asleep: bool) -> Outcome {
         asleep,
     );
     let backstage = Backstage::new(&folders::runtime(), agent_browser::WINDOW);
-    let browsing = programs(plugins, reader, vpns, backstage.clone());
+    let browsing = programs(plugins, reader, vpns, browser, backstage.clone());
     let agents = Arc::new(Agents::new(browsing, search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
@@ -260,16 +259,25 @@ fn programs(
     plugins: Arc<Pack>,
     reader: Arc<Pack>,
     vpns: Arc<Vpns>,
+    browser: AgentsBrowser,
     backstage: Backstage,
 ) -> Programs {
     let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
-    let browser = agents_browser();
-    let devtools_address = || {
+    let devtools_address = || -> web_pages::AgentBrowser {
         let browser = browser.clone();
-        Box::new(move |settings: &_| browser.devtools_address(settings))
+        Box::new(move |settings, url| match url {
+            Some((url, requested)) => browser.devtools_for(settings, url, requested),
+            None => browser.devtools_address(settings),
+        })
     };
-    let hands = HandsInBrowser::new(devtools_address(), backstage.clone(), is_check_title);
+    let checking = browser.clone();
+    let hands = HandsInBrowser::new(
+        devtools_address(),
+        move |url| checking.check_address(url),
+        backstage.clone(),
+        is_check_title,
+    );
     Programs::new(
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
         Some(Box::new(move || hands.for_agent())),
@@ -332,6 +340,25 @@ fn settings() -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
     command_line::open_settings(&mut link)?;
     Ok(())
+}
+
+fn browse(url: Option<String>) -> Outcome {
+    let settings = present_settings();
+    if !settings.vpn.signed_in_sites().is_empty()
+        && let Ok(mut link) = CoreSocket::connected(&folders::socket(), Client::Terminal)
+    {
+        link.send(&Request::Browse(url))?;
+        return match link.event(Duration::from_secs(45))? {
+            Some(Event::Browsed) => Ok(()),
+            Some(Event::Trouble(reason)) => Err(reason.into()),
+            _ => Err("Riggy did not answer the request to open the agent browser".into()),
+        };
+    }
+    let browser = agents_browser();
+    browser.keep_vpn(&settings.vpn);
+    browser
+        .show(&settings.browser, url.as_deref())
+        .map_err(Into::into)
 }
 
 fn show(request: Request) -> Outcome {

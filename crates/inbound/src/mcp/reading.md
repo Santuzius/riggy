@@ -1,4 +1,4 @@
-Read web pages and PDF files with `read_page`. It works invisibly and without the user's sign-ins; only if a website lets nobody in there, Riggy tries the agent browser by itself.
+Read web pages and PDF files with `read_page`. It works invisibly and without the user's sign-ins; only if a website lets nobody in there, Riggy tries the agent browser by itself. Use `browser: "agent"` only for what needs a sign-in.
 
 - Read its notes: they say what the text lacks. `(picture 3)` in the text is a picture that you can see in part 3 with `as: "picture"`. If the text may be incomplete, look at the page that way too.
 - For a single fact in a long page use `find` instead of reading part after part.

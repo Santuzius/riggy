@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -416,9 +417,18 @@ impl Write for Greeting {
 
 /// Tells the password in place of this program, and then passes on everything until one side ends.
 fn let_in(client: TcpStream, door: &Door) -> io::Result<()> {
+    let Some(mut client) = greeted(client)? else {
+        return Ok(());
+    };
+    let vpn = door.entered(client.until)?;
+    client.write_all(&[5, 0])?;
+    relayed(client.stream, vpn.stream)
+}
+
+fn greeted(client: TcpStream) -> io::Result<Option<Greeting>> {
     let until = Instant::now() + GREETING;
     if !is_own(&client)? {
-        return Ok(());
+        return Ok(None);
     }
     let mut client = Greeting {
         stream: client,
@@ -428,12 +438,10 @@ fn let_in(client: TcpStream, door: &Door) -> io::Result<()> {
     client.read_exact(&mut greeting)?;
     let mut ways = vec![0; greeting[1].into()];
     client.read_exact(&mut ways)?;
-    if greeting[0] != 5 || !ways.contains(&0) {
-        return Ok(());
-    }
-    let vpn = door.entered(until)?;
-    client.write_all(&[5, 0])?;
-    let (mut client, mut vpn) = (client.stream, vpn.stream);
+    Ok((greeting[0] == 5 && ways.contains(&0)).then_some(client))
+}
+
+fn relayed(mut client: TcpStream, mut vpn: TcpStream) -> io::Result<()> {
     for stream in [&client, &vpn] {
         stream.set_read_timeout(None)?;
         stream.set_write_timeout(None)?;
@@ -452,6 +460,94 @@ fn let_in(client: TcpStream, door: &Door) -> io::Result<()> {
         }
     });
     Ok(())
+}
+
+/// One loopback port for the agent browser. Its SOCKS request chooses a VPN by host.
+pub(crate) struct SiteGate {
+    pub(crate) port: u16,
+    listener: Arc<TcpListener>,
+    closed: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SiteGate {
+    pub(crate) fn new(
+        listener: TcpListener,
+        vpn_for: impl Fn(&str) -> Option<VpnInUse> + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let port = listener.local_addr()?.port();
+        let closed = Arc::new(AtomicBool::new(false));
+        let stop = closed.clone();
+        let choose = Arc::new(vpn_for);
+        let listener = Arc::new(listener);
+        let listening = listener.clone();
+        let thread = std::thread::spawn(move || {
+            let connections = Arc::new(());
+            for client in listening.incoming() {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                match client {
+                    Ok(client) if Arc::strong_count(&connections) <= MOST_CONNECTIONS => {
+                        let connection = connections.clone();
+                        let choose = choose.clone();
+                        std::thread::spawn(move || {
+                            let _connection = connection;
+                            let _ = site_request(client, &*choose);
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(_) => std::thread::sleep(CROWDED),
+                }
+            }
+        });
+        Ok(Self {
+            port,
+            listener,
+            closed,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for SiteGate {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+        let _ = rustix::net::shutdown(&*self.listener, rustix::net::Shutdown::Both);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn site_request(client: TcpStream, vpn_for: &dyn Fn(&str) -> Option<VpnInUse>) -> io::Result<()> {
+    let Some(mut client) = greeted(client)? else {
+        return Ok(());
+    };
+    client.write_all(&[5, 0])?;
+    let mut request = vec![0; 5];
+    client.read_exact(&mut request)?;
+    if request[..4] != [5, 1, 0, 3] || request[4] == 0 {
+        return Ok(());
+    }
+    request.resize(5 + usize::from(request[4]) + 2, 0);
+    client.read_exact(&mut request[5..])?;
+    let host = std::str::from_utf8(&request[5..request.len() - 2])
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+    let Some(vpn) = vpn_for(host) else {
+        return client.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0]);
+    };
+    // Starting the tunnel may take longer than the client's greeting.
+    let mut upstream = vpn
+        .0
+        .door
+        .lock()
+        .unwrap()
+        .entered(Instant::now() + GREETING)?;
+    upstream.write_all(&request)?;
+    let result = relayed(client.stream, upstream.stream);
+    drop(vpn);
+    result
 }
 
 /// Whether the program at the other end belongs to the same user as Riggy.
@@ -516,17 +612,24 @@ impl Drop for Running {
     }
 }
 
+/// On a port that other programs do not get by chance.
+pub(crate) fn free_listener() -> Result<TcpListener, String> {
+    let count = PORTS.end - PORTS.start;
+    for _ in 0..TRIES {
+        let port = PORTS.start + u16::from_be_bytes(random()?) % count;
+        if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+            return Ok(listener);
+        }
+    }
+    Err("this computer has no free port".into())
+}
+
 impl Door {
     fn new() -> Result<Self, String> {
-        let count = PORTS.end - PORTS.start;
-        for _ in 0..TRIES {
-            let port = PORTS.start + u16::from_be_bytes(random()?) % count;
-            if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
-                let password = secret()?;
-                return Ok(Self { port, password });
-            }
-        }
-        Err("this computer has no free port".into())
+        let fault = |err: io::Error| err.to_string();
+        let port = free_listener()?.local_addr().map_err(fault)?.port();
+        let password = secret()?;
+        Ok(Self { port, password })
     }
 
     /// The names of websites are looked up through the VPN as well.

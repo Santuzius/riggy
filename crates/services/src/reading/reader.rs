@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::WebPages;
-use riggy_domain::reading::{Failure, Loaded, Manners, Pictures, TOO_MANY, Visit, is_refusal};
+use riggy_domain::reading::{
+    AgentVisit, Failure, Loaded, Manners, Pictures, TOO_MANY, Visit, is_refusal,
+};
 use riggy_domain::settings::Settings;
-use riggy_domain::vpn::{NO_FILES_IN_ALWAYS, VpnUse, Way, is_near, vpn_name};
+use riggy_domain::vpn::{CHOOSE_SIGNED_IN_VPN, NO_FILES_IN_ALWAYS, VpnUse, Way, is_near, vpn_name};
 use url::Url;
 
 use super::links::LinkKeys;
@@ -43,6 +45,8 @@ pub struct Wanted {
     pub anew: bool,
     /// The user has agreed that it is read through their VPN if the website blocks this computer.
     pub through_vpn: bool,
+    /// Open with the user's sign-ins.
+    pub agent_browser: bool,
 }
 
 /// A part of something, counted from 1.
@@ -340,7 +344,9 @@ impl Reader {
                     })())
                 })
             };
-            let mut ways = if is_near {
+            let mut ways = if wanted.agent_browser {
+                Vec::new()
+            } else if is_near {
                 vec![Way::Direct]
             } else {
                 settings.vpn.ways(wanted.through_vpn)
@@ -410,12 +416,19 @@ impl Reader {
             let refused =
                 finished && (refusal.is_some() || refused_status.is_some()) && silence.is_none();
             self.block(&website, refused && manners.shared_by.is_none(), failed);
-            let trouble = if manners.in_agent_browser || asks || (refused && !is_always) {
-                if is_always {
+            let trouble = if wanted.agent_browser
+                || manners.in_agent_browser
+                || asks
+                || (refused && !is_always)
+            {
+                if is_always && !wanted.agent_browser {
                     Trouble::OnlyVpn
                 } else {
                     let Some(found) = visited(&Visit {
-                        agent_browser: Some(&settings.browser),
+                        agent_browser: Some(AgentVisit {
+                            settings: &settings.browser,
+                            requested: wanted.agent_browser,
+                        }),
                         ..visit
                     }) else {
                         continue 'settings;
@@ -501,7 +514,12 @@ impl Reader {
         let now = settings();
         check_vpn(wanted, &now)?;
         let always = now.vpn.usage == VpnUse::Always;
-        let key = format!("{always} {} {} {known}", wanted.pages, wanted.through_vpn);
+        let key = format!(
+            "{always} {} {} {:?} {known}",
+            wanted.pages,
+            wanted.through_vpn,
+            agent_route(wanted, &now)
+        );
         self.texts.kept(&key, wanted.anew, || {
             let load = |visit: &Visit| self.web.load(visit);
             let status = |loaded: &Loaded| loaded.status;
@@ -527,7 +545,12 @@ impl Reader {
         let now = settings();
         check_vpn(wanted, &now)?;
         let always = now.vpn.usage == VpnUse::Always;
-        let key = format!("{always} {} {}", wanted.through_vpn, wanted.address);
+        let key = format!(
+            "{always} {} {:?} {}",
+            wanted.through_vpn,
+            agent_route(wanted, &now),
+            wanted.address
+        );
         self.pictures.kept(&key, wanted.anew, || {
             let load = |visit: &Visit| self.web.pictures(visit);
             let is_question = |pictures: &Pictures| is_check_title(&pictures.title);
@@ -538,7 +561,25 @@ impl Reader {
     }
 }
 
+fn agent_route<'a>(wanted: &Wanted, settings: &'a Settings) -> (bool, Option<&'a str>) {
+    let file = wanted
+        .agent_browser
+        .then(|| settings.vpn.signed_in_file(&wanted.address))
+        .flatten()
+        .flatten();
+    (wanted.agent_browser, file)
+}
+
 fn check_vpn(wanted: &Wanted, settings: &Settings) -> Result<(), String> {
+    if wanted.agent_browser {
+        return match settings.vpn.signed_in_file(&wanted.address) {
+            Some(None) => Err(format!("{CHOOSE_SIGNED_IN_VPN}.")),
+            None if settings.vpn.usage == VpnUse::Always => Err(
+                "The user set VPN use to Always. Ask them to add this website and choose its VPN on the VPN page in Riggy's settings.".into(),
+            ),
+            _ => Ok(()),
+        };
+    }
     if !settings.vpn.files().is_empty() {
         return Ok(());
     }
@@ -735,6 +776,41 @@ mod tests {
             address: address.into(),
             ..Wanted::default()
         }
+    }
+
+    #[test]
+    fn always_uses_the_agent_browser_only_for_an_explicit_named_read() {
+        let web = FakeWeb::default();
+        let tried = web.1.clone();
+        let reader = Reader::new(Box::new(web), "en".into());
+        let mut settings = Settings::default();
+        settings.reading.pause = 0;
+        settings.vpn.usage = VpnUse::Always;
+        settings.vpn.files.push("us".into());
+        settings
+            .vpn
+            .signed_in
+            .insert("example.org".into(), "us".into());
+        let wanted = Wanted {
+            agent_browser: true,
+            ..at("https://child.example.org/a")
+        };
+        reader
+            .page(&at(&wanted.address), &|| settings.clone())
+            .unwrap();
+        reader.page(&wanted, &|| settings.clone()).unwrap();
+        assert_eq!(*tried.lock().unwrap(), ["us", "agent browser"]);
+
+        let other = Wanted {
+            address: "https://other.example/a".into(),
+            ..wanted.clone()
+        };
+        let failed =
+            |wanted, settings: &Settings| reader.page(wanted, &|| settings.clone()).err().unwrap();
+        assert!(failed(&other, &settings).contains("Always"));
+        settings.vpn.files.clear();
+        assert!(failed(&wanted, &settings).contains("choose a VPN"));
+        assert_eq!(tried.lock().unwrap().len(), 2);
     }
 
     #[test]

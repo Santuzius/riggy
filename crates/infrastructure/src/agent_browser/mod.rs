@@ -7,6 +7,7 @@
 mod choosing;
 mod ending;
 mod port;
+mod vpn;
 mod window;
 
 use std::collections::BTreeSet;
@@ -15,18 +16,22 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices, NONE};
 use riggy_domain::ports::AgentBrowser;
 use riggy_domain::settings::BrowserSettings;
+use riggy_domain::vpn::VpnSettings;
 use serde_json::json;
 
 pub use self::ending::watch;
 use self::ending::{State, Usage, Watched};
 use self::port::{PATIENCE, Port};
+use self::vpn::Routing;
 use crate::processes::child::start_detached;
+use crate::vpn::Vpns;
 use crate::web_pages::devtools::DevTools;
 
 /// What its window is called by the desktop, and its folders by agent-web-renderer.
@@ -45,6 +50,7 @@ pub struct AgentsBrowser {
     cache: PathBuf,
     /// The command that calls [`watch`]; none in tests.
     watcher: Vec<OsString>,
+    vpn: Arc<Routing>,
 }
 
 impl AgentsBrowser {
@@ -63,12 +69,37 @@ impl AgentsBrowser {
             config,
             cache,
             watcher,
+            vpn: Arc::default(),
         }
+    }
+
+    pub fn with_vpns(mut self, vpns: Arc<Vpns>) -> Self {
+        self.vpn = Arc::new(Routing::with_vpns(vpns));
+        self
     }
 
     /// Starts it unless it runs, and returns the address of its DevTools, such as `ws://127.0.0.1:9333/devtools/browser/1234`.
     pub fn devtools_address(&self, settings: &BrowserSettings) -> Result<String, String> {
         self.started(settings, false)
+    }
+
+    pub fn devtools_for(
+        &self,
+        settings: &BrowserSettings,
+        url: &str,
+        requested: bool,
+    ) -> Result<String, String> {
+        let address = self.devtools_address(settings)?;
+        self.once_started(|| self.vpn.check_read(&self.cache, &address, url, requested))?;
+        Ok(address)
+    }
+
+    /// The browser answers a moment before its websites are noted down. Who starts it holds the lock until then, so a refusal counts only under the lock.
+    fn once_started(&self, check: impl Fn() -> Result<(), String>) -> Result<(), String> {
+        check().or_else(|_| {
+            let _lock = self.locked().map_err(|err| err.to_string())?;
+            check()
+        })
     }
 
     fn started(&self, settings: &BrowserSettings, in_front: bool) -> Result<String, String> {
@@ -121,6 +152,10 @@ impl AgentsBrowser {
             .args(pages)
             // Without it, GTK 3 finds no modules from the profiles of NixOS: Vivaldi 8.3 unloads GTK modules after the start, and KDE's colorreload-gtk-module leaves a file monitor behind whose callback then points into unmapped code. The next change of colors in Plasma crashed Vivaldi.
             .env_remove("GTK_PATH");
+        let mut launch = self.vpn.prepare().map_err(fault)?;
+        if let Some((launch, _)) = &launch {
+            command.args(launch.arguments());
+        }
         start_detached(&mut command).map_err(fault)?;
         let until = Instant::now() + START;
         let address = loop {
@@ -135,6 +170,14 @@ impl AgentsBrowser {
             }
             std::thread::sleep(LOOK);
         };
+        if let Some((launch, _reservation)) = launch.as_mut() {
+            // A browser started from somewhere else may have won the profile while we were starting.
+            if !ending::has_arguments(&profile, &launch.arguments()) {
+                return Err(riggy_domain::vpn::REOPEN_AGENT_BROWSER.into());
+            }
+            launch.browser.clone_from(&address);
+            launch.write(&self.cache).map_err(fault)?;
+        }
         if is_minimised {
             window::settled(port, &address, by_desktop);
         }
@@ -174,6 +217,17 @@ impl AgentsBrowser {
 }
 
 impl AgentBrowser for AgentsBrowser {
+    fn keep_vpn(&self, settings: &VpnSettings) {
+        self.vpn.keep(settings, &self.cache, || self.port().ok());
+    }
+
+    fn check_address(&self, url: &str) -> Result<(), String> {
+        if let Some(address) = self.port()?.address() {
+            self.once_started(|| self.vpn.check(&self.cache, &address, url))?;
+        }
+        Ok(())
+    }
+
     fn while_marked(
         &self,
         settings: &BrowserSettings,
@@ -204,6 +258,9 @@ impl AgentBrowser for AgentsBrowser {
         self.usage().set(State::Shown);
         let (choices, port) = (self.chosen()?, self.port()?);
         let url = url.map(completed);
+        if let Some(url) = &url {
+            self.once_started(|| self.vpn.check(&self.cache, &address, url))?;
+        }
         let pages = port.pages().map_err(|err| err.to_string())?;
         let page = match (url, pages.into_iter().next()) {
             (None, Some(page)) => page,
