@@ -345,22 +345,19 @@ impl Sessions {
 
     pub fn left(&mut self, id: AgentId) {
         self.agents.retain(|known| known.session.id != id);
-        let agents = &self.agents;
-        self.named_trials.retain(|program, _| {
-            self.called.contains(program)
-                || program.is_first()
-                || agents
-                    .iter()
-                    .any(|agent| AgentProgram::named(&agent.session.name) == Some(*program))
-        });
+        let mut trials = std::mem::take(&mut self.named_trials);
+        trials.retain(|program, _| self.called.contains(program) || self.has_session(*program));
+        self.named_trials = trials;
     }
 
-    /// Riggies that exist, even if they sleep or are hidden.
+    /// Riggies that exist, even if they sleep or are hidden. None is there without an agent, a call or something the user tries out.
     pub fn existing(&self) -> Vec<AgentProgram> {
         AgentProgram::ALL
             .into_iter()
             .filter(|&program| {
-                program.is_first() || self.called.contains(&program) || self.has_session(program)
+                self.called.contains(&program)
+                    || self.has_session(program)
+                    || (program.is_first() && self.trial.is_some())
             })
             .collect()
     }
@@ -368,14 +365,18 @@ impl Sessions {
     fn has_session(&self, program: AgentProgram) -> bool {
         self.agents
             .iter()
-            .any(|agent| AgentProgram::named(&agent.session.name) == Some(program))
+            .any(|agent| AgentProgram::for_name(&agent.session.name) == program)
+    }
+
+    /// If no Riggy is there, one comes without an agent, and stays until an agent speaks.
+    pub fn stand_in(&mut self) {
+        if self.existing().is_empty() {
+            self.try_out(None);
+        }
     }
 
     pub fn call(&mut self, program: AgentProgram) {
-        if program.is_first() {
-            return;
-        }
-        if self.trial.is_some() {
+        if self.trial.is_some() && !program.is_first() {
             self.shown_during_trial.insert(program);
         }
         if !self.has_session(program) {
@@ -392,9 +393,13 @@ impl Sessions {
         if self.called.remove(&program) {
             self.named_trials.remove(&program);
         }
+        if program.is_first() {
+            self.trial = None;
+        }
     }
 
     pub fn put_away_calls(&mut self) {
+        self.trial = None;
         for called in std::mem::take(&mut self.called) {
             self.named_trials.remove(&called);
         }

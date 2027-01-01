@@ -22,7 +22,7 @@ impl Presence {
             .copied()
             .filter(|&program| sleep.is_asleep(program))
             .collect();
-        let asleep = sleeping.len() == existing.len();
+        let asleep = sleep.all_asleep(&existing);
         let figures: Vec<_> = existing
             .into_iter()
             .filter(|&program| {

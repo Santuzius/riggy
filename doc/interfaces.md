@@ -251,12 +251,12 @@ Riggy passes on 19 of its 29 tools, without the descriptions of their results: t
 | `riggy mcp agents` | the MCP server for work that agents hand to each other; the same applies |
 | `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |
 
-The agent name can be Claude Code, Codex, OpenCode or Antigravity, with any capitalization. Quoting the name is optional, including for `riggy claude code show idle`. A further Riggy called without a session stays until a tray click puts it away. If its agent starts a session, the Riggy stays until that session ends.
+The agent name can be Claude Code, Codex, OpenCode or Antigravity, with any capitalization. Quoting the name is optional, including for `riggy claude code show idle`. A Riggy called without a session stays until a tray click puts it away. If its agent starts a session, the Riggy stays until that session ends.
 
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
 
-On the desktop, Claude Code uses the original mascot. Codex, OpenCode and Antigravity each get one of their own beside it when they first have something to show or work on a task from another agent, and take it along when they disconnect. What an agent says is in a bubble after 🔊, with the agent's name only if it borrows the Riggy of Claude Code. What it works on for another agent is a small label without a pointer: 🛠️ and the name of the task, with a ✓ when it is done. The label is seen for 8 seconds, and only once there is no bubble. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
+On the desktop, Claude Code, Codex, OpenCode and Antigravity each get a mascot of their own when they first have something to show or work on a task from another agent, and take it along when they disconnect. Other agents borrow the one of Claude Code. It also comes without an agent when the user starts Riggy, shows it or clicks the icon while no agent is there, and then stays until an agent speaks. What an agent says is in a bubble after 🔊, with the agent's name only if it borrows the Riggy of Claude Code. What it works on for another agent is a small label without a pointer: 🛠️ and the name of the task, with a ✓ when it is done. The label is seen for 8 seconds, and only once there is no bubble. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
 
 | Action | Effect |
 |---|---|
@@ -318,7 +318,7 @@ The first agent starts Riggy if it does not run. The login does the same if enab
 
 ## Tray icons
 
-The first icon stays in the tray. Codex, OpenCode and Antigravity each have an icon while they have a session or have been called by name. The tooltip shows the Riggy’s speech status and its agent’s state.
+Each Riggy has an icon while its agent has a session or it has been called by name. While none is there, a single icon with a grey ring keeps the menu within reach. The tooltip shows the Riggy’s speech status and its agent’s state.
 
 | Part | Filled | Only an outline |
 |---|---|---|

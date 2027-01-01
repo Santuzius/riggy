@@ -23,7 +23,15 @@ impl Sleep {
             .unwrap_or(self.default_asleep)
     }
 
+    /// Without any Riggy, those that were there last count, so that the voice stays ready for the next one.
     pub fn all_asleep(&self, existing: &[AgentProgram]) -> bool {
+        if existing.is_empty() {
+            return if self.choices.is_empty() {
+                self.default_asleep
+            } else {
+                self.choices.values().all(|&is_asleep| is_asleep)
+            };
+        }
         existing.iter().all(|&agent| self.is_asleep(agent))
     }
 

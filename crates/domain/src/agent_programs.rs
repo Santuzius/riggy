@@ -44,7 +44,7 @@ impl AgentProgram {
         Self::named(name).unwrap_or(Self::ClaudeCode)
     }
 
-    /// Whether it uses the first Riggy, which is always there and also stands for all agents without one of their own.
+    /// Whether it uses the first Riggy, which also stands for all agents without one of their own, and comes when the user wants to see Riggy without an agent.
     pub fn is_first(self) -> bool {
         self == Self::ClaudeCode
     }

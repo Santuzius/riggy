@@ -106,7 +106,11 @@ impl Riggy {
         if asleep && set_up && can_be_woken {
             sleep.sleep_all();
         }
-        let sessions = Sessions::default();
+        let mut sessions = Sessions::default();
+        if !sleep.all_asleep(&[]) {
+            // The user has started it and wants to see that.
+            sessions.stand_in();
+        }
         let presence = Presence::of(&settings, &sleep, &sessions);
         ports.server.adapt(&presence.in_effect(&settings).speech);
         if let Err(err) = ports.autostart.set(settings.start.at_login) {
@@ -238,20 +242,22 @@ impl Riggy {
 
     /// Shows or hides every mascot, also if the view has crashed meanwhile.
     pub fn show(&self, view: View) {
-        self.update(true, true, |settings, sleep, _| {
+        self.update(true, true, |settings, sleep, sessions| {
             settings.view.show_all(view);
             if view != View::Off {
                 sleep.wake_all();
+                sessions.stand_in();
             }
         });
     }
 
     /// Shows or hides the mascot from its tray menu.
     pub fn show_for(&self, agent: AgentProgram, view: View) {
-        self.update(true, view != View::Off, |settings, sleep, _| {
+        self.update(true, view != View::Off, |settings, sleep, sessions| {
             settings.view.show_for(agent, view);
             if view != View::Off {
                 sleep.wake(agent);
+                sessions.stand_in();
             }
         });
     }
@@ -266,12 +272,14 @@ impl Riggy {
         self.update(true, true, |settings, sleep, sessions| {
             let has_voice = settings.speech.have_voice(&self.server.state());
             let wants_view = settings.view.shown_for(agent) != View::Off;
-            if !sleep.is_asleep(agent) && (has_voice || wants_view) {
+            let is_there = sessions.existing().contains(&agent);
+            if is_there && !sleep.is_asleep(agent) && (has_voice || wants_view) {
                 sessions.put_away(agent);
                 sleep.fall_asleep(agent);
                 self.speech.silence(agent);
             } else {
                 sleep.wake(agent);
+                sessions.stand_in();
                 if !has_voice && !wants_view {
                     // With both switched off a click would do nothing.
                     settings.view.show_for(agent, View::Mascot);
@@ -282,6 +290,12 @@ impl Riggy {
 
     pub fn is_asleep(&self, agent: AgentProgram) -> bool {
         self.sleep.lock().unwrap().is_asleep(agent)
+    }
+
+    /// Whether nothing is spoken for anyone.
+    pub fn all_asleep(&self) -> bool {
+        let sleep = self.sleep.lock().unwrap();
+        sleep.all_asleep(&self.sessions.lock().unwrap().existing())
     }
 
     pub fn existing(&self) -> Vec<AgentProgram> {
@@ -463,12 +477,15 @@ impl Riggy {
         before: &Settings,
         settings: &Settings,
         sleep: &mut Sleep,
-        sessions: &Sessions,
+        sessions: &mut Sessions,
     ) {
         let speech_on = settings.speech.on && !before.speech.on;
         let view_on = settings.view.shown != View::Off && before.view.shown == View::Off;
         if (speech_on || view_on) && sleep.all_asleep(&sessions.existing()) {
             sleep.wake_all();
+        }
+        if view_on {
+            sessions.stand_in();
         }
     }
 
@@ -1866,11 +1883,7 @@ mod tests {
         riggy.change_settings(|settings| settings.speech.on = true);
         assert_eq!(
             figures(&riggy),
-            [
-                AgentProgram::ClaudeCode,
-                AgentProgram::Codex,
-                AgentProgram::OpenCode
-            ]
+            [AgentProgram::Codex, AgentProgram::OpenCode]
         );
     }
 
@@ -1955,18 +1968,53 @@ mod tests {
         riggy.change_settings(|settings| settings.speech.on = false);
         let agent = caller(AgentProgram::Antigravity, 4);
         riggy.spoke(&agent, message("Working in Antigravity"));
-        assert_eq!(
-            figures(&riggy),
-            [AgentProgram::ClaudeCode, AgentProgram::Antigravity]
-        );
-        assert!(riggy.existing().contains(&AgentProgram::Antigravity));
+        assert_eq!(figures(&riggy), [AgentProgram::Antigravity]);
         riggy.left(agent.id);
-        assert_eq!(figures(&riggy), [AgentProgram::ClaudeCode]);
-        assert!(!riggy.existing().contains(&AgentProgram::Antigravity));
+        assert!(riggy.existing().is_empty());
     }
 
     #[test]
-    fn the_view_follows_the_last_visible_program_and_does_not_wake_the_first() {
+    fn every_riggy_goes_with_its_agent_and_a_click_brings_one_without() {
+        let Scene { store, .. } = scene(false);
+        let Scene {
+            riggy,
+            view,
+            server,
+            ..
+        } = started(store, false, true);
+        let first = AgentProgram::ClaudeCode;
+        assert!(riggy.existing().is_empty());
+        for program in AgentProgram::ALL {
+            let agent = caller(program, 5);
+            riggy.spoke(&agent, message("Working"));
+            assert_eq!(figures(&riggy), [program]);
+            riggy.left(agent.id);
+            assert!(riggy.existing().is_empty() && figures(&riggy).is_empty());
+            assert_eq!(view.last(), Some(false));
+            // The next agent does not have to wait for the voice.
+            assert_eq!(server.state(), ServerState::Ready);
+        }
+        riggy.toggle_sleep(first);
+        assert_eq!(figures(&riggy), [first]);
+        riggy.toggle_sleep(first);
+        assert!(riggy.existing().is_empty());
+        riggy.toggle_sleep(first);
+        riggy.spoke(&codex(), message("I am here now"));
+        assert_eq!(figures(&riggy), [AgentProgram::Codex]);
+        riggy.left(codex().id);
+        // An agent without a Riggy of its own borrows the first.
+        let other = Caller {
+            name: "Another agent".into(),
+            ..caller(first, 6)
+        };
+        riggy.spoke(&other, message("Working"));
+        assert_eq!(figures(&riggy), [first]);
+        riggy.left(other.id);
+        assert!(riggy.existing().is_empty());
+    }
+
+    #[test]
+    fn the_view_follows_the_last_visible_program_and_does_not_show_the_first() {
         let Scene {
             riggy, view, store, ..
         } = scene(false);
@@ -1993,9 +2041,7 @@ mod tests {
         assert_eq!(riggy.spoke(&codex, message("I am back")), Answer::Delivered);
         assert_eq!(view.last(), Some(true));
         riggy.change_settings(|settings| settings.speech.on = true);
-        riggy.toggle_sleep(first);
         let _events = riggy.view_joined();
-        assert!(riggy.is_asleep(first));
         assert_eq!(figures(&riggy), [AgentProgram::Codex]);
     }
 
