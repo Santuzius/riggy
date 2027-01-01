@@ -8,7 +8,14 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Virtual desktop**: `riggy-desktop`, off by default
+1. [ ] **Engines with a warning** (user, 2027-01-01): also those whose terms or behaviour speak against them can be switched on, all off from the start
+	- [ ] Mojeek, Startpage, Yahoo; for papers Google Scholar, Semantic Scholar, PubMed. Only the user switches them on, never an agent.
+	- [ ] Each says at its switch what the matter is: needs permission or an API (Mojeek), forbids automated searches (Startpage), wants to be asked first (Yahoo), mostly blocks programs (Google Scholar), closes the address to programs in its `robots.txt` (Semantic Scholar), medicine only and newest first (PubMed). The terms of the last three are being read.
+	- [ ] Next to each the user chooses its way by hand: "Direct" (from the start) or one of their VPNs by name, as for websites in the agent browser. That protects their address, and different engines can see different ones.
+	- [ ] That way is the only one: after a block, or if the chosen VPN does not work, Riggy tries no other, since that would be getting around the block. The engine is left out, and the others go on.
+	- [ ] With VPN use on "Always" there is no "Direct"; an engine without a choice then takes the first VPN.
+	- [ ] Google, DuckDuckGo, Qwant and the four sources for papers keep their rules.
+2. [ ] **Virtual desktop**: `riggy-desktop`, off by default
 	- [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen.
 	- [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one: a finished MCP server (MIT licence, one program of 5 MB), which needs KDE Plasma 6
 	- [ ] One desktop per agent, without sound, which ends with its agent
@@ -16,22 +23,22 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 	- [ ] Shots and clicking are the last option for an agent, after everything that works with text.
 	- [ ] Check: an agent uses a program with a window while nothing changes on the user's screen; afterwards nothing is left running.
 	- [ ] Afterwards the test session in `temp/2026-12-24_trials/` goes, and Riggy itself is tested on such a desktop.
-2. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
+3. [ ] **Google Antigravity** as a fourth agent with a Riggy of its own
 	- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 	- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans).
-3. [ ] **The room goes** for now: it costs much work and makes little easier.
+4. [ ] **The room goes** for now: it costs much work and makes little easier.
 	- [ ] Branch `archive/room` and tag `room-final`, protected like `archive/bevy` and `bevy-final`
 	- [ ] Out of code, build, settings, tray and documents. The AppImage gets about half as large.
 	- [ ] The mascots on the desktop and in the settings window stay as they are.
-4. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
-5. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+5. [ ] **Pre-release**, after the user's approval. The user then tries out the points under "To be seen in use".
+6. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer"
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-6. [ ] **Pre-release** with the window, after the user's approval
+7. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 
