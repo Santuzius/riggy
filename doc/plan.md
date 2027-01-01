@@ -8,8 +8,11 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Papers from arXiv**: built as a plugin, since `read_page` reads papers already, with their formulas as LaTeX
-	- [ ] Published with the other plugins
+1. [ ] **Scientific search** (user, 2027-01-01): `search` gets the choice "scientific", for papers and books, in place of the arXiv container
+	- [ ] Through the engines SearXNG has already: arXiv, Semantic Scholar, PubMed, Google Scholar, Crossref (books too), OpenAlex, Open Library. Each is tried with real searches first, and only those that do well are on. Never Library Genesis, Z-Library or Anna's Archive.
+	- [ ] Results with authors, year, journal and DOI; through the user's VPN like any search
+	- [ ] arXiv's pause of three seconds, which its engine in SearXNG does not mention
+	- [ ] The line on arXiv in `reading.md` names the new choice instead of arXiv's interface
 	- [ ] Once the next pre-release is installed: the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead
 2. [ ] **Virtual desktop**: `riggy-desktop`, off by default
 	- [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen.
@@ -55,6 +58,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 	- [ ] Riggy names a new version and what changed; the user updates with one click or lets it happen by itself. The version before stays, to go back to if the new one does not start. Without the user's consent Riggy asks nobody for updates.
 	- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
 - [ ] Skills from the address of a Git repository. Riggy shows the user the text of a new skill, keeps exactly this version and asks again when it changes.
+- [ ] Plugins for websites can be chosen one by one, for example only Geizhals (user, 2027-01-01)
 - [ ] `CREDITS.md` and the About page complete: models, Godot, Rust crates, Qwen3-TTS, SearXNG, Python and what else is shipped
 - [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 - [ ] Review of the whole code (suggestion)
@@ -120,7 +124,7 @@ Search, pages and VPN:
 - **No Bing:** tried on 2027-01-01, three searches returned nothing on the topic, and [others report the same](https://github.com/searxng/searxng/issues/6937). It can come back if SearXNG finds an answer.
 - **Terms**, checked on 2027-01-01: Mojeek, Startpage and Yahoo do not allow programs or want to be asked first. The plugin for Recruitee uses an interface that is documented as needing a key. Google's `robots.txt` for the address SearXNG asks allows nearly nothing; it stays on, as in SearXNG itself.
 - **Plugins for websites** stay in [their own repository](https://github.com/Santuzius/riggy-plugins) and out of Riggy's releases, so that one can be removed for everybody if a website's owner wants that.
-- **arXiv** needs no tool of its own, so it costs agents no context. It [allows one request every three seconds](https://info.arxiv.org/help/api/tou.html) for all computers of a user together, so the VPN must never be a way to ask more often.
+- **Papers** need neither a plugin nor the [arXiv server](https://github.com/blazickjp/arxiv-mcp-server) used before (user, 2027-01-01): SearXNG finds them and keeps its engines up to date, and `read_page` reads them with their formulas as LaTeX. Of 372 saved calls of that server none was for citations, alerts or BibTeX; 38 read the LaTeX source, which Riggy does not replace. arXiv [allows one request every three seconds](https://info.arxiv.org/help/api/tou.html) for all computers of a user together, so the VPN must never be a way to ask more often.
 - **The browser for reading** comes straight from Google: it is not under a free licence, so Riggy does not pass it on. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so Riggy only links to it.
 - **VPN:** a website with a sign-in gets one only if the user names it, and then always the same one, since a sign-in from another country can look like a stolen account. A website that only asks to slow down is waited for.
 
