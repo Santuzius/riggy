@@ -9,7 +9,7 @@ use riggy_domain::messages::Request;
 
 use super::setup::{agents, browsing, web};
 use crate::settings::desk::Desk;
-use crate::settings::rows::{Page, SharedDesk, button, label, option_button, row};
+use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button, row};
 
 // The branch with the agent browser, until it is merged into main.
 const RENDERER: &str =
@@ -22,6 +22,20 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web pages");
     web(&mut page);
+    page.group_while(is_on);
+    let pause = Scale {
+        from: 0.0,
+        to: 10.0,
+        step: 1.0,
+        written: |value| format!("{value:.0} s"),
+    };
+    page.slider_for(
+        "Pause between two pages",
+        "Of the same website, for all agents together, so that it does not lock you out",
+        pause,
+        |settings| settings.reading.pause as f32,
+        |settings, pause| settings.reading.pause = pause as u32,
+    );
 
     page.group("Browser for agents");
     page.group_while(is_on);

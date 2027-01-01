@@ -1,0 +1,1 @@
+Read web pages with `render_page`, several at once with `render_pages`: it runs the page's scripts, loads the rest of long lists and returns Markdown. Read its `Note:` lines. It works invisibly and without the user's sign-ins; only after a bot check, or if you ask for it with `browser: "agent"`, it reads in the agent browser.

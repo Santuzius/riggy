@@ -8,14 +8,21 @@ use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, McpServer};
 use riggy_domain::ports::{AgentBrowser, ToolProgram};
 use riggy_domain::settings::BrowserSettings;
+use riggy_services::reading::Reader;
 use serde_json::{Value, json};
 
 use super::passing::{Absence, PassedOn, Running};
+use super::reading;
 use super::tabs::{Tabs, own_tabs};
 use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language, text};
 
 const PAGES: &str = include_str!("pages.md");
 const READING: &str = include_str!("reading.md");
+/// The same while agent-web-renderer reads the pages.
+const RENDERED_PAGES: &str = include_str!("rendered_pages.md");
+const RENDERING: &str = include_str!("rendering.md");
+/// The tools of agent-web-renderer in whose place `read_page` comes.
+const REPLACED: [&str; 3] = ["render_page", "render_pages", "link_urls"];
 const CLICKING: &str = include_str!("clicking.md");
 const SHOWING: &str = include_str!("showing.md");
 /// How long an agent waits for tools that are not known yet. What is not there by then is announced later. Codex gives a server [10 seconds](https://learn.chatgpt.com/docs/extend/mcp) to start.
@@ -48,6 +55,7 @@ pub struct Programs {
     renderer: Choice,
     browser_mcp: Choice,
     browser: Box<dyn AgentBrowser>,
+    reader: Arc<Reader>,
     /// The renderer that runs as long as an agent is connected, and the settings that chose it.
     shared: Mutex<(BrowserSettings, Weak<PassedOn>)>,
     /// The settings for which [`Programs::learn`] was called last.
@@ -55,11 +63,17 @@ pub struct Programs {
 }
 
 impl Programs {
-    pub fn new(renderer: Choice, browser_mcp: Choice, browser: Box<dyn AgentBrowser>) -> Self {
+    pub fn new(
+        renderer: Choice,
+        browser_mcp: Choice,
+        browser: Box<dyn AgentBrowser>,
+        reader: Arc<Reader>,
+    ) -> Self {
         Self {
             renderer,
             browser_mcp,
             browser,
+            reader,
             shared: Mutex::default(),
             learned: Mutex::default(),
         }
@@ -228,6 +242,11 @@ impl<'a> Browsing<'a> {
     /// The tools behind this server and its own, and whether more may come.
     fn offered(&self, behind: &Behind, until: Instant) -> (Vec<Value>, bool) {
         let (mut tools, more_come) = behind.tools(until);
+        if self.programs.reader.is_ready() {
+            let is_replaced = |tool: &Value| REPLACED.iter().any(|name| tool["name"] == *name);
+            tools.retain(|tool| !is_replaced(tool));
+            tools.insert(0, reading::tool());
+        }
         if behind.renderer.is_some() {
             tools.push(show_page_tool(&(self.settings)().speech.languages));
         }
@@ -341,7 +360,11 @@ impl Tools for Browsing<'_> {
 
     fn instructions(&self) -> Option<String> {
         let behind = self.behind()?;
-        instructions(behind.renderer.is_some(), behind.browser_mcp.is_some())
+        instructions(
+            self.programs.reader.is_ready(),
+            behind.renderer.is_some(),
+            behind.browser_mcp.is_some(),
+        )
     }
 
     fn tools(&self) -> (Vec<Value>, bool) {
@@ -371,7 +394,10 @@ impl Tools for Browsing<'_> {
                 "The user has switched off the tools for web pages in Riggy's settings, so do not try again.",
             ));
         };
-        if tool == "show_page" && behind.renderer.is_some() {
+        if tool == reading::NAME {
+            let settings = (self.settings)();
+            Some(reading::read(&self.programs.reader, &settings, arguments))
+        } else if tool == "show_page" && behind.renderer.is_some() {
             Some(self.show_page(arguments))
         } else {
             self.passed_on(&behind, tool, arguments)
@@ -517,10 +543,13 @@ fn browsers(list: &str) -> impl Iterator<Item = Browser<'_>> {
 }
 
 /// What the agent is told to do with the tools there are; none if there are none.
-fn instructions(has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
+fn instructions(has_reader: bool, has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
+    let only_rendered = has_renderer && !has_reader;
     let parts = [
-        (has_renderer && has_browser_mcp, PAGES),
-        (has_renderer, READING),
+        (has_reader && has_renderer && has_browser_mcp, PAGES),
+        (only_rendered && has_browser_mcp, RENDERED_PAGES),
+        (has_reader, READING),
+        (only_rendered, RENDERING),
         (has_browser_mcp, CLICKING),
         (has_renderer, SHOWING),
     ];
@@ -534,8 +563,8 @@ fn instructions(has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
 /// The help of `riggy mcp browser`, with the instructions for all its tools.
 pub fn help() -> String {
     format!(
-        "riggy mcp browser: MCP server (stdio) for web pages. It passes on the tools of agent-web-renderer, which reads pages, and of Browser MCP, which clicks and types in the agent browser, and adds `show_page(url, reason, text, language)`, which shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
-        instructions(true, true).unwrap_or_default()
+        "riggy mcp browser: MCP server (stdio) for web pages. Its tool `read_page(address, find?, part?, as?, pages?, anew?)` reads a page as text or as pictures, and `show_page(url, reason, text, language)` shows one to the user. It passes on the tools of agent-web-renderer for single websites, and of Browser MCP, which clicks and types in the agent browser. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
+        instructions(true, true, true).unwrap_or_default()
     )
 }
 
@@ -590,7 +619,8 @@ mod tests {
 
     use riggy_domain::agent::AgentId;
     use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
-    use riggy_domain::ports::Pipes;
+    use riggy_domain::ports::{Pipes, WebPages};
+    use riggy_domain::reading::{Loaded, Pictures, Visit};
     use riggy_domain::settings::Settings;
 
     use super::super::fakes::{FakeEvents, SEEN_AT_FIRST};
@@ -765,7 +795,46 @@ mod tests {
             Box::new(move |_| renderer.clone()),
             Box::new(move |_| browser_mcp.clone()),
             browser,
+            Arc::new(Reader::new(Box::new(Web(false)), String::new())),
         )
+    }
+
+    /// The web, if there is a browser for it.
+    struct Web(bool);
+
+    impl WebPages for Web {
+        fn is_ready(&self) -> bool {
+            self.0
+        }
+
+        fn load(&self, visit: &Visit) -> Result<Loaded, String> {
+            Err(format!("{} is not there", visit.address))
+        }
+
+        fn pictures(&self, _: &Visit) -> Result<Pictures, String> {
+            unreachable!("nobody asks for them")
+        }
+    }
+
+    #[test]
+    fn reading_comes_in_place_of_rendering_if_there_is_a_browser_for_it() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page", "geizhals_list"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let events = FakeEvents::default();
+        let mut programs = programs(&renderer, &browser_mcp);
+        programs.reader = Arc::new(Reader::new(Box::new(Web(true)), String::new()));
+        let agent = Agent::new(&events, AgentId(1), Vec::new());
+        let browsing = Browsing::new(agent, &Settings::default, &programs);
+        let (tools, _) = browsing.tools();
+        let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
+        assert_eq!(
+            names,
+            ["read_page", "geizhals_list", "browser", "show_page"]
+        );
+        assert!(!browsing.instructions().unwrap().contains("render_page"));
+        let answer = browsing.call("read_page", &json!({ "address": "https://a.org" }));
+        let answer = answer.unwrap()["content"][0]["text"].to_string();
+        assert!(answer.contains("is not there"), "{answer}");
     }
 
     /// The replies to `lines` in the order in which they come.
@@ -832,9 +901,9 @@ mod tests {
         assert_eq!(names(&replies), ["browser"]);
         assert_eq!(replies[0]["result"]["instructions"], CLICKING);
         assert_eq!(missing.starts.load(Ordering::Relaxed), 0);
-        assert_eq!(instructions(false, false), None);
+        assert_eq!(instructions(false, false, false), None);
         assert!(PAGES.trim_end().chars().count() <= SEEN_AT_FIRST);
-        assert!(instructions(true, true).unwrap().starts_with(PAGES));
+        assert!(instructions(true, true, true).unwrap().starts_with(PAGES));
     }
 
     #[test]

@@ -1,0 +1,407 @@
+//! Web pages as an invisible browser shows them. It starts with the first page and ends when none has been read for a while.
+
+mod browser;
+mod devtools;
+mod files;
+mod loading;
+mod tab;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use riggy_domain::ports::WebPages;
+use riggy_domain::reading::{Content, Loaded, Origin, Pictures, Visit};
+use riggy_domain::settings::BrowserSettings;
+
+use self::browser::{Browser, program};
+use self::devtools::DevTools;
+use self::loading::Reading;
+use self::tab::Tab;
+
+/// How many pages are open at once.
+const AT_ONCE: usize = 4;
+/// It ends when nothing has been read for this long.
+const IDLE: Duration = Duration::from_secs(5 * 60);
+/// How long one page may take altogether.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// Chromium's names for connections that may work the next time.
+const DROPPED: [&str; 4] = [
+    "ERR_CONNECTION_RESET",
+    "ERR_CONNECTION_CLOSED",
+    "ERR_EMPTY_RESPONSE",
+    "ERR_NETWORK_CHANGED",
+];
+
+const PDF: &str = "application/pdf";
+
+/// For an agent, which passes it on to the user.
+const MISSING: &str =
+    "there is no browser for reading on this computer. Chrome, Chromium, Brave or Edge would do";
+
+/// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
+type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
+
+pub struct PageReader {
+    agent_browser: AgentBrowser,
+    /// For the browser's profile.
+    folder: PathBuf,
+    shared: Arc<Shared>,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    /// A page has been closed.
+    closed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    browser: Option<Arc<Browser>>,
+    open: usize,
+    last_used: Option<Instant>,
+    /// Each browser gets a folder of its own, since the one before may still be busy deleting its.
+    started: u32,
+}
+
+impl PageReader {
+    pub fn new(folder: PathBuf, agent_browser: AgentBrowser) -> Self {
+        Self {
+            agent_browser,
+            folder,
+            shared: Arc::default(),
+        }
+    }
+
+    /// The browser, for one page. Waits until there is room for it.
+    fn used(&self) -> Result<(Arc<Browser>, Use<'_>), String> {
+        let mut state = self.shared.state.lock().unwrap();
+        while state.open >= AT_ONCE {
+            state = self.shared.closed.wait(state).unwrap();
+        }
+        // It may have crashed.
+        let running = state.browser.clone();
+        let running = running.filter(|browser| !browser.devtools.is_closed());
+        let browser = match running {
+            Some(browser) => browser,
+            None => {
+                state.started += 1;
+                let folder = self.folder.join(state.started.to_string());
+                let program = program().ok_or(MISSING)?;
+                let browser = Arc::new(Browser::started(&program, &folder)?);
+                state.browser = Some(browser.clone());
+                self.end_when_idle(&browser);
+                browser
+            }
+        };
+        state.open += 1;
+        Ok((browser, Use(&self.shared)))
+    }
+
+    fn end_when_idle(&self, browser: &Arc<Browser>) {
+        let (shared, browser) = (self.shared.clone(), Arc::downgrade(browser));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(IDLE / 10);
+                let mut state = shared.state.lock().unwrap();
+                let Some(browser) = browser.upgrade() else {
+                    return;
+                };
+                let is_idle =
+                    state.open == 0 && state.last_used.is_none_or(|used| used.elapsed() >= IDLE);
+                let is_present =
+                    (state.browser.as_ref()).is_some_and(|present| Arc::ptr_eq(present, &browser));
+                if !is_present || is_idle {
+                    if is_present {
+                        state.browser = None;
+                    }
+                    return;
+                }
+            }
+        });
+    }
+
+    /// What `work` does with the browser, which gets a second try if the browser has crashed meanwhile, maybe because of another page.
+    fn with_browser<T>(&self, work: impl Fn(&Browser) -> Result<T, String>) -> Result<T, String> {
+        {
+            let (browser, _use) = self.used()?;
+            let result = work(&browser);
+            if result.is_ok() || !browser.devtools.is_closed() {
+                return result;
+            }
+        }
+        let (browser, _use) = self.used()?;
+        work(&browser)
+    }
+
+    /// What `work` finds in a tab where the page begins to load. Without an agent browser it also gets the name of the browser.
+    fn in_tab<T>(
+        &self,
+        visit: &Visit,
+        work: impl Fn(Tab, Option<&str>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if let Some(settings) = visit.agent_browser {
+            let devtools = DevTools::over_socket(&(self.agent_browser)(settings)?)?;
+            let mut tab = Tab::in_agent_browser(&devtools)?;
+            go_to(&mut tab, visit.address)?;
+            return work(tab, None);
+        }
+        self.with_browser(|browser| {
+            let mut tab = Tab::opened(browser, visit.language)?;
+            go_to(&mut tab, visit.address)?;
+            work(tab, Some(&browser.name))
+        })
+    }
+
+    fn read(mut tab: Tab, name: Option<&str>, visit: &Visit) -> Result<Loaded, String> {
+        let &Visit { address, pages, .. } = visit;
+        let until = Instant::now() + PATIENCE;
+        let response = tab.response().clone();
+        if response.kind == PDF {
+            return files::pdf(address, name.unwrap_or_default());
+        }
+        // In the agent browser the user may be signed in, which a request without it would not show.
+        let name = name.filter(|_| pages <= 1);
+        let own_version = name.map(|name| {
+            let (address, name) = (address.to_owned(), name.to_owned());
+            std::thread::spawn(move || files::own_version(&address, &name))
+        });
+        let mut reading = Reading {
+            tab: &mut tab,
+            until,
+            notes: Vec::new(),
+        };
+        reading.settle();
+        let page = reading.tab.page();
+        reading.load_more(&page);
+        reading.scroll(&page);
+        let frames = reading.frames();
+        for frame in &frames {
+            reading.load_more(frame);
+        }
+        let about = "() => [location.href, document.title, (document.querySelector('link[rel~=alternate][type=\"text/markdown\"]') || {}).href || null]";
+        let about = reading.tab.script(&page, about, &[])?;
+        let mut sections = vec![reading.section(&page, Origin::Page)?];
+        for frame in &frames {
+            let origin = Origin::Frame(frame.address.clone());
+            match reading.section(frame, origin) {
+                Ok(section) => sections.push(section),
+                Err(reason) => reading.notes.push(format!(
+                    "the frame {} could not be read: {reason}",
+                    frame.address
+                )),
+            }
+        }
+        for number in 2..=pages {
+            if !reading.turn_to(number) {
+                let note = format!("the list has no page {number}, or no way to it was found");
+                reading.notes.push(note);
+                break;
+            }
+            let further = reading.section(&page, Origin::Further(number))?;
+            if sections
+                .iter()
+                .any(|section| section.found == further.found)
+            {
+                let note = format!("page {number} is the same as the one before");
+                reading.notes.push(note);
+                break;
+            }
+            sections.push(further);
+        }
+        let text = |at: usize| about[at].as_str().unwrap_or_default().to_owned();
+        let own_version = own_version
+            .and_then(|own| own.join().ok().flatten())
+            .or_else(|| {
+                let (named, name) = about[2].as_str().zip(name)?;
+                files::same_origin(named, &text(0)).then(|| files::own_version(named, name))?
+            });
+        Ok(Loaded {
+            address: text(0),
+            title: text(1),
+            status: response.status,
+            content: Content::Sections {
+                sections,
+                own_version,
+            },
+            notes: reading.notes,
+        })
+    }
+}
+
+/// Whether a browser shows files of this kind as a page.
+fn is_shown(kind: &str) -> bool {
+    kind.starts_with("text/")
+        || kind.starts_with("image/")
+        || ["html", "xml", "json", "javascript"]
+            .iter()
+            .any(|part| kind.contains(part))
+}
+
+/// Lets the page begin to load.
+fn go_to(tab: &mut Tab, address: &str) -> Result<(), String> {
+    if let Err(reason) = tab.go(address, PATIENCE) {
+        // Some websites drop a connection now and then.
+        if !DROPPED.contains(&reason.as_str()) {
+            return Err(reason);
+        }
+        tab.wait(Duration::from_secs(1));
+        tab.go(address, PATIENCE)?;
+    }
+    let kind = &tab.response().kind;
+    if kind.is_empty() || kind == PDF || is_shown(kind) {
+        Ok(())
+    } else {
+        Err(format!("it is a file ({kind}) and no page"))
+    }
+}
+
+impl WebPages for PageReader {
+    fn is_ready(&self) -> bool {
+        program().is_some()
+    }
+
+    fn load(&self, visit: &Visit) -> Result<Loaded, String> {
+        self.in_tab(visit, |tab, name| Self::read(tab, name, visit))
+    }
+
+    fn pictures(&self, visit: &Visit) -> Result<Pictures, String> {
+        self.in_tab(visit, |mut tab, _| {
+            if tab.response().kind == PDF {
+                return Err("a PDF file can only be read as text".into());
+            }
+            let mut reading = Reading {
+                tab: &mut tab,
+                until: Instant::now() + PATIENCE,
+                notes: Vec::new(),
+            };
+            reading.settle();
+            let page = reading.tab.page();
+            reading.load_more(&page);
+            reading.scroll(&page);
+            let about = "() => [location.href, document.title]";
+            let about = reading.tab.script(&page, about, &[])?;
+            let (parts, all) = reading.pictures()?;
+            let text = |at: usize| about[at].as_str().unwrap_or_default().to_owned();
+            Ok(Pictures {
+                address: text(0),
+                title: text(1),
+                parts,
+                all,
+            })
+        })
+    }
+}
+
+/// A page that is open.
+struct Use<'a>(&'a Shared);
+
+impl Drop for Use<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap();
+        state.open -= 1;
+        state.last_used = Some(Instant::now());
+        self.0.closed.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    use riggy_domain::reading::PART_HEIGHT;
+
+    use super::*;
+
+    const SHOP: &str = r#"<title>Shop</title><nav><a href="/a">First</a> <a href="/b">Second</a></nav>
+<main><h1>Things</h1><table><tr><th>Name</th><th>New</th></tr>
+<tr><td>Lamp</td><td><svg class="lucide lucide-check" width="18" height="18"><path d="M0 0h9v9z"/></svg></td></tr></table>
+<ul id="list"><li>Entry number 1 of a long list of things to buy</li></ul>
+<button onclick="more()">Mehr laden</button><div style="height: 2500px"></div>
+<iframe src="/frame" width="400" height="200"></iframe></main>
+<div style="position: fixed; bottom: 0">A bar that floats over the page</div>
+<script>let n = 1; async function more() { if (n < 3) { await fetch('/b'); n++; list.insertAdjacentHTML('beforeend', `<li>Entry number ${n} of a long list of things to buy</li>`); } }</script>"#;
+
+    /// The address of a small website.
+    fn website() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut lines = BufReader::new(&stream).lines();
+                    let first = lines.next()?.ok()?;
+                    while !lines.next()?.ok()?.is_empty() {}
+                    let path = first.split(' ').nth(1)?;
+                    let (status, kind, body) = match path {
+                        "/" => ("200 OK", "text/html", SHOP),
+                        "/frame" => ("200 OK", "text/html", "<p>Inside of the frame</p>"),
+                        "/b" => ("200 OK", "text/plain", "b"),
+                        "/file" => ("200 OK", "application/zip", "PK"),
+                        _ => ("404 Not Found", "text/html", "<p>Nothing here</p>"),
+                    };
+                    let size = body.len();
+                    write!(&stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n{body}").ok()
+                });
+            }
+        });
+        address
+    }
+
+    /// One test for everything, so that only one browser has to start. Computers without one have nothing to test.
+    #[test]
+    fn a_page_shows_everything_that_it_has() {
+        if program().is_none() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("riggy-pages-{}", std::process::id()));
+        let reader = PageReader::new(folder.clone(), Box::new(|_| Err("there is none".into())));
+        let website = website();
+        let visit = |address| Visit {
+            address,
+            pages: 1,
+            language: "de-DE",
+            agent_browser: None,
+        };
+        let loaded = reader.load(&visit(&website)).unwrap();
+        assert_eq!((&*loaded.title, loaded.status), ("Shop", 200));
+        assert_eq!(loaded.notes, ["loaded more of the list 2 times"]);
+        let Content::Sections { sections, .. } = loaded.content else {
+            panic!("it is no PDF file");
+        };
+        let [page, frame] = sections.as_slice() else {
+            panic!("there is one frame");
+        };
+        let text = &page.found.whole.content;
+        assert!(text.contains("Entry number 3"), "{text}");
+        assert!(
+            text.contains("| Lamp | ![picture](riggy-picture:0) |"),
+            "{text}"
+        );
+        assert_eq!(page.counts.pictures[0].text, "check");
+        assert_eq!(page.menus.top.len(), 2);
+        assert!(frame.found.whole.content.contains("Inside of the frame"));
+
+        let pictures = reader.pictures(&visit(&website)).unwrap();
+        assert_eq!(pictures.all, 2);
+        assert!(
+            pictures
+                .parts
+                .iter()
+                .all(|part| part.starts_with(b"\xff\xd8"))
+        );
+        const { assert!(PART_HEIGHT < 2500) };
+
+        let [nothing, file] = ["c", "file"].map(|path| format!("{website}/{path}"));
+        let missing = reader.load(&visit(&nothing)).unwrap();
+        assert_eq!(missing.status, 404);
+        let file = reader.load(&visit(&file));
+        assert!(file.unwrap_err().contains("application/zip"));
+        assert!(reader.load(&visit("http://127.0.0.1:1/")).is_err());
+        drop(reader);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

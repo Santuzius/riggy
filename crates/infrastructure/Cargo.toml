@@ -15,7 +15,9 @@ workspace = true
 riggy-domain.workspace = true
 # For checksums; ureq encrypts with it.
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
 cpal = "0.18"
+pdf-extract = "0.12"
 realfft = "3.5"
 ruzstd = "0.9"
 rustix = { version = "1", features = ["fs", "process"] }

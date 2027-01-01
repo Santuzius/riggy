@@ -38,6 +38,9 @@ echo "$server" >"$src/qwentts.version"
 for license in "$src/qwentts/LICENSE" "$src"/qwentts/*/LICENSE "$src"/qwentts/vendor/*/LICENSE; do
   [ ! -f "$license" ] || { echo "== ${license#"$src/"}"; cat "$license"; echo; }
 done >"$src/licenses/SPEECH-SERVER.txt"
+for license in crates/infrastructure/src/web_pages/scripts/libraries/*-LICENSE; do
+  echo "== $(basename "$license" -LICENSE)"; cat "$license"; echo
+done >"$src/licenses/PAGE-READER.txt"
 
 echo "== View"
 # The editor loads the extension while it exports. The one that is packed comes from the container.

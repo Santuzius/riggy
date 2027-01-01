@@ -420,6 +420,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [ ] Seen with a real agent in Zed
 		- [x] Each Riggy on its own (user, 2026-12-31; built by Codex): `riggy "OpenCode" show up`, `appear`, `show STATE` and `say` address one Riggy, also before its agent is connected. A click on a tray icon, "View" and "Click-through" in its menu count only for this Riggy; speech stays one switch for all.
 			- An agent's message still wakes its Riggy if "Wake up: With the first AI agent" is on, so one that was clicked away comes back when its agent next has something to say.
+		- [ ] To be investigated (user, 2027-01-01): OpenCode 2.7.0 hung in the middle of a task, at "Run Command", while it answered in a new thread. Its database says that the command had ended after 37 seconds without an error, and that it then never asked its model again. So its thread stopped, not the command, and not because of a usage limit. Riggy only noticed the silence, after 20 minutes.
 		- [ ] Handing over the whole present work: the main agent writes a full summary by rules that Riggy gives it, readable for every agent
 		- Other ways, not taken: Riggy starts the employees itself over ACP; it works, but nobody sees them. With Riggy between Zed and the main agent, employees could be [cards in its thread](https://github.com/zed-industries/zed/pull/66078), which is still behind Zed's switch `acp-beta`.
 	7. [x] A third Riggy for OpenCode (user, 2026-12-31): colour, voice, place on the desktop and tray icon as in 5.
@@ -446,26 +447,29 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	6. [x] `riggy search "WORDS"` shows the results on the command line.
 	7. [x] The user can search with the same SearXNG in the browser, so no second one in Docker is needed. Off by default, at the same address as with Docker, `http://localhost:8888`. Both have settings of their own: the page keeps the user's in the browser, and agents name their search engines with each search.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
-	1. [ ] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
+	1. [x] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
 	2. [ ] The same way for every page
-		1. [ ] The text as Markdown in parts (1/n), as now
-		2. [ ] With it the numbers: how much text and how many pictures are shown, how many are not, and where the rest is (menus, banners, collapsed parts, drawings, videos)
+		1. [x] The text as Markdown in parts (1/n), as now
+		2. [x] With it the numbers: how much text and how many pictures are shown, how many are not, and where the rest is (menus, banners, collapsed parts, drawings, videos)
 			- Example: in [this table](https://modelcontextprotocol.io/extensions/client-matrix) all 88 check marks are small icons. The text lacks them and looks complete all the same, so icons that stand alone in a table cell count too.
-		3. [ ] In doubt, the whole page as pictures, in parts like the text. Floating bars are hidden, and pictures that load late are waited for. A part has 1280 × 1900 pixels, which the present Claude and Codex models take without making them smaller, and costs about 3,100 tokens in Claude.
+		3. [x] In doubt, the whole page as pictures, in parts like the text. Floating bars are hidden, and pictures that load late are waited for. A part has 1280 × 1900 pixels, which the present Claude and Codex models take without making them smaller, and costs about 3,100 tokens in Claude.
 			- [x] Tried out with the table above: the check marks can be read
-		4. [ ] After a bot check the agent browser, and if only the user can help, `show_page`, as now
-			- [ ] To be tried out: pictures there too, although its window is minimised
-	3. [ ] The text marks where a picture is missing and in which part of the pictures it is, so that the agent does not have to look through all of them.
-	4. [ ] Each page is loaded once and kept for 10 minutes, unless the agent asks for it anew. So far every further part loads it again.
-	5. [ ] One pause per domain for all agents, also for `browser`: 1 second between two pages by default, adjustable in the settings. A plugin can ask for more; Geizhals stays at one page at a time.
+		4. [x] After a bot check the agent browser, and if only the user can help, `show_page`, as now
+			- [x] Frames and pictures work there too, tried with Vivaldi 8.3 in the invisible session
+			- [ ] To be tried out: a real bot check, and pictures while its window is minimised
+	3. [x] The text marks where a picture is missing and in which part of the pictures it is, so that the agent does not have to look through all of them.
+	4. [x] Each page is loaded once and kept for 10 minutes, unless the agent asks for it anew. As pictures it is loaded once more.
+	5. [ ] One pause per domain for all agents, also for `browser` (this is still missing): 1 second between two pages by default, adjustable in the settings. A plugin can ask for more; Geizhals stays at one page at a time.
 	6. [ ] Plugins for single domains
 		- [ ] `read_page` uses them by itself, without extra tools. Lists come as tables, together with the addresses of their filters. Geizhals and the 13 job portals become the first plugins.
 		- [ ] A plugin is a folder with a short description (domains, pause, what to wait for, click or leave out) and, if needed, JavaScript that runs only inside the page, so that it cannot reach the user's files. Own plugins lie in the settings folder.
-	7. [ ] The 28 options of `render_page` are gone through one by one (first list by OpenCode in `temp/2027-01-01_reader_options/`): what can happen by itself does, and what only a few pages need moves into plugins or to `browser`.
-	8. [ ] All notes and labels in English; some are still German ("Kopfleiste", "Seite 2").
+	7. [x] The 28 options of `render_page` are gone through one by one: what can happen by itself does, and what only a few pages need moves into plugins or to `browser`. Six are left.
+	8. [x] All notes and labels in English
 	9. [ ] The reader is written in Rust inside Riggy, without Node.js. The part that finds the text is JavaScript inside the page already; the rest replaces 3,800 lines of Python.
 		- [x] First a trial, before anything else of this step (by Codex, 2027-01-01): 318 lines of Rust read an endless list and a simple page exactly as the present reader does. It took twice as long, since it started all of Vivaldi for every page; so the browser has to stay open between pages. Codex expects 3,500 to 5,000 lines for everything. Not tried: frames of other websites, PDFs, the other test pages.
-		- [ ] The present reader stays in use until the new one reads all 17 pages at least as well. Riggy then no longer needs agent-web-renderer, which stays for computers without Riggy, such as those with Windows.
+		- [x] Built (2027-01-01), the part that works on the text by OpenCode: 74,264 comparisons with the original, all equal. All 17 test pages are read at least as completely as before, typically in 2 to 4 seconds; an endless list gives all 100 entries instead of 40, a PDF file that used to be refused opens, and all 88 check marks of the table above stand in the text.
+		- [ ] The browser without a window: on NixOS it comes with the package, elsewhere an installed Chrome, Chromium, Brave or Edge does it. Whoever has none of them has to be able to fetch it with a click, like SearXNG (step 14.4).
+		- [ ] As soon as the plugins (6) are there, Riggy no longer needs agent-web-renderer, which stays for computers without Riggy, such as those with Windows.
 	10. [ ] [`agent-browser`](https://github.com/vercel-labs/agent-browser) by Vercel clicks and types instead of Browser MCP: one program, without Node.js, extension and the click on "Allow"
 		- [ ] First a trial, since it has not been tried yet: Vivaldi, several agents at once, sign-ins and bot checks have to work as well as now. Otherwise Browser MCP stays.
 	11. [ ] The agents' own web tools can be switched off in the setup and the settings, so that only one tool per job is left: `WebSearch` and `WebFetch` [in Claude Code](https://code.claude.com/docs/en/permissions), `web_search` [in Codex](https://learn.chatgpt.com/docs/config-file/config-reference). Comes only after `search` and `read_page`, since until then agents would be left without a search.

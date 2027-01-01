@@ -9,4 +9,5 @@ pub mod processes;
 pub mod search_engines;
 pub mod sound;
 pub mod speech_server;
+pub mod web_pages;
 pub mod window_manager;

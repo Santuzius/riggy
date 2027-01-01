@@ -6,6 +6,7 @@ pub mod employees;
 mod fakes;
 mod presence;
 mod pronunciation;
+pub mod reading;
 mod riggy;
 pub mod search;
 mod sessions;

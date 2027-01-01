@@ -1,0 +1,29 @@
+// Opens what is folded, marks what nobody can see, and brings the insides of web components into the page, where the libraries look for text. Returns how many there were.
+() => {
+  for (const folded of document.querySelectorAll('details:not([open])')) folded.open = true;
+  const each = (root, work) => {
+    for (const element of root.querySelectorAll('*')) {
+      work(element);
+      if (element.shadowRoot) each(element.shadowRoot, work);
+    }
+  };
+  each(document, (element) => {
+    const style = getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden' || element.getAttribute('aria-hidden') === 'true') element.setAttribute('data-riggy-hidden', '');
+  });
+  let components = 0;
+  // Innermost first, as ordinary children of their host.
+  const flatten = (root) => {
+    for (const element of root.querySelectorAll('*')) {
+      if (!element.shadowRoot) continue;
+      flatten(element.shadowRoot);
+      const inside = document.createElement('div');
+      inside.setAttribute('data-riggy-component', element.tagName.toLowerCase());
+      inside.innerHTML = element.shadowRoot.innerHTML;
+      element.appendChild(inside);
+      components++;
+    }
+  };
+  flatten(document);
+  return components;
+}

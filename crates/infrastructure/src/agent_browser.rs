@@ -20,6 +20,13 @@ const DEVTOOLS: Duration = Duration::from_secs(10);
 
 pub struct RenderersBrowser;
 
+/// Starts the agent browser unless it runs, and returns the address of its DevTools.
+pub fn devtools_address(settings: &BrowserSettings) -> Result<String, String> {
+    let printed = run(settings, &[])?;
+    let address = websocket(&printed).map(Into::into);
+    address.ok_or_else(|| "agent-web-renderer names no address".into())
+}
+
 impl AgentBrowser for RenderersBrowser {
     fn while_marked(
         &self,

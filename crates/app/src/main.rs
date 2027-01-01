@@ -18,7 +18,7 @@ use riggy_inbound::mcp::relay::relay;
 use riggy_inbound::mcp::{delegating, library, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
-use riggy_infrastructure::agent_browser::RenderersBrowser;
+use riggy_infrastructure::agent_browser::{RenderersBrowser, devtools_address};
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
@@ -34,6 +34,8 @@ use riggy_infrastructure::search_engines::{SearchPack, SearchPage, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
+use riggy_infrastructure::web_pages::PageReader;
+use riggy_services::reading::Reader;
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
@@ -227,7 +229,25 @@ fn programs() -> Programs {
         Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
         Box::new(RenderersBrowser),
+        Arc::new(Reader::new(
+            Box::new(PageReader::new(
+                folders::runtime().join("reader"),
+                Box::new(devtools_address),
+            )),
+            language(),
+        )),
     )
+}
+
+/// The language of the desktop as websites understand it, such as `de-DE`.
+fn language() -> String {
+    let given = ["LC_ALL", "LC_MESSAGES", "LANG"];
+    let given = given.iter().find_map(|name| {
+        let value = std::env::var(name).ok()?;
+        let code = value.split(['.', '@']).next()?.replace('_', "-");
+        code.contains('-').then_some(code)
+    });
+    given.unwrap_or_else(|| "en-US".into())
 }
 
 /// SearXNG from the system, next to Riggy or in `PATH`, or else the one that Riggy fetches.

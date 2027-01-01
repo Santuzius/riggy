@@ -1,0 +1,176 @@
+//! Reading a web page: what a browser finds at an address, before a text for an agent is made of it.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::settings::BrowserSettings;
+
+/// How Riggy reads pages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReadingSettings {
+    /// How many seconds lie between two pages of the same website, whichever agents read them.
+    pub pause: u32,
+}
+
+impl Default for ReadingSettings {
+    fn default() -> Self {
+        Self { pause: 1 }
+    }
+}
+
+impl ReadingSettings {
+    pub fn pause(&self) -> Duration {
+        Duration::from_secs(self.pause.into())
+    }
+}
+
+/// One way of finding the text of a page, and what it has found.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extraction {
+    /// Markdown.
+    pub content: String,
+    pub error: Option<String>,
+}
+
+/// What the three ways have found on the same page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extractions {
+    pub defuddle: Extraction,
+    pub readability: Extraction,
+    pub whole: Extraction,
+    /// How many sidebars are missing in the whole page, since they were mostly links.
+    pub dropped_sidebars: usize,
+}
+
+/// A link, a button or a setting in a menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub text: String,
+    /// None for what is no link.
+    #[serde(default)]
+    pub address: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Menu {
+    pub label: String,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Menus {
+    /// The bar at the top of the page.
+    pub top: Vec<Entry>,
+    /// Those whose place in the text is marked with their number.
+    pub others: Vec<Menu>,
+}
+
+/// A picture whose place in the text is marked with its number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    /// What the page says about it; empty if it says nothing.
+    pub text: String,
+    /// How far down it is, in pixels from the top of the whole page.
+    pub top: u32,
+}
+
+/// How many letters stand where on the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Letters {
+    pub text: usize,
+    pub menus: usize,
+    pub footer: usize,
+    pub sidebars: usize,
+    /// Questions about cookies and other windows in front of the page.
+    pub banners: usize,
+    /// What the page shows only after a click, if at all.
+    pub hidden: usize,
+}
+
+/// What the text of a page cannot say.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Counts {
+    pub pictures: Vec<Picture>,
+    /// Small ones, which have no mark in the text.
+    pub symbols: usize,
+    pub videos: usize,
+    pub letters: Letters,
+}
+
+/// Where a section comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Origin {
+    /// The page itself.
+    Page,
+    /// Another page of the same list, by its number.
+    Further(u32),
+    /// A page within the page, by its address.
+    Frame(String),
+}
+
+/// A document that the browser has shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    pub origin: Origin,
+    pub found: Extractions,
+    pub menus: Menus,
+    pub counts: Counts,
+}
+
+/// Where to go, and how.
+#[derive(Clone, Copy, Debug)]
+pub struct Visit<'a> {
+    pub address: &'a str,
+    /// How many pages of the list that begins there.
+    pub pages: u32,
+    /// The language in which websites are asked to answer, such as `de-DE`.
+    pub language: &'a str,
+    /// Go there in the agent browser of these settings, with the sign-ins that the user has made there. Otherwise nobody can tell who reads.
+    pub agent_browser: Option<&'a BrowserSettings>,
+}
+
+/// What is at an address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loaded {
+    /// Where the browser has ended up.
+    pub address: String,
+    pub title: String,
+    /// The number with which the website has answered; 0 if there is none.
+    pub status: u16,
+    pub content: Content,
+    /// What was done to see everything, and what did not work.
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Content {
+    Sections {
+        sections: Vec<Section>,
+        /// The page as Markdown from the website itself.
+        own_version: Option<String>,
+    },
+    /// The pages of a PDF file as text.
+    Pdf(Vec<String>),
+}
+
+/// How large a part of a page is as a picture, in pixels. The present models of Claude and Codex take it without making it smaller.
+pub const PART_WIDTH: u32 = 1280;
+pub const PART_HEIGHT: u32 = 1900;
+
+/// A page as pictures, from the top down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pictures {
+    /// Where the browser has ended up.
+    pub address: String,
+    pub title: String,
+    /// JPEG files.
+    pub parts: Vec<Vec<u8>>,
+    /// How many parts the whole page has; more than there are here if it is very long.
+    pub all: u32,
+}

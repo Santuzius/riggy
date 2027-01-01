@@ -12,6 +12,7 @@ use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, Entered};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
+use crate::reading::{Loaded, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
 use crate::search::{Found, PageState, Query, SearchProgram};
 use crate::settings::{
@@ -161,6 +162,16 @@ pub trait AgentBrowser: Send + Sync {
 pub trait SearchEngines: Send + Sync {
     /// Asks all `engines` at once, by their keys. An error is the reason without a full stop. One that does not answer is no error.
     fn ask(&self, query: &Query, engines: &[&str]) -> Result<Found, String>;
+}
+
+/// What is on the web, as a browser shows it.
+pub trait WebPages: Send + Sync {
+    /// Whether this computer has a browser for it.
+    fn is_ready(&self) -> bool;
+    /// Loads the page with everything that belongs to it. An error is the reason without a full stop.
+    fn load(&self, visit: &Visit) -> Result<Loaded, String>;
+    /// How the page looks, loaded in the same way.
+    fn pictures(&self, visit: &Visit) -> Result<Pictures, String>;
 }
 
 /// The agents on this computer that have a command to enter an MCP server.

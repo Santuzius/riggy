@@ -9,6 +9,7 @@ pub mod look;
 pub mod messages;
 pub mod monitors;
 pub mod ports;
+pub mod reading;
 pub mod rules;
 pub mod screens;
 pub mod search;

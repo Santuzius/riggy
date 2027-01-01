@@ -1,1 +1,5 @@
-Read web pages with `render_page`, several at once with `render_pages`: it runs the page's scripts, loads the rest of long lists and returns Markdown. Read its `Note:` lines. It works invisibly and without the user's sign-ins; only after a bot check, or if you ask for it with `browser: "agent"`, it reads in the agent browser.
+Read web pages and PDF files with `read_page`. It works invisibly and without the user's sign-ins.
+
+- Read its notes: they say what the text lacks. `(picture 3)` in the text is a picture that you can see in part 3 with `as: "picture"`. If the text may be incomplete, look at the page that way too.
+- For a single fact in a long page use `find` instead of reading part after part.
+- Between two pages of one website Riggy waits a moment for all agents together, so ask for everything you need at once with `addresses`.

@@ -23,17 +23,33 @@ The server also tells the agent what to do, each part with a switch in the setti
 Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): tools that read pages or skills nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
-`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. The core passes on the tools of two other programs, which it starts when an agent asks for the tools, and adds one of its own. All agents share one agent-web-renderer:
+`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. Riggy reads pages itself. The core also passes on the tools of two other programs, which it starts when an agent asks for the tools. All agents share one agent-web-renderer:
 
 | Tools | From | Needs |
 |---|---|---|
-| `render_page`, `render_pages` and others for reading | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
+| `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge |
+| tools for single websites, such as `geizhals_list` and `ats_jobs`; without a browser for `read_page` also `render_page` and `render_pages` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
 | `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
 | `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
 
 Tools whose program is missing are not offered. The list comes at once, even while the programs still start, since the core keeps the tools they had the last time in `~/.cache/riggy`; if they have other ones now, the agent hears of it with `notifications/tools/list_changed`. To learn them, the core starts each program once as soon as the tools for web pages are switched on.
 
 Calls run side by side, so a slow page holds no other up. An agent waits at most 50 seconds for a call. What takes longer runs on, and the agent gets the result when it calls again with the same arguments; five minutes after it was ready, such a call starts anew. The core starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
+
+| `read_page` | |
+|---|---|
+| `address`, or `addresses` for up to 8 pages | a web page or a PDF file, `http://` or `https://`, or a key such as `L7` from an earlier text |
+| `part` | which part of the text (20,000 characters each) or of the pictures (1280 × 1900 pixels each) |
+| `as` | `text`, or `picture` for how the page looks |
+| `find` | only the lines with these words, or with what fits them as a regular expression, each with its heading |
+| `pages` | for a list that goes on on further pages: how many of them, up to 20 |
+| `anew` | load the page again although it is kept |
+
+- **What it does by itself:** it runs the page's scripts, scrolls to the end and presses "Load more" as long as that adds something, opens what is folded, reads frames, and turns menus into tables. If the website offers the page as Markdown, that is taken, unless much is missing in it.
+- **What the text lacks** is told in the notes before it: how many letters are left out and where they stand, and how many pictures there are. A picture leaves a mark such as `(picture 3: a map)` in the text, where 3 is the part of the page as pictures in which it can be seen. Symbols that stand alone in the cell of a table count too, with the name they have in the page's code, such as `check`.
+- **Kept for 10 minutes:** a page is loaded once for all its parts, and for all agents.
+- **Pause:** between two pages of the same website lies 1 second, whichever agents ask for them. Settings → Browser, or `pause` in `[reading]`.
+- **Who reads:** a browser without a window and with an empty profile, started with the first page and ended after 5 minutes without one. Each page gets a session of its own. Riggy talks to it over two pipes, so that no other program can reach it. If a website wants a proof that a human is there, the page is read in the agent browser, and if it asks there too, the agent is told to show it to the user. The next pages of this website go there at once.
 
 | `show_page` | |
 |---|---|

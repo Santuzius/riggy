@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::look::{AgentColours, Look};
+use crate::reading::ReadingSettings;
 use crate::rules::RulesSettings;
 use crate::screens::Scheme;
 use crate::search::SearchSettings;
@@ -28,6 +29,7 @@ pub struct Settings {
     pub rules: RulesSettings,
     pub skills: SkillSettings,
     pub search: SearchSettings,
+    pub reading: ReadingSettings,
     pub browser: BrowserSettings,
     pub view: ViewSettings,
     pub start: StartSettings,
