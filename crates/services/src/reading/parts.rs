@@ -54,7 +54,12 @@ fn last_break(chars: &[char], break_chars: &[char], start: usize, end: usize) ->
     None
 }
 
-/// The lines that match, each with the heading above it and, in a table, with the names of the columns. An invalid pattern is an error that names it.
+/// Whether a page of a PDF file or a frame begins here.
+fn is_marker(line: &str) -> bool {
+    line.starts_with(PAGE_MARKER) || line.starts_with(FRAME_MARKER)
+}
+
+/// The lines that match, each with the heading above it, the page of a PDF file or the frame it is in and, in a table, with the names of the columns. An invalid pattern is an error that names it.
 pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<String, String> {
     if pattern.is_empty() {
         return Ok(body.to_owned());
@@ -68,9 +73,7 @@ pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<Strin
     let lines: Vec<&str> = body.split('\n').collect();
     let mut keep = vec![false; lines.len()];
     for (index, line) in lines.iter().enumerate() {
-        if line.starts_with(PAGE_MARKER) || line.starts_with(FRAME_MARKER) {
-            keep[index] = true;
-        } else if expression.is_match(line) {
+        if !is_marker(line) && expression.is_match(line) {
             let start = index.saturating_sub(context);
             let end = index
                 .saturating_add(context)
@@ -88,11 +91,10 @@ pub fn matching_lines(body: &str, pattern: &str, context: usize) -> Result<Strin
                 keep[first] = true;
                 keep[first + 1] = true;
             }
-            for earlier in (0..index).rev() {
-                if lines[earlier].starts_with('#') {
-                    keep[earlier] = true;
-                    break;
-                }
+            let above = |fits: fn(&str) -> bool| (0..index).rev().find(|line| fits(lines[*line]));
+            let headings = [above(|line| line.starts_with('#')), above(is_marker)];
+            for heading in headings.into_iter().flatten() {
+                keep[heading] = true;
             }
         }
     }
@@ -182,10 +184,11 @@ mod tests {
     }
 
     #[test]
-    fn page_and_frame_markers_are_kept() {
-        let body = "text\n## Page 2\nmore\n## Frame x\nlast";
-        let kept = matching_lines(body, "text", 0).unwrap();
-        assert_eq!(kept, "text\n## Page 2\n…\n## Frame x");
+    fn a_line_comes_with_its_page_or_frame_and_no_others() {
+        let body = "text\n## Page 2\n### Part\nmore\n## Page 3\nnone\n## Frame x\nlast";
+        let kept = matching_lines(body, "more|last", 0).unwrap();
+        assert_eq!(kept, "## Page 2\n### Part\nmore\n…\n## Frame x\nlast");
+        assert_eq!(matching_lines(body, "nowhere", 0).unwrap(), "");
     }
 
     #[test]

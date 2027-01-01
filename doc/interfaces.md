@@ -40,7 +40,7 @@ Calls run side by side, so a slow page holds no other up. An agent waits at most
 | `address`, or `addresses` for up to 8 pages | a web page or a PDF file, `http://` or `https://`, or a key such as `L7` from an earlier text |
 | `part` | which part of the text (20,000 characters each) or of the pictures (1280 × 1900 pixels each) |
 | `as` | `text`, or `picture` for how the page looks |
-| `find` | only the lines with these words, or with what fits them as a regular expression, each with its heading and, in a table, the names of its columns; the footer of the page counts too |
+| `find` | only the lines with these words, or with what fits them as a regular expression, each with its heading, its page in a PDF file and, in a table, the names of its columns; the footer of the page counts too |
 | `pages` | for a list that goes on on further pages: how many of them, up to 20 |
 | `anew` | load the page again although it is kept |
 | `through_vpn` | `true` once the user has agreed that a page which blocks this computer is read through their VPNs |

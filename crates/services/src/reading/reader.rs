@@ -656,13 +656,7 @@ impl Page {
         let pattern = matching_lines(everything, words, 0);
         // Words such as "C++" are no pattern.
         let lines = pattern.or_else(|_| matching_lines(everything, &regex::escape(words), 0));
-        // Headings of frames and pages stand there in any case.
-        lines.ok().filter(|lines| {
-            let mut lines = lines.lines();
-            lines.any(|line| {
-                line != "…" && !line.starts_with("## Page ") && !line.starts_with("## Frame ")
-            })
-        })
+        lines.ok().filter(|lines| !lines.is_empty())
     }
 }
 
