@@ -83,6 +83,18 @@ The browser for reading uses a separate proxy setting for each page. In "Always"
 
 The agent browser's `vpn.rs` gives Chromium a name-based PAC script and resolver rules that block direct DNS for the same names. The launch's names and shared loopback SOCKS port are kept with the browser's DevTools address so a new core can resume listening for that browser. For every SOCKS connection the gate checks the local user and chooses the file from the current settings using the requested name and the launch's list. The chosen tunnel stays open for the connection. When the VPN setting is "Always", only an explicit named read can use the agent browser. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 
+## States
+
+| State | Set by | Riggy |
+|---|---|---|
+| Idle | Riggy, 30 seconds after `done`, `question` or `plan`, or without an agent | floats, looks around; a small tick, question mark or sheet stays in the corner of its hologram |
+| Speaking | Riggy, while sound plays | turns to the user; ring and ray follow the voice |
+| `working` | agent | "thinking" movements, a slideshow of code, diagrams and networks as hologram |
+| `waiting` | agent | shows a clock, then is idle with a small clock, then plays with itself |
+| `question` | agent | turns to the user and waits |
+| `plan` | agent | as with `question` |
+| `done` | agent | short nod, then as idle |
+
 ## Gaps left open on purpose
 
 Each gap is a trait or a manifest without unused code behind it:

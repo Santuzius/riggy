@@ -2,7 +2,7 @@
 
 For users, see the [README](../README.md). These pages are for working on Riggy:
 
-- [Plan](plan.md): what is being built, in which order, and what is done
+- [Plan](plan.md): what is open, in which order, and what has been decided
 - [Architecture](architecture.md): the processes, the layers and what each may use, the gaps left open for later
 - [Interfaces](interfaces.md): MCP tool, commands, files, socket
 - [Plugins](plugins.md): how single websites are read, and how to write a plugin

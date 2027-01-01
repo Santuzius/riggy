@@ -12,13 +12,13 @@
 
 ## Tests
 - A test comes with the behaviour it checks. Services are tested with fakes behind the ports, pronunciation with one table per language.
-- A test never needs the speech server, a graphics card, the network or the licensed room. Checks that do need them are described in the plan or in the page of their topic.
+- A test never needs the speech server, a graphics card, the network or the licensed room. Checks that do need them are described on the page of their topic.
 - Screenshots and window tests run in an invisible session, never on the user's desktop without asking.
 
 ## Commits
 - Work happens on `main`; one commit per logically separate change, and each commit builds.
 - `:gitmoji: Imperative summary` of about 50 characters, with a body only if the reason is not obvious. The subject describes the change itself, never a step of the plan. Codes: [gitmoji.dev](https://gitmoji.dev).
-- The step in the [plan](plan.md) is ticked in the same commit.
+- A finished point is removed from the [plan](plan.md) in the same commit; what lasts of it goes into its decisions or the other pages of `doc/`.
 
 ## Files
 - Models, textures and scenes in this repository must allow being passed on; their credits and license text are committed with them, in the same folder, and [LICENSING.md](../LICENSING.md) lists them. That file must not be called `LICENSE.md`, or GitHub no longer lists Riggy as AGPL. Anything else belongs in `assets/private/`, which git ignores.
