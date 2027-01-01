@@ -168,7 +168,7 @@ impl Bubble {
             .window_id(window)
             .done();
         if let Some(number) = u32::try_from(number).ok().filter(|&number| number > 0) {
-            self.manager.keep_as_mascot(number);
+            self.manager.keep_as_bubble(number);
             self.opened = Some(Opened {
                 number,
                 since: Instant::now(),

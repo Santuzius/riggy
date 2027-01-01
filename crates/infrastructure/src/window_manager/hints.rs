@@ -6,10 +6,11 @@ use std::time::Duration;
 use riggy_domain::screens::Area;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
-    ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, Gravity,
-    StackMode,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+    Gravity, PropMode, StackMode,
 };
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 use zbus::blocking::Connection as Bus;
 
 use super::scripts::KWinScript;
@@ -72,7 +73,7 @@ pub(super) fn bring_forward(x11: &RustConnection, screen: usize, window: u32) ->
     Ok(())
 }
 
-pub(super) fn set_hints(window: u32) -> Outcome<()> {
+pub(super) fn set_hints(window: u32, is_bubble: bool) -> Outcome<()> {
     const ADD: u32 = 1;
     const PROGRAM: u32 = 1;
     const ALL_DESKTOPS: u32 = 0xFFFF_FFFF;
@@ -95,7 +96,25 @@ pub(super) fn set_hints(window: u32) -> Outcome<()> {
         let message = ClientMessageEvent::new(32, window, kind, data);
         x11.send_event(false, root, to_manager(), message).map(drop)
     };
+    if is_bubble {
+        // Window managers keep notifications above windows that only stay in front, whichever of those was raised last.
+        let kind = atom(&x11, "_NET_WM_WINDOW_TYPE")?;
+        let notification = atom(&x11, "_NET_WM_WINDOW_TYPE_NOTIFICATION")?;
+        x11.change_property32(
+            PropMode::REPLACE,
+            window,
+            kind,
+            AtomEnum::ATOM,
+            &[notification],
+        )?;
+    }
     let state = atom(&x11, "_NET_WM_STATE")?;
+    if is_bubble {
+        // KWin looks at the new kind only when this changes, and Godot may have set it already.
+        const REMOVE: u32 = 0;
+        let above = atom(&x11, "_NET_WM_STATE_ABOVE")?;
+        send(state, [REMOVE, above, 0, PROGRAM, 0])?;
+    }
     for name in [
         "_NET_WM_STATE_ABOVE",
         "_NET_WM_STATE_SKIP_TASKBAR",

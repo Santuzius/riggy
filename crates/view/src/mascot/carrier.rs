@@ -150,6 +150,7 @@ mod tests {
 
     impl WindowManager for Places {
         fn keep_as_mascot(&self, _: u32) {}
+        fn keep_as_bubble(&self, _: u32) {}
         fn raise(&self, _: u32) {}
 
         fn place(&self, _: u32, area: Area) {

@@ -84,16 +84,26 @@ impl X11Desktop {
     }
 }
 
-impl WindowManager for X11Desktop {
-    fn keep_as_mascot(&self, window: u32) {
+impl X11Desktop {
+    fn keep(&self, window: u32, is_bubble: bool) {
         let script = self.scripts.join(format!("all-desktops-{window}.js"));
         std::thread::spawn(move || {
-            if let Err(err) = set_hints(window) {
+            if let Err(err) = set_hints(window, is_bubble) {
                 eprintln!("riggy-view: the window manager gets no hints: {err}");
             }
             // Only KWin offers this.
             let _ = show_on_all_desktops(&script);
         });
+    }
+}
+
+impl WindowManager for X11Desktop {
+    fn keep_as_mascot(&self, window: u32) {
+        self.keep(window, false);
+    }
+
+    fn keep_as_bubble(&self, window: u32) {
+        self.keep(window, true);
     }
 
     fn place(&self, window: u32, area: Area) {
