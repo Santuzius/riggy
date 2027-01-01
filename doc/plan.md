@@ -41,6 +41,7 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 	- [ ] Riggy accepts only parts with its own signature, and never an older version than the present one, except when the user goes back.
 - [ ] Skills from the address of a Git repository. Riggy shows the user the text of a new skill, keeps exactly this version and asks again when it changes.
 - [ ] Plugins for websites can be chosen one by one, for example only Geizhals (user, 2027-01-01)
+- [ ] PubMed: show NCBI's disclaimer and copyright notice, which its [rules for software](terms.md#search-engines) ask for
 - [ ] `CREDITS.md` and the About page complete: models, Godot, Rust crates, Qwen3-TTS, SearXNG, Python and what else is shipped
 - [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 - [ ] Review of the whole code (suggestion)
@@ -106,7 +107,7 @@ Search, pages and VPN:
 - **Engines with a warning** (user, 2027-01-01): Mojeek, Startpage, Yahoo, Google Scholar, Semantic Scholar and PubMed are off until the user switches them on, each with a note of [what speaks against it](interfaces.md#for-agents-search). The user also chooses the one way for each, directly or through one of their VPNs: that protects their address and gets around no block.
 - **No Brave:** it [hides most of its addresses from programs](https://github.com/searxng/searxng/issues/6967). It can come back if [SearXNG's answer](https://github.com/searxng/searxng/pull/7035) does.
 - **No Bing:** tried on 2027-01-01, three searches returned nothing on the topic, and [others report the same](https://github.com/searxng/searxng/issues/6937). It can come back if SearXNG finds an answer.
-- **Terms**, checked on 2027-01-01: Mojeek, Startpage and Yahoo do not allow programs or want to be asked first. The plugin for Recruitee uses an interface that is documented as needing a key. Google's `robots.txt` for the address SearXNG asks allows nearly nothing; it stays on, as in SearXNG itself.
+- **Terms** of the agents, search engines and VPN were read on 2027-01-01; what follows from them is in [Terms of use](terms.md). Google stays on although its terms are unclear, as in SearXNG itself.
 - **Plugins for websites** stay in [their own repository](https://github.com/Santuzius/riggy-plugins) and out of Riggy's releases, so that one can be removed for everybody if a website's owner wants that.
 - **Papers** need neither a plugin nor the [arXiv server](https://github.com/blazickjp/arxiv-mcp-server) used before (user, 2027-01-01): SearXNG finds them and keeps its engines up to date, and `read_page` reads them with their formulas as LaTeX. Of 372 saved calls of that server none was for citations, alerts or BibTeX; 38 read the LaTeX source, which Riggy does not replace. arXiv [allows one request every three seconds](https://info.arxiv.org/help/api/tou.html) for all computers of a user together, so the VPN must never be a way to ask more often.
 - **The browser for reading** comes straight from Google: it is not under a free licence, so Riggy does not pass it on. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so Riggy only links to it.
