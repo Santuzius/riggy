@@ -551,6 +551,12 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. How it changes while the browser runs is open, and the browser can outlive Riggy.
 	6. [ ] Later tools too, such as papers from arXiv
 	7. [x] Proton's free plan allows several connections at once: tried with three countries (2027-01-01).
+	8. [ ] Review of 19.1 to 19.4 by Codex (user, 2027-01-01): 12 findings, one of them about something that was never released. To be done before 5:
+		- [ ] "Always" without a file lets nothing out; now it falls back to the usual connection
+		- [ ] "Always" and a page in the user's own network: what it loads from the internet goes through a VPN or not at all
+		- [ ] Smaller ones: variables for exceptions from proxies, who listens before the password is told, rights of the files with the password, a limit for connections, and whether "too many requests" is remembered
+		- [ ] To be decided: whether a page that refuses on every way is tried in the agent browser
+		- Kept: a search engine that says "too many requests" is asked through the next VPN, since that was the reason for the VPN
 
 ## Late game
 
