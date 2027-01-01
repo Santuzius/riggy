@@ -8,7 +8,9 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Papers from arXiv** for agents, through the user's VPN too. It replaces the last Docker container of the web tools used before Riggy.
+1. [ ] **Papers from arXiv**: built as a plugin, since `read_page` reads papers already, with their formulas as LaTeX
+	- [ ] Published with the other plugins
+	- [ ] Once the next pre-release is installed: the container for arXiv ends, and the skill `sci-text-research` names Riggy's way instead
 2. [ ] **Virtual desktop**: `riggy-desktop`, off by default
 	- [ ] An agent starts programs with windows, clicks, types and looks at them without touching the user's screen.
 	- [ ] [`agent-kwin`](https://github.com/isac322/agent-kwin) behind it instead of an own one: a finished MCP server (MIT licence, one program of 5 MB), which needs KDE Plasma 6
@@ -118,6 +120,7 @@ Search, pages and VPN:
 - **No Bing:** tried on 2027-01-01, three searches returned nothing on the topic, and [others report the same](https://github.com/searxng/searxng/issues/6937). It can come back if SearXNG finds an answer.
 - **Terms**, checked on 2027-01-01: Mojeek, Startpage and Yahoo do not allow programs or want to be asked first. The plugin for Recruitee uses an interface that is documented as needing a key. Google's `robots.txt` for the address SearXNG asks allows nearly nothing; it stays on, as in SearXNG itself.
 - **Plugins for websites** stay in [their own repository](https://github.com/Santuzius/riggy-plugins) and out of Riggy's releases, so that one can be removed for everybody if a website's owner wants that.
+- **arXiv** needs no tool of its own, so it costs agents no context. It [allows one request every three seconds](https://info.arxiv.org/help/api/tou.html) for all computers of a user together, so the VPN must never be a way to ask more often.
 - **The browser for reading** comes straight from Google: it is not under a free licence, so Riggy does not pass it on. Vivaldi's [licence](https://vivaldi.com/privacy/vivaldi-end-user-license-agreement/) forbids distributing it, so Riggy only links to it.
 - **VPN:** a website with a sign-in gets one only if the user names it, and then always the same one, since a sign-in from another country can look like a stolen account. A website that only asks to slow down is waited for.
 
