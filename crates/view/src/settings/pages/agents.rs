@@ -83,7 +83,7 @@ fn waiting_codex(page: &mut Page) {
     let desk = page.desk();
     let mut press = page.button(
         "Codex waits without using tokens",
-        "As an employee, Codex stops after each task, and you write \"Work for Riggy\" to it again. With this command in its settings it waits for the next one by itself, for up to a day. Its thread looks busy meanwhile: press stop before you write to it",
+        "As an employee, Codex stops after each task, and you write \"Work for the Riggy Collective\" to it again. With this command in its settings it waits for the next one by itself, for up to a day. Its thread looks busy meanwhile: press stop before you write to it",
         "Enter it",
         move || {
             let mut desk = desk.borrow_mut();

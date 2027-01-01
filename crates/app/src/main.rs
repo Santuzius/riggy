@@ -71,7 +71,7 @@ fn main() -> ExitCode {
             text,
             language,
         }) => say(agent, text, language),
-        Ok(Invocation::Repeat) => repeat(),
+        Ok(Invocation::Repeat(agent)) => repeat(agent),
         Ok(Invocation::Show { agent, state }) => show(match agent {
             Some(agent) => Request::TryAs { agent, state },
             None => Request::Try(state),
@@ -340,9 +340,9 @@ fn show(request: Request) -> Outcome {
     Ok(())
 }
 
-fn repeat() -> Outcome {
+fn repeat(agent: Option<AgentProgram>) -> Outcome {
     let mut link = CoreSocket::connected(&folders::socket(), Client::Terminal)?;
-    command_line::repeat(&mut link)?;
+    command_line::repeat(&mut link, agent)?;
     Ok(())
 }
 

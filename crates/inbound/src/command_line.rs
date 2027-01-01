@@ -29,7 +29,8 @@ pub const USAGE: &str = r#"Usage:
                                        the same as say, with a text of its own if there is none
   riggy "AGENT" say "TEXT" [in LANGUAGE]
                                        wake and show that Riggy and speak with its voice
-  riggy wait for "AGENT"               wait until a task that this agent has handed to another one has ended, and print the report, for example: riggy wait for "Claude Code"
+  riggy "AGENT" repeat                 say again what this agent has said last, and show its state again
+  riggy wait for reports as "AGENT"    wait until a task that this agent has handed to another one has ended, and print the report, for example: riggy wait for reports as "Claude Code"
   riggy wait for tasks as "AGENT"      wait until this agent, which works for another one, has to ask for its next task
   riggy mcp                            MCP server (stdio) for an AI agent, with the voice
   riggy mcp --help                     what this server tells the agent
@@ -72,8 +73,8 @@ pub enum Invocation {
         text: String,
         language: Language,
     },
-    /// What an agent has said last, once more.
-    Repeat,
+    /// What this agent has said last, or any, once more.
+    Repeat(Option<AgentProgram>),
     Show {
         agent: Option<AgentProgram>,
         state: Option<AgentState>,
@@ -136,7 +137,11 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
             Some("appear") => appear(agent, args),
             Some("show") => show(args, Some(agent)),
             Some("say") => say(args, None, Some(agent)),
-            _ => Err(format!("after {}, use appear, show or say", agent.name())),
+            Some("repeat") => repeated(args, Some(agent)),
+            _ => Err(format!(
+                "after {}, use appear, show, say or repeat",
+                agent.name()
+            )),
         };
     }
     match first.as_deref() {
@@ -150,13 +155,20 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         Some("watch-browser") => Ok(Invocation::WatchBrowser),
         Some(HOLD_CODEX) => Ok(Invocation::HoldCodex),
         Some("say") => say(args, None, None),
-        Some("repeat") => match args.next() {
-            None => Ok(Invocation::Repeat),
-            Some(more) => Err(format!("{more:?} is too much: repeat takes nothing")),
-        },
+        Some("repeat") => repeated(args, None),
         Some("show") => show(args, None),
         Some("wait") => wait(args),
         Some(other) => Err(format!("unknown command {other:?}")),
+    }
+}
+
+fn repeated(
+    mut args: impl Iterator<Item = String>,
+    agent: Option<AgentProgram>,
+) -> Result<Invocation, String> {
+    match args.next() {
+        None => Ok(Invocation::Repeat(agent)),
+        Some(more) => Err(format!("{more:?} is too much: repeat takes nothing")),
     }
 }
 
@@ -190,15 +202,18 @@ fn search(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
 }
 
 fn wait(mut args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+    const NEEDS: &str =
+        "wait needs \"for reports as\" or \"for tasks as\" and the name of an agent";
     if args.next().as_deref() != Some("for") {
-        return Err("wait needs \"for\" and the name of an agent".into());
+        return Err(NEEDS.into());
     }
-    let agent = args.collect::<Vec<_>>().join(" ");
+    let wish = args.collect::<Vec<_>>().join(" ");
     // Employees have names of their own, such as "Codex 2".
-    if let Some(employee) = agent.strip_prefix("tasks as ") {
+    if let Some(employee) = wish.strip_prefix("tasks as ") {
         return Ok(Invocation::WaitForTasks(employee.into()));
     }
-    let known = AgentProgram::named(&agent).ok_or_else(|| {
+    let agent = wish.strip_prefix("reports as ").ok_or(NEEDS)?;
+    let known = AgentProgram::named(agent).ok_or_else(|| {
         let names = AgentProgram::ALL.map(AgentProgram::name).join(", ");
         format!("no agent is called {agent:?}. There are: {names}")
     })?;
@@ -299,9 +314,9 @@ pub fn speak_as(
     listen(link)
 }
 
-/// Has the core say again what an agent has said last, and returns once it has been played.
-pub fn repeat(link: &mut dyn CoreLink) -> Result<(), LinkClosed> {
-    link.send(&Request::Repeat)?;
+/// Has the core say again what this agent has said last, or any, and returns once it has been played.
+pub fn repeat(link: &mut dyn CoreLink, agent: Option<AgentProgram>) -> Result<(), LinkClosed> {
+    link.send(&Request::Repeat(agent))?;
     listen(link)
 }
 
@@ -419,8 +434,8 @@ mod tests {
     #[test]
     fn wait_takes_the_name_of_an_agent() {
         let claude = Ok(Invocation::WaitForReports("Claude Code".into()));
-        assert_eq!(parsed("riggy wait for claude code"), claude);
-        let quoted = ["riggy", "wait", "for", "Claude Code"].map(str::to_owned);
+        assert_eq!(parsed("riggy wait for reports as claude code"), claude);
+        let quoted = ["riggy", "wait", "for", "reports", "as", "Claude Code"].map(str::to_owned);
         assert_eq!(invocation(quoted), claude);
         let second = ["riggy", "wait", "for", "tasks", "as", "Codex 2"].map(str::to_owned);
         let tasks = Ok(Invocation::WaitForTasks("Codex 2".into()));
@@ -430,7 +445,9 @@ mod tests {
             "riggy wait for tasks",
             "riggy wait Codex",
             "riggy wait for",
-            "riggy wait for me",
+            "riggy wait for Codex",
+            "riggy wait for reports",
+            "riggy wait for reports as me",
         ] {
             assert!(parsed(wrong).is_err());
         }
@@ -566,6 +583,7 @@ mod tests {
                         })
                     );
                 }
+                assert_eq!(call(&["repeat"]), Ok(Invocation::Repeat(Some(agent))));
                 let say = Ok(Invocation::Say {
                     agent: Some(agent),
                     text: "Hallo".into(),
@@ -578,7 +596,7 @@ mod tests {
                 );
                 for wrong in [
                     &[][..],
-                    &["repeat"],
+                    &["repeat", "twice"],
                     &["appear", "now"],
                     &["show", "up", "now"],
                 ] {
@@ -591,7 +609,7 @@ mod tests {
 
     #[test]
     fn repeat_takes_nothing_else() {
-        assert_eq!(parsed("riggy repeat"), Ok(Invocation::Repeat));
+        assert_eq!(parsed("riggy repeat"), Ok(Invocation::Repeat(None)));
         assert!(parsed("riggy repeat twice").is_err());
     }
 

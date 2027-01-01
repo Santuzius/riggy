@@ -21,7 +21,7 @@ use zbus::blocking::Connection as Bus;
 
 pub use self::backstage::{Backstage, Stay};
 pub use self::focus::open_without_focus;
-use self::hints::{PLACING, bring_forward, place, set_hints, show_on_all_desktops};
+use self::hints::{PLACING, bring_forward, place, raise, set_hints, show_on_all_desktops};
 pub use self::light::KWinLight;
 pub use self::pointer::KWinPointer;
 use self::screens::{is_locked, screens};
@@ -101,6 +101,14 @@ impl WindowManager for X11Desktop {
             && let Err(err) = place(x11, *screen, kind, window, area)
         {
             eprintln!("riggy-view: the window stays where it is: {err}");
+        }
+    }
+
+    fn raise(&self, window: u32) {
+        if let Some((x11, screen)) = &self.messenger
+            && let Err(err) = raise(x11, *screen, window)
+        {
+            eprintln!("riggy-view: the window stays below others: {err}");
         }
     }
 

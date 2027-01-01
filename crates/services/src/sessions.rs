@@ -28,8 +28,8 @@ pub struct Sessions {
     /// Riggies called by name whose agents have not connected yet.
     called: BTreeSet<AgentProgram>,
     messages: u64,
-    /// The latest message of all, also if its agent has left.
-    last: Option<Last>,
+    /// The latest message of each agent by name, the newest last, also if the agent has left.
+    last: Vec<Last>,
 }
 
 /// What an agent has said last.
@@ -225,7 +225,8 @@ impl Sessions {
             state,
             text: text.into(),
         };
-        self.last = Some(Last {
+        self.last.retain(|last| last.session.name != session.name);
+        self.last.push(Last {
             session: session.clone(),
             language,
         });
@@ -237,9 +238,17 @@ impl Sessions {
         });
     }
 
-    /// Shows the latest message of all as if it were new, and returns it; none if no agent has said anything yet. When the agent said it does not change.
-    pub fn repeat(&mut self) -> Option<Last> {
-        let last = self.last.clone()?;
+    /// The latest message of the agents with this Riggy, or of all.
+    pub fn last(&self, program: Option<AgentProgram>) -> Option<&Last> {
+        let is_meant = |last: &&Last| {
+            program.is_none_or(|program| AgentProgram::for_name(&last.session.name) == program)
+        };
+        self.last.iter().rev().find(is_meant)
+    }
+
+    /// Shows [`Sessions::last`] as if it were new, and returns it; none if no such agent has said anything yet. When the agent said it does not change.
+    pub fn repeat(&mut self, program: Option<AgentProgram>) -> Option<Last> {
+        let last = self.last(program)?.clone();
         self.messages += 1;
         let mut agents = self.agents.iter();
         let connected = agents.position(|known| known.session.id == last.session.id);
@@ -613,7 +622,7 @@ mod tests {
         sessions.helped(&server, AgentState::Working, "Task 2");
         let shown = sessions.shown().unwrap();
         assert_eq!((shown.id, shown.text.as_str()), (AgentId(3), "Task 2"));
-        assert_ne!(sessions.repeat().unwrap().session.text, "Task 2");
+        assert_ne!(sessions.repeat(None).unwrap().session.text, "Task 2");
     }
 
     #[test]
@@ -650,7 +659,7 @@ mod tests {
         };
         assert_eq!(sessions.programs(), [second.clone(), known.clone()]);
         // Repeating even identical words renews only that program's bubble.
-        sessions.repeat().unwrap();
+        sessions.repeat(None).unwrap();
         let repeated = sessions.present().unwrap();
         assert_ne!(second.message, repeated.message);
         assert_eq!(sessions.programs(), [repeated.clone(), known.clone()]);
@@ -785,7 +794,7 @@ mod tests {
     #[test]
     fn the_last_message_can_be_repeated_even_if_its_agent_has_left() {
         let mut sessions = Sessions::default();
-        assert_eq!(sessions.repeat(), None);
+        assert_eq!(sessions.repeat(None), None);
         sessions.spoke(&agent(1, "Zed"), &message(AgentState::Working));
         sessions.spoke(&agent(2, "Codex"), &message(AgentState::Question));
         let said = sessions.agents[1].said;
@@ -796,16 +805,32 @@ mod tests {
         }
         assert_eq!(sessions.present().unwrap().session.name, "Zed");
         sessions.try_out(Some(AgentState::Plan));
-        let last = sessions.repeat().unwrap();
+        let last = sessions.repeat(None).unwrap();
         assert_eq!(last.session.text, "I am at question");
         assert_eq!(sessions.shown(), Some(last.session.clone()));
         assert_eq!(sessions.agents[1].said, said);
         sessions.left(AgentId(2));
         assert_eq!(sessions.present().unwrap().session.name, "Zed");
-        assert_eq!(sessions.repeat(), Some(last.clone()));
+        assert_eq!(sessions.repeat(None), Some(last.clone()));
         assert_eq!(sessions.shown(), Some(last.session));
         assert!(sessions.programs()[0].preview);
         assert_eq!(sessions.agents.len(), 1);
+    }
+
+    #[test]
+    fn each_riggy_can_repeat_its_own_agent() {
+        let mut sessions = Sessions::default();
+        sessions.spoke(&agent(1, "Zed"), &message(AgentState::Working));
+        sessions.spoke(&agent(2, "Codex"), &message(AgentState::Question));
+        sessions.spoke(&agent(2, "Codex"), &message(AgentState::Done));
+        let mut text = |program| Some(sessions.repeat(program)?.session.text);
+        assert_eq!(text(Some(AgentProgram::OpenCode)), None);
+        // The first Riggy speaks for every agent without one of its own.
+        let first = text(Some(AgentProgram::ClaudeCode));
+        assert_eq!(first.as_deref(), Some("I am at working"));
+        let codex = text(Some(AgentProgram::Codex));
+        assert_eq!(codex.as_deref(), Some("I am at done"));
+        assert_eq!(text(None), codex);
     }
 
     #[test]

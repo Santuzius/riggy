@@ -263,7 +263,7 @@ fn serve_terminal(
                 riggy.try_as(agent, state);
                 send(stream, &Event::Trying)?;
             }
-            Request::Repeat => follow(stream, riggy.repeat())?,
+            Request::Repeat(agent) => follow(stream, riggy.repeat(agent))?,
             Request::OpenSettings => {
                 riggy.open_settings();
                 send(stream, &Event::OpenSettings)?;

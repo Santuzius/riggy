@@ -81,6 +81,8 @@ pub struct Bubble {
     text_shown: Option<Spoken>,
     speaker: Option<String>,
     said: Option<Instant>,
+    /// The text is new, so its bubble has to come above the other Riggies.
+    is_new: bool,
     /// When the pointer was last on the bubble, which stays for the user then.
     held: Option<Instant>,
     /// The user may close the bubble, and has just closed the one with this text.
@@ -189,6 +191,7 @@ impl Bubble {
         self.speaker = speaker.map(str::to_owned);
         self.text_shown = Some(text);
         self.said = Some(Instant::now());
+        self.is_new = true;
     }
 
     /// The text does not count any more. It stays as long as the pointer is on it.
@@ -274,6 +277,10 @@ impl Bubble {
             moves.tell(!is_sized);
         }
         let shown = riggy.filter(|_| knows && reads);
+        if shown.is_some() && self.is_new {
+            self.is_new = false;
+            self.manager.raise(opened.number);
+        }
         let before = self.opacity;
         self.opacity = eased(before, f32::from(shown.is_some()), FADING, delta);
         if shown.is_none() && self.opacity < 0.01 {
@@ -380,7 +387,9 @@ impl Bubble {
     fn panel_size(&self, window: f32) -> Vector2 {
         let label = &self.text;
         let cross = self.cross_space();
-        let widest = window - 2.0 * self.margin.x - cross;
+        // The label breaks a line that fills its width exactly, and rounding must not break one either.
+        let spare = 2.0;
+        let widest = window - 2.0 * self.margin.x - cross - spare;
         let Some(font) = label.get_theme_font("font") else {
             return Vector2::new(window, 0.0);
         };
@@ -396,8 +405,7 @@ impl Bubble {
         let lines = (needed.y / line)
             .round()
             .clamp(1.0, label.get_max_lines_visible() as f32);
-        // A little more, so that rounding breaks no line.
-        let width = (needed.x.ceil() + 2.0).min(widest);
+        let width = needed.x.ceil().min(widest) + spare;
         let height = (lines * (line + between)).ceil();
         Vector2::new(width + cross, height) + self.margin * 2.0
     }

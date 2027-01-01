@@ -355,13 +355,13 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	52. [x] "Suggest a thinking level" on the page "Agents" has the same three choices as "Good moments to compact": "No", "Write it" (as before) and "Write and say it", where the agent mentions the level in the spoken text too.
 	53. [x] `riggy repeat` repeats the last text and state of an agent, also if that agent has left meanwhile.
 	54. [x] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` stays.
-	55. [ ] Before 0.17.0 (user, 2027-01-01), after step 19.8, so that two agents do not work on the same files:
-		- [ ] `riggy "Claude Code" repeat` says again what this agent has said last. The other commands with a name (`appear`, `show`, `say`) exist already.
-		- [ ] "Repeat" in the menu of each tray icon, for the agent of that icon
-		- [ ] The text bubble of one Riggy lies above all other Riggys
-		- [ ] The bubble is always as high as its text: the last line of "It's built and all checks pass. Now I'm trying the real download with a test Riggy." stood below it
-		- [ ] `riggy wait for reports as "Claude Code"` instead of `riggy wait for "Claude Code"`, like `riggy wait for tasks as`
-		- [ ] Messages while working are spoken at once. Tried with Claude Code and a stand-in for the model (2027-01-01): calls of one message run in their order, so a `speak` after a long command waits for it; in the mode "Auto", Claude Code also checks each `speak` first, and only when the whole message is written. So the instructions say that `speak` comes first in a message, and a rule in the settings of Claude Code that allows `speak` saves the check. `readOnlyHint` changes nothing.
+	55. [x] Before 0.17.0 (user, 2027-01-01), after step 19.8, so that two agents do not work on the same files:
+		- [x] `riggy "Claude Code" repeat` says again what this agent has said last. The other commands with a name (`appear`, `show`, `say`) exist already.
+		- [x] "Repeat" in the menu of each tray icon, for the agent of that icon
+		- [x] The text bubble of one Riggy lies above all other Riggys
+		- [x] The bubble is always as high as its text: the last line of "It's built and all checks pass. Now I'm trying the real download with a test Riggy." stood below it
+		- [x] `riggy wait for reports as "Claude Code"` instead of `riggy wait for "Claude Code"`, like `riggy wait for tasks as`
+		- [x] Messages while working are spoken at once. Tried with Claude Code and a stand-in for the model (2027-01-01): calls of one message run in their order, so a `speak` after a long command waits for it; in the mode "Auto", Claude Code also checks each `speak` first, and only when the whole message is written. So the instructions say that `speak` comes first in a message, and a rule in the settings of Claude Code that allows `speak` saves the check. `readOnlyHint` changes nothing.
 12. [x] **One toolbox with one setup**, first with Claude Code alone
 	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
 	2. [x] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working. Quitting Riggy ends the tools too.
@@ -445,7 +445,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Tested in the invisible Plasma session: all three at once, OpenCode with a delegated task, and leaving without disturbing the others
 	8. [ ] Only once for all: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
 	9. [ ] Tried out by the user in January 2027
-	10. [ ] "Work for the Riggy Collective" instead of "Work for Riggy" (user, 2027-01-01): every agent is a Riggy, the employer and the employees alike, as the many Bobs in the Bobiverse novels. Explained to the agents, on the page "Agents" and in the documents.
+	10. [x] "Work for the Riggy Collective" instead of "Work for Riggy" (user, 2027-01-01): every agent is a Riggy, the employer and the employees alike, as the many Bobs in the Bobiverse novels. Explained to the agents, on the page "Agents" and in the documents.
 	11. [ ] Google Antigravity as a fourth agent with a Riggy of its own (user, 2027-01-01), before the common window
 		- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
 		- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans); more by credits is only possible with a paid Google AI Pro or Ultra.

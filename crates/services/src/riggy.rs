@@ -831,17 +831,23 @@ impl Riggy {
         self.speak(Voice::Sample(agent), text, language, None)
     }
 
-    /// Says again what an agent has said last, and shows its state again. The receiver ends when the text has been played, or at once if the user can only read it.
-    pub fn repeat(&self) -> Result<Receiver<()>, Silence> {
+    /// Whether the agent of this Riggy has said something that [`Riggy::repeat`] can say now.
+    pub fn can_repeat(&self, program: AgentProgram) -> bool {
+        !self.is_asleep(program) && self.sessions.lock().unwrap().last(Some(program)).is_some()
+    }
+
+    /// Says again what an agent has said last, the one of this Riggy or any, and shows its state again. The receiver ends when the text has been played, or at once if the user can only read it.
+    pub fn repeat(&self, program: Option<AgentProgram>) -> Result<Receiver<()>, Silence> {
         {
             let sleep = self.sleep.lock().unwrap();
             let sessions = self.sessions.lock().unwrap();
-            if sleep.all_asleep(&sessions.existing()) {
+            let asked = program.map_or_else(|| sessions.existing(), |program| vec![program]);
+            if sleep.all_asleep(&asked) {
                 return Err(Silence::Asleep);
             }
         }
         let mut last = None;
-        self.change_sessions(|sessions| last = sessions.repeat());
+        self.change_sessions(|sessions| last = sessions.repeat(program));
         let Last { session, language } = last.ok_or(Silence::NothingYet)?;
         let (waiting, played) = mpsc::channel();
         match self.speak(
@@ -969,7 +975,7 @@ impl fmt::Display for Silence {
             Self::Off => f.write_str("Speech is switched off."),
             Self::NoVoice(reason) => write!(f, "Riggy has no voice: {reason}."),
             Self::NoWord => f.write_str("There is no word in the text."),
-            Self::NothingYet => f.write_str("No agent has said anything since Riggy was started."),
+            Self::NothingYet => f.write_str("Nothing has been said since Riggy was started."),
         }
     }
 }
@@ -1421,7 +1427,10 @@ mod tests {
         );
         assert_eq!(riggy.spoke(&codex(), message("Second")), Answer::Delivered);
         assert_eq!(
-            riggy.repeat().unwrap().recv_timeout(Duration::from_secs(5)),
+            riggy
+                .repeat(None)
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5)),
             Err(mpsc::RecvTimeoutError::Disconnected)
         );
         riggy
@@ -1601,7 +1610,7 @@ mod tests {
     #[test]
     fn the_last_message_is_spoken_and_shown_again() {
         let Scene { riggy, server, .. } = scene(false);
-        assert_eq!(riggy.repeat().unwrap_err(), Silence::NothingYet);
+        assert_eq!(riggy.repeat(None).unwrap_err(), Silence::NothingYet);
         let message = Message {
             language: Language::German,
             state: AgentState::Question,
@@ -1612,7 +1621,7 @@ mod tests {
         let played = riggy.say("Hi", Language::English).unwrap();
         assert!(played.recv().is_err());
         let events = riggy.view_joined();
-        assert!(riggy.repeat().unwrap().recv().is_err());
+        assert!(riggy.repeat(None).unwrap().recv().is_err());
         let said = server.said.lock().unwrap().last().cloned().unwrap();
         assert_eq!(
             (said.text.as_str(), said.language),
@@ -1632,12 +1641,12 @@ mod tests {
         riggy.change_settings(|settings| settings.speech.on = false);
         riggy.show(View::Window);
         events.try_iter().for_each(drop);
-        assert!(riggy.repeat().is_ok());
+        assert!(riggy.repeat(None).is_ok());
         assert_eq!(shown(&events), Some((AgentState::Question, false)));
         riggy.show(View::Off);
-        assert_eq!(riggy.repeat().unwrap_err(), Silence::Off);
+        assert_eq!(riggy.repeat(None).unwrap_err(), Silence::Off);
         riggy.fall_asleep();
-        assert_eq!(riggy.repeat().unwrap_err(), Silence::Asleep);
+        assert_eq!(riggy.repeat(None).unwrap_err(), Silence::Asleep);
     }
 
     #[test]
@@ -2051,7 +2060,7 @@ mod tests {
         riggy.change_settings(|settings| settings.speech.on = false);
         riggy.spoke(&codex(), message("Read this again"));
         riggy.left(codex().id);
-        assert!(riggy.repeat().is_ok());
+        assert!(riggy.repeat(None).is_ok());
     }
 
     #[test]

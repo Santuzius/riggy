@@ -7,6 +7,7 @@ use riggy_domain::screens::Area;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
     ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, Gravity,
+    StackMode,
 };
 use x11rb::rust_connection::RustConnection;
 use zbus::blocking::Connection as Bus;
@@ -41,6 +42,18 @@ pub(super) fn place(
     let [x, y, width, height] = numbers;
     let data = [STATIC_GRAVITY | ALL_VALUES | USER, x, y, width, height];
     let message = ClientMessageEvent::new(32, window, kind, data);
+    let root = x11.setup().roots[screen].root;
+    x11.send_event(false, root, to_manager(), message)?;
+    x11.flush()?;
+    Ok(())
+}
+
+pub(super) fn raise(x11: &RustConnection, screen: usize, window: u32) -> Outcome<()> {
+    /// As in [`bring_forward`].
+    const USER: u32 = 2;
+    let kind = atom(x11, "_NET_RESTACK_WINDOW")?;
+    let above = u32::from(StackMode::ABOVE);
+    let message = ClientMessageEvent::new(32, window, kind, [USER, 0, above, 0, 0]);
     let root = x11.setup().roots[screen].root;
     x11.send_event(false, root, to_manager(), message)?;
     x11.flush()?;

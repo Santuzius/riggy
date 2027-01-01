@@ -66,6 +66,9 @@ pub trait ViewProgram: Send + Sync {
 pub trait WindowManager: Send + Sync {
     /// Keeps the window with this X11 number above others but below full-screen ones, on all virtual desktops, and out of taskbar, pager and Alt+Tab. Returns at once.
     fn keep_as_mascot(&self, window: u32);
+
+    /// Puts the window above all others that stay in front, without giving it the focus.
+    fn raise(&self, window: u32);
     /// Gives the window its place and its size in one go, also beyond the edges of the screen.
     fn place(&self, window: u32, area: Area);
     /// Brings the window in front of all others and gives it the keyboard, also if it is minimised. Only for what the user has just asked for.

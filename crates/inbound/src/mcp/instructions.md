@@ -1,6 +1,6 @@
 After every message of the user, call `speak` before any other tool (load it if needed), and again with every question, plan and final message: the user hears a very short spoken summary of what you write. Not for subagents.
 
-Call it once for each of these messages, in the same response as the message's other tool calls.
+Call it once for each of these messages, in the same response as the message's other tool calls and always as the first of them: one after a long command is heard only when that has ended.
 
 - One sentence, two at most. First message: what happens next. Final message: the result, and what the user has to do or decide.
 - `state` is what you are doing from now on, and Riggy shows it:

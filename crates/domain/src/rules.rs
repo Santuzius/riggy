@@ -86,7 +86,7 @@ pub fn section(agent: AgentProgram, settings: &Settings, skills: &[Skill]) -> St
     if servers.delegating {
         let wish = match settings.agents.role(agent.name()) {
             Role::Employer => "wants you to hand work to another agent",
-            Role::Employee => "tells you to work for Riggy",
+            Role::Employee => "tells you to work for the Riggy Collective",
         };
         points.push(format!(
             "- If the user {wish}, use the MCP server `{}` and follow its instructions.",
@@ -189,7 +189,7 @@ mod tests {
         let codex = section(AgentProgram::Codex, &settings, &skills);
         assert!(codex.contains("`riggy-library`: `talk`, `jobs`.\n"));
         assert!(!codex.contains("# Talk"));
-        assert!(claude.contains("hand work") && codex.contains("work for Riggy"));
+        assert!(claude.contains("hand work") && codex.contains("work for the Riggy Collective"));
 
         settings.servers = crate::settings::Settings::fresh().servers;
         let nothing = section(AgentProgram::Codex, &settings, &skills);

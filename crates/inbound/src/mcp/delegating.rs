@@ -149,7 +149,7 @@ impl<'a> Delegating<'a> {
     }
 
     fn way_to_reports(&self) -> Option<String> {
-        self.way_to_wait(&quoted(&self.agent.caller().name))
+        self.way_to_wait(&format!("reports as {}", quoted(&self.agent.caller().name)))
     }
 
     /// How long a call of this agent waits. Who goes on in the background only looks.
@@ -209,7 +209,7 @@ impl<'a> Delegating<'a> {
                 "You have not reported on this task yet. If it is done, call `wait_for_task` again with your `report`.\n\n{}",
                 self.handed(&task)
             ),
-            Next::Nothing(idle) if idle >= longest => "There is no task for you now. Stop waiting and end your turn, since waiting would use up tokens. Tell the user to write \"Work for Riggy\" to you when you should do another one.".into(),
+            Next::Nothing(idle) if idle >= longest => "There is no task for you now. Stop waiting and end your turn, since waiting would use up tokens. Tell the user to write \"Work for the Riggy Collective\" to you when you should do another one.".into(),
             Next::Nothing(_) if way == Waiting::AtTheEnd => "No task yet. End your turn now: when a task comes, you go on by yourself, and until then nothing is used up. Tell the user in one short sentence that you wait, and that they have to press stop before they write to you.".into(),
             Next::Nothing(_) => {
                 let name = self.employees.name(caller.id).unwrap_or(caller.name);
@@ -281,7 +281,7 @@ impl<'a> Delegating<'a> {
                 && (employee.rests || employee.silence > ASLEEP)
         });
         if is_asleep {
-            " This employee does not wait for tasks at the moment: ask the user to write \"Work for Riggy\" to it."
+            " This employee does not wait for tasks at the moment: ask the user to write \"Work for the Riggy Collective\" to it."
         } else {
             ""
         }
@@ -306,7 +306,7 @@ impl<'a> Delegating<'a> {
     fn list(&self) -> String {
         let employees = self.employees.outlines();
         if employees.is_empty() {
-            return "No agent has registered as an employee. The user can start one, for example OpenCode or Codex, and write \"Work for Riggy\" to it.".into();
+            return "No agent has registered as an employee. The user can start one, for example OpenCode or Codex, and write \"Work for the Riggy Collective\" to it.".into();
         }
         let lines: Vec<_> = employees.iter().map(outlined).collect();
         lines.join("\n")
@@ -509,7 +509,7 @@ fn outlined(employee: &Outline) -> String {
         ),
         None if *waits || (!*rests && *silence <= ASLEEP) => "waits for a task".into(),
         None => {
-            "does not wait for tasks at the moment; the user has to write \"Work for Riggy\" to it"
+            "does not wait for tasks at the moment; the user has to write \"Work for the Riggy Collective\" to it"
                 .into()
         }
     };
@@ -640,7 +640,7 @@ mod tests {
         let (main, employee) = (server(1, "Claude Code"), server(2, "OpenCode"));
         let call = |server: &Delegating, tool, arguments| server.call(tool, &arguments).unwrap();
         let nobody = call(&main, "list_employees", json!({}));
-        assert!(said(&nobody).contains("Work for Riggy"));
+        assert!(said(&nobody).contains("Work for the Riggy Collective"));
         let asks = json!({ "model": "Flash", "folder": "/work" });
         let nothing = call(&employee, "wait_for_task", asks.clone());
         assert!(said(&nothing).starts_with(
@@ -654,7 +654,9 @@ mod tests {
         let task = json!({ "employee": "OpenCode", "task": "Count" });
         let sent = call(&main, "send_task", task);
         assert!(said(&sent).starts_with("Sent as task 1. The user has chosen the linear"));
-        assert!(said(&sent).contains("run `riggy wait for 'Claude Code'` in the background"));
+        assert!(
+            said(&sent).contains("run `riggy wait for reports as 'Claude Code'` in the background")
+        );
         let got = call(&employee, "wait_for_task", asks);
         assert!(
             said(&got)
@@ -662,7 +664,9 @@ mod tests {
         );
         let present = call(&main, "wait_for_reports", json!({}));
         assert!(said(&present).contains("works on task 1"));
-        assert!(said(&present).contains("Do not ask again: run `riggy wait for 'Claude"));
+        assert!(
+            said(&present).contains("Do not ask again: run `riggy wait for reports as 'Claude")
+        );
         call(&employee, "wait_for_task", json!({ "report": "Seven" }));
         // The command was stopped at the wrong moment, so the report is still there.
         let mut news = String::new();
@@ -691,7 +695,10 @@ mod tests {
             patience: Duration::ZERO,
             ..Delegating::new(agent, &present, &employees, servers(), &|| false)
         };
-        let greeting = (AgentState::Working, "I work for Riggy now.".to_owned());
+        let greeting = (
+            AgentState::Working,
+            "I work for the Riggy Collective now.".to_owned(),
+        );
         events.helped.lock().unwrap().push(greeting.clone());
         for _ in 0..2 {
             server.call("wait_for_task", &json!({})).unwrap();
@@ -759,7 +766,11 @@ mod tests {
             assert_eq!(after.contains("Stop waiting"), !is_held);
             assert_eq!(hold(&employees, &events, "a", || false), "");
             assert!(server.list().contains("does not wait for tasks"));
-            assert!(server.warning("Codex").contains("Work for Riggy"));
+            assert!(
+                server
+                    .warning("Codex")
+                    .contains("Work for the Riggy Collective")
+            );
             let last = events.helped.lock().unwrap().last().cloned();
             assert_eq!(last, Some((AgentState::Done, STOPS.into())));
         }

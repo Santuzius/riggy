@@ -366,6 +366,17 @@ impl ksni::Tray for RiggyTray {
         items.extend([
             MenuItem::Separator,
             switch("Speech", &settings, |s| &mut s.speech.on),
+            StandardItem {
+                label: "Repeat".into(),
+                icon_name: "media-playlist-repeat".into(),
+                enabled: self.riggy.can_repeat(self.program),
+                activate: Box::new(|tray: &mut Self| {
+                    // The user sees in the menu whether Riggy speaks.
+                    let _ = tray.riggy.repeat(Some(tray.program));
+                }),
+                ..Default::default()
+            }
+            .into(),
             MenuItem::Separator,
             submenu(
                 "View",
