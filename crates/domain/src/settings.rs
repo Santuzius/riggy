@@ -153,6 +153,9 @@ pub enum Change {
     Room(RoomSettings),
     Look(Look),
     Start(StartSettings),
+    Search(SearchSettings),
+    Reading(ReadingSettings),
+    Browser(BrowserSettings),
 }
 
 impl Change {
@@ -177,6 +180,9 @@ impl Change {
             Self::Room(room) => view.room = room,
             Self::Look(look) => view.look = look,
             Self::Start(start) => settings.start = start,
+            Self::Search(search) => settings.search = search,
+            Self::Reading(reading) => settings.reading = reading,
+            Self::Browser(browser) => settings.browser = browser,
         }
     }
 }
@@ -251,6 +257,9 @@ impl Settings {
             part(&view.room, &view_before.room, Change::Room),
             part(&view.look, &view_before.look, Change::Look),
             part(&self.start, &before.start, Change::Start),
+            part(&self.search, &before.search, Change::Search),
+            part(&self.reading, &before.reading, Change::Reading),
+            part(&self.browser, &before.browser, Change::Browser),
         ];
         let own = AgentProgram::ALL.into_iter().flat_map(|agent| {
             let voice = self.agent_voices.get(&agent);
@@ -1023,6 +1032,39 @@ mod tests {
         assert_eq!(present.view.shown, View::Off);
         assert_ne!(present.view.click_through, before.view.click_through);
         assert_eq!(now.changes_since(&now), []);
+    }
+
+    #[test]
+    fn every_part_of_the_settings_can_be_changed() {
+        let before = Settings::default();
+        let changed: [fn(&mut Settings); 13] = [
+            |s| s.set_up = !s.set_up,
+            |s| s.speech.on = !s.speech.on,
+            |s| {
+                s.agent_voices
+                    .insert(AgentProgram::ALL[0], VoiceSettings::default());
+            },
+            |s| s.servers.searching = !s.servers.searching,
+            |s| s.agents.instructions = !s.agents.instructions,
+            |s| s.search.updates = !s.search.updates,
+            |s| s.reading.pause += 1,
+            |s| s.browser.use_browser_mcp = !s.browser.use_browser_mcp,
+            |s| s.view.click_through = !s.view.click_through,
+            |s| s.view.shown = View::Off,
+            |s| s.view.mascot.size += 1,
+            |s| s.view.room.width += 1,
+            |s| s.start.at_login = !s.start.at_login,
+        ];
+        for change in changed {
+            let mut now = before.clone();
+            change(&mut now);
+            let mut present = before.clone();
+            for change in now.changes_since(&before) {
+                change.apply(&mut present);
+            }
+            assert_ne!(now, before);
+            assert_eq!(present, now);
+        }
     }
 
     #[test]
