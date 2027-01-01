@@ -3,8 +3,10 @@
 use std::collections::HashSet;
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{Fault, Found, Hit, Query, SearchSettings, Silent, known_name};
-use riggy_domain::vpn::{VpnSettings, VpnUse, Way, vpn_name};
+use riggy_domain::search::{
+    AskFailure, Fault, Found, Hit, Query, SearchSettings, Silent, known_name,
+};
+use riggy_domain::vpn::{NO_FILES_IN_ALWAYS, VpnSettings, VpnUse, Way, vpn_name};
 
 /// With fewer results the other engines are asked too.
 const FEW: usize = 5;
@@ -38,6 +40,10 @@ pub fn search(
         ));
     }
     let files = vpn.files();
+    let is_always = vpn.usage == VpnUse::Always;
+    if is_always && files.is_empty() {
+        return Err(Fault::Asked(NO_FILES_IN_ALWAYS.into()));
+    }
     if query.through_vpn && files.is_empty() {
         return Err(Fault::Asked(
             "The user has named no VPN in Riggy's settings.".into(),
@@ -57,6 +63,7 @@ pub fn search(
     let mut found = Found::default();
     // The VPNs that do not work, and why.
     let mut broken: Vec<(&str, String)> = Vec::new();
+    let mut busy = HashSet::new();
     for keys in [first, others] {
         let mut left = keys;
         for &way in &ways {
@@ -64,7 +71,7 @@ pub fn search(
                 break;
             }
             if let Way::Vpn(file) = way
-                && broken.iter().any(|(known, _)| *known == file)
+                && (busy.contains(file) || broken.iter().any(|(known, _)| *known == file))
             {
                 continue;
             }
@@ -78,7 +85,10 @@ pub fn search(
                         silent.any(|engine| engine.engine == key && may_help(way, engine))
                     });
                 }
-                (Err(reason), Way::Vpn(file)) => broken.push((file, reason)),
+                (Err(AskFailure::Busy), Way::Vpn(file)) => {
+                    busy.insert(file);
+                }
+                (Err(AskFailure::Other(reason)), Way::Vpn(file)) => broken.push((file, reason)),
                 // The second try must not cost the results of the first one.
                 (Err(_), Way::Direct) if !found.hits.is_empty() => break,
                 (Err(reason), Way::Direct) => {
@@ -93,8 +103,8 @@ pub fn search(
     if !found.hits.is_empty() {
         return Ok(found);
     }
-    let is_always = ways.first() != Some(&Way::Direct);
-    let Some(mut reason) = trouble(&found.silent, is_always, broken.len() == ways.len()) else {
+    let no_way = broken.len() + busy.len() == ways.len();
+    let Some(mut reason) = trouble(&found.silent, is_always, no_way) else {
         return Ok(found);
     };
     for (file, fault) in &broken {
@@ -103,7 +113,10 @@ pub fn search(
             vpn_name(file)
         );
     }
-    let has_asked = broken.len() < files.len();
+    if !busy.is_empty() {
+        reason += " Some VPN routes were unavailable while other searches were running.";
+    }
+    let has_asked = broken.len() + busy.len() < files.len();
     if is_always {
         reason += " The user wants Riggy to search only through a VPN.";
     } else if ways.len() > 1 && has_asked {
@@ -255,14 +268,14 @@ mod tests {
     /// Answers with what is prepared, and keeps what it was asked.
     #[derive(Default)]
     struct Fake {
-        answers: Mutex<Vec<Result<Found, String>>>,
+        answers: Mutex<Vec<Result<Found, AskFailure>>>,
         asked: Mutex<Vec<(Query, Vec<String>)>>,
         /// The files of the VPN that was used.
         vpns: Mutex<Vec<String>>,
     }
 
     impl Fake {
-        fn with(answers: impl IntoIterator<Item = Result<Found, String>>) -> Self {
+        fn with(answers: impl IntoIterator<Item = Result<Found, AskFailure>>) -> Self {
             let mut answers: Vec<_> = answers.into_iter().collect();
             answers.reverse();
             Self {
@@ -283,7 +296,7 @@ mod tests {
     }
 
     impl SearchEngines for Fake {
-        fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, String> {
+        fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, AskFailure> {
             if let Way::Vpn(file) = way {
                 self.vpns.lock().unwrap().push(file.into());
             }
@@ -330,6 +343,36 @@ mod tests {
     ];
 
     #[test]
+    fn always_without_files_sends_no_search() {
+        let fake = Fake::default();
+        let vpn = VpnSettings {
+            usage: VpnUse::Always,
+            files: vec![" ".into()],
+        };
+        assert_eq!(
+            search(&fake, &SearchSettings::default(), &vpn, &words("riggy")),
+            Err(Fault::Asked(NO_FILES_IN_ALWAYS.into()))
+        );
+        assert_eq!(fake.times(), 0);
+    }
+
+    #[test]
+    fn another_route_can_answer_while_the_search_program_waits_for_settings() {
+        let fake = Fake::with([
+            Ok(blocked("too many requests")),
+            Err(AskFailure::Busy),
+            Ok(pages(&FIVE)),
+        ]);
+        let vpn = VpnSettings {
+            usage: VpnUse::WhenBlocked,
+            files: vec!["us".into(), "nl".into()],
+        };
+        let found = search(&fake, &SearchSettings::default(), &vpn, &words("riggy")).unwrap();
+        assert_eq!(found, pages(&FIVE));
+        assert_eq!(*fake.vpns.lock().unwrap(), ["us", "nl"]);
+    }
+
+    #[test]
     fn the_other_engines_are_asked_only_when_the_first_find_little() {
         let enough = Fake::with([Ok(pages(&FIVE))]);
         assert_eq!(enough.searched(words("riggy")).unwrap().hits.len(), 5);
@@ -343,7 +386,10 @@ mod tests {
         assert_eq!(found, pages(&["https://a", "https://b"]));
         assert!(little.asked.lock().unwrap()[1].1.contains(&"mojeek".into()));
 
-        let half = Fake::with([Ok(pages(&["https://a"])), Err("gone".into())]);
+        let half = Fake::with([
+            Ok(pages(&["https://a"])),
+            Err(AskFailure::Other("gone".into())),
+        ]);
         assert_eq!(
             half.searched(words("riggy")).unwrap(),
             pages(&["https://a"])
@@ -485,7 +531,7 @@ mod tests {
         let fake = Fake::with([Ok(pages(&FIVE))]);
         searched(&fake, &always, &words("riggy")).unwrap();
         assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf"]);
-        let told = |answers: [Result<Found, String>; 2]| {
+        let told = |answers: [Result<Found, AskFailure>; 2]| {
             let fake = Fake::with(answers);
             let Err(Fault::Unanswered(reason)) = searched(&fake, &always, &words("riggy")) else {
                 panic!("nothing works");
@@ -493,10 +539,13 @@ mod tests {
             assert_eq!(fake.vpns.lock().unwrap().len(), fake.times());
             reason
         };
-        let reason = told([Err("expired".into()), Err("gone".into())]);
+        let reason = told([Err("expired".into()), Err(AskFailure::Other("gone".into()))]);
         assert!(reason.contains("\"a\" does not work: expired."), "{reason}");
         assert!(reason.contains("\"b\" does not work: gone."), "{reason}");
-        let reason = told([Ok(blocked("timeout")), Err("gone".into())]);
+        let reason = told([
+            Ok(blocked("timeout")),
+            Err(AskFailure::Other("gone".into())),
+        ]);
         assert!(reason.contains("DuckDuckGo (timeout)"), "{reason}");
         assert!(!reason.contains("minutes"), "{reason}");
     }

@@ -70,14 +70,16 @@ And those of the adapters:
 | `desktop/` | colours and programs of the desktop, autostart, the old KWin script |
 | `files/` | folders, settings and word list, skills and the rules section in the agents' files, the pack with the room |
 | `processes/` | child processes that end with Riggy, the view, the choice of the graphics card, the commands with which agents take in MCP servers, the programs behind the browser tools, the programs that started this one, the wish of others that Riggy ends |
-| `search_engines/` | `mod.rs` runs SearXNG while it is needed, `client.rs` asks it, `page.rs` opens it to the user's browser |
-| `vpn.rs` | connects Riggy's tools with the user's VPNs, and lets the browser in without a password |
+| `search_engines/` | `mod.rs` runs SearXNG and keeps its settings for searches already using it. A VPN search waits briefly for a process with the current proxy. `client.rs` asks it and `page.rs` opens it to the user's browser |
+| `vpn.rs` | keeps wireproxy alive while a tool uses it. Its local SOCKS gate checks the user, limits concurrent connections and authenticates with wireproxy for the browser |
 | `web_pages/` | `browser.rs` runs the browser that reads pages, `devtools.rs` talks to it or to the agent browser, `tab.rs` is one page in it, `loading.rs` makes the page show everything, `files.rs` reads PDF files and the Markdown of websites, `plugins.rs` knows how single websites want to be read ([plugins](plugins.md)). `scripts/` is the JavaScript that runs inside a page; in `scripts/libraries/` are Defuddle and Readability, which find the text |
 | `sound/` | loudspeakers, tempo, voice effects (`effects.rs`, made of the parts in `filters.rs`), loudness, other programs made quieter (`others/`) |
 | `download.rs` | files from the web, also those that were cut off |
 | `packs.rs` | the parts that are updated apart from Riggy: SearXNG and the plugins, which Riggy signs, and the browser for reading, which comes from Google |
 | `speech_server/` | `watch.rs` runs the server, `client.rs` asks it, `download.rs` gets the files that `model.rs` names |
 | `window_manager/` | the view's windows on X11 or Xwayland: start without focus, hints, bringing them to the front, screens, the colours around the mascot |
+
+The browser for reading uses a separate proxy setting for each page. In "Always", a near page gets a proxy with bypass rules for near destinations. If no VPN works, the proxy is an address that refuses everything. Refetches in `web_pages/files.rs` check the destination of every redirect. [Chromium proxy rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)
 
 ## Gaps left open on purpose
 

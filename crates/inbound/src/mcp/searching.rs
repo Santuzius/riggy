@@ -170,7 +170,7 @@ mod tests {
     use std::sync::Mutex;
 
     use riggy_domain::agent::AgentId;
-    use riggy_domain::search::{Hit, Silent};
+    use riggy_domain::search::{AskFailure, Hit, Silent};
     use riggy_domain::settings::Settings;
     use riggy_domain::vpn::Way;
 
@@ -183,7 +183,7 @@ mod tests {
     struct OnePage(Mutex<Vec<Query>>);
 
     impl SearchEngines for OnePage {
-        fn ask(&self, query: &Query, _: &[&str], _: Way<'_>) -> Result<Found, String> {
+        fn ask(&self, query: &Query, _: &[&str], _: Way<'_>) -> Result<Found, AskFailure> {
             self.0.lock().unwrap().push(query.clone());
             let hit = Hit {
                 title: "Riggy".into(),
@@ -252,8 +252,8 @@ mod tests {
     struct Silence;
 
     impl SearchEngines for Silence {
-        fn ask(&self, _: &Query, _: &[&str], _: Way<'_>) -> Result<Found, String> {
-            Err("it does not start".into())
+        fn ask(&self, _: &Query, _: &[&str], _: Way<'_>) -> Result<Found, AskFailure> {
+            Err(AskFailure::Other("it does not start".into()))
         }
     }
 
@@ -282,7 +282,7 @@ mod tests {
     struct Blocking;
 
     impl SearchEngines for Blocking {
-        fn ask(&self, query: &Query, _: &[&str], way: Way<'_>) -> Result<Found, String> {
+        fn ask(&self, query: &Query, _: &[&str], way: Way<'_>) -> Result<Found, AskFailure> {
             if way != Way::Direct {
                 return OnePage::default().ask(query, &[], way);
             }

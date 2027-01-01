@@ -27,7 +27,10 @@ pub fn page(desk: SharedDesk) -> Page {
         &USES,
         |s| &mut s.vpn.usage,
     );
-    page.only_while(|desk| !desk.settings().vpn.files().is_empty());
+    page.only_while(|desk| {
+        let vpn = &desk.settings().vpn;
+        vpn.usage == VpnUse::Always || !vpn.files().is_empty()
+    });
 
     page.group("WireGuard files");
     page.add(&label(

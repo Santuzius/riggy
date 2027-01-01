@@ -162,8 +162,18 @@ pub struct Visit<'a> {
     pub agent_browser: Option<&'a BrowserSettings>,
     /// How the website is reached. The agent browser goes there directly in any case, since a sign-in from elsewhere can look like a stolen account.
     pub way: Way<'a>,
+    /// A local page in Always mode. Public destinations use one of these VPNs or stay unreachable.
+    pub local_vpns: Option<&'a [&'a str]>,
     /// Whether a page with this title only asks for a human. Some let the agent browser through after a while.
     pub is_check: fn(&str) -> bool,
+}
+
+/// The status of a website that wants the reader to slow down.
+pub const TOO_MANY: u16 = 429;
+
+/// Whether the website refused this reader.
+pub fn is_refusal(status: u16) -> bool {
+    matches!(status, 403 | 451)
 }
 
 /// Why nothing was loaded. The reasons have no full stop.
@@ -173,6 +183,10 @@ pub enum Failure {
     Vpn(String),
     /// The website does not answer or drops the connection, as some do with computers that they block.
     Silent(String),
+    /// The website refused the request without a readable page.
+    Refused(u16),
+    /// A website returned HTTP 429 before its content could be read.
+    TooOften,
     Other(String),
 }
 

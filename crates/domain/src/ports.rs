@@ -16,7 +16,7 @@ use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
 use crate::reading::{Failure, Loaded, Manners, Pictures, Visit};
 use crate::screens::{Area, Surroundings};
-use crate::search::{Found, PageState, Query};
+use crate::search::{AskFailure, Found, PageState, Query};
 use crate::settings::{
     BrowserSettings, Dimming, Settings, SpeechSettings, Stage, VoiceModel, WordChange, Words,
 };
@@ -170,7 +170,7 @@ pub trait AgentBrowser: Send + Sync {
 /// The search engines of the web.
 pub trait SearchEngines: Send + Sync {
     /// Asks all `engines` at once, by their keys. An error is the reason without a full stop. One that does not answer is no error.
-    fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, String>;
+    fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, AskFailure>;
 }
 
 /// What is on the web, as a browser shows it.

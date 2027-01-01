@@ -9,16 +9,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{ENGINES, Found, Query};
+use riggy_domain::search::{AskFailure, ENGINES, Found, Query};
 use riggy_domain::vpn::Way;
 use serde_json::json;
 
 pub use self::page::SearchPage;
-use crate::files::{folders, replace};
+use crate::files::{folders, private_folder, replace_private};
 use crate::packs::{Origin, Pack, Release, Source};
 use crate::processes::child::bound_child;
 use crate::vpn::{Vpns, secret};
@@ -30,6 +31,8 @@ const PROGRAM: &str = "searxng-run";
 /// How long SearXNG may take until it listens. It needs a second, but a slow disk much more.
 const START_LIMIT: Duration = Duration::from_secs(30);
 const START_WATCH: Duration = Duration::from_millis(50);
+/// How long a search waits for other searches to finish before it tries another VPN.
+const CHANGE_WAIT: Duration = Duration::from_secs(2);
 /// It ends when nobody has searched for this long.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
@@ -66,7 +69,13 @@ pub struct SearxNg {
     idle: Duration,
     /// Whether the user searches with it too.
     in_browser: AtomicBool,
-    running: Arc<Mutex<Option<Running>>>,
+    shared: Arc<Shared>,
+}
+
+#[derive(Default)]
+struct Shared {
+    running: Mutex<Option<Running>>,
+    finished: Condvar,
 }
 
 /// SearXNG while it runs.
@@ -79,7 +88,7 @@ struct Running {
     /// How many searches wait for an answer.
     open: usize,
     /// Its thread ends it as soon as this is gone.
-    _end: Sender<()>,
+    thread: Option<(Sender<()>, JoinHandle<()>)>,
 }
 
 /// For an agent, which passes it on to the user.
@@ -100,7 +109,7 @@ impl SearxNg {
             log,
             idle: IDLE,
             in_browser: AtomicBool::new(false),
-            running: Arc::default(),
+            shared: Arc::default(),
         }
     }
 
@@ -108,36 +117,61 @@ impl SearxNg {
         socket(&self.folder)
     }
 
-    /// Sees to it that SearXNG runs and stays for this search. Others that come meanwhile wait until it is ready.
-    fn used(&self) -> Result<Use<'_>, String> {
-        let mut running = self.running.lock().unwrap();
-        let program = (self.program)().ok_or(MISSING)?;
+    /// Sees to it that SearXNG runs and stays for this search.
+    fn used(&self) -> Result<Use<'_>, AskFailure> {
+        self.used_with(None, CHANGE_WAIT)
+    }
+
+    /// The alias must name both the file and its current proxy in the generation held by the search.
+    fn used_with(
+        &self,
+        vpn: Option<(&Path, &str)>,
+        patience: Duration,
+    ) -> Result<Use<'_>, AskFailure> {
+        let until = Instant::now() + patience;
+        let mut running = self.shared.running.lock().unwrap();
+        let number = |vpns: &[(PathBuf, String)]| {
+            vpn.and_then(|(file, proxy)| {
+                vpns.iter()
+                    .position(|(known, address)| known == file && address == proxy)
+            })
+        };
+        while let Some(active) = running.as_mut().filter(|r| r.open > 0) {
+            let alias = number(&active.vpns);
+            if vpn.is_none() || alias.is_some() {
+                active.open += 1;
+                return Ok(Use {
+                    shared: &self.shared,
+                    alias,
+                });
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(AskFailure::Busy);
+            }
+            (running, _) = self.shared.finished.wait_timeout(running, left).unwrap();
+        }
+
+        let program = (self.program)().ok_or_else(|| AskFailure::Other(MISSING.into()))?;
         let in_browser = self.in_browser.load(Ordering::Relaxed);
         let vpns = self.vpns.addresses();
-        // A new version, or other settings, wait until no search needs the old ones any more.
-        let is_old = |running: &Running| {
-            let is_same = running.program == program
-                && running.in_browser == in_browser
-                && running.vpns == vpns;
-            !is_same && running.open == 0
+        let alias = number(&vpns);
+        if vpn.is_some() && alias.is_none() {
+            return Err(AskFailure::Busy);
+        }
+        let is_old = |active: &Running| {
+            active.program != program || active.in_browser != in_browser || active.vpns != vpns
         };
-        // Nothing listens any more if it has crashed.
         if running.as_ref().is_none_or(is_old) || UnixStream::connect(self.socket()).is_err() {
             *running = None;
             *running = Some(self.started(program, in_browser, vpns)?);
         }
-        if let Some(running) = running.as_mut() {
-            running.open += 1;
-        }
-        Ok(Use(&self.running))
-    }
-
-    /// The number that SearXNG knows the VPN of this file by.
-    fn number(&self, file: &str) -> Option<usize> {
-        let file = folders::in_home(file.trim());
-        let running = self.running.lock().unwrap();
-        let mut vpns = running.as_ref()?.vpns.iter();
-        vpns.position(|(known, _)| *known == file)
+        let active = running.as_mut().unwrap();
+        active.open += 1;
+        Ok(Use {
+            shared: &self.shared,
+            alias,
+        })
     }
 
     fn started(
@@ -150,9 +184,9 @@ impl SearxNg {
         let mut command = command(&program, in_browser, &vpns, &self.folder, &self.log)?;
         let (sender, ready) = mpsc::channel();
         let (end, ended) = mpsc::channel::<()>();
-        let (socket, running, idle) = (self.socket(), self.running.clone(), self.idle);
+        let (socket, shared, idle) = (self.socket(), Arc::downgrade(&self.shared), self.idle);
         // The program ends with the thread that has started it, so that one waits for its end.
-        std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             let mut child = match start(&mut command, &socket) {
                 Ok(child) => child,
                 Err(reason) => {
@@ -163,10 +197,19 @@ impl SearxNg {
             let _ = sender.send(Ok(()));
             // Until it is replaced or nobody needs it any more.
             while ended.recv_timeout(idle / 10) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let mut running = running.lock().unwrap();
+                let Some(shared) = shared.upgrade() else {
+                    break;
+                };
+                // Whoever holds the lock may already be waiting for this thread.
+                let Ok(mut running) = shared.running.try_lock() else {
+                    continue;
+                };
                 let is_idle = |r: &Running| r.open == 0 && r.last_used.elapsed() >= idle;
                 if running.as_ref().is_some_and(is_idle) {
+                    let _ = child.kill();
+                    let _ = child.wait();
                     *running = None;
+                    return;
                 }
             }
             let _ = child.kill();
@@ -179,22 +222,22 @@ impl SearxNg {
             vpns,
             last_used: Instant::now(),
             open: 0,
-            _end: end,
+            thread: Some((end, thread)),
         })
     }
 }
 
 impl SearchEngines for SearxNg {
-    fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, String> {
+    fn ask(&self, query: &Query, engines: &[&str], way: Way<'_>) -> Result<Found, AskFailure> {
         let Way::Vpn(file) = way else {
             let _use = self.used()?;
-            return client::ask(&self.socket(), query, engines);
+            return Ok(client::ask(&self.socket(), query, engines)?);
         };
         // First the VPN, since SearXNG has to know where it is.
-        let _vpn = self.vpns.used(file)?;
-        let _use = self.used()?;
-        let vpn = self.number(file);
-        let vpn = vpn.ok_or("other searches are still running without it")?;
+        let vpn = self.vpns.used(file)?;
+        let path = folders::in_home(file.trim());
+        let search = self.used_with(Some((&path, &vpn.address())), CHANGE_WAIT)?;
+        let vpn = search.alias.ok_or(AskFailure::Busy)?;
         let engines: Vec<_> = engines.iter().map(|key| through_vpn(key, vpn)).collect();
         let engines: Vec<_> = engines.iter().map(String::as_str).collect();
         let mut found = client::ask(&self.socket(), query, &engines)?;
@@ -207,14 +250,31 @@ impl SearchEngines for SearxNg {
     }
 }
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some((end, thread)) = self.thread.take() {
+            drop(end);
+            if thread.thread().id() != std::thread::current().id() {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
 /// A search that waits for its answer.
-struct Use<'a>(&'a Mutex<Option<Running>>);
+struct Use<'a> {
+    shared: &'a Shared,
+    alias: Option<usize>,
+}
 
 impl Drop for Use<'_> {
     fn drop(&mut self) {
-        if let Some(running) = self.0.lock().unwrap().as_mut() {
-            running.open = running.open.saturating_sub(1);
+        if let Some(running) = self.shared.running.lock().unwrap().as_mut() {
+            running.open -= 1;
             running.last_used = Instant::now();
+            if running.open == 0 {
+                self.shared.finished.notify_all();
+            }
         }
     }
 }
@@ -244,15 +304,18 @@ fn command(
     let fault = |err: std::io::Error| err.to_string();
     let settings = folder.join("searxng.json");
     // Nothing else may have written a log yet.
-    for folder in [Some(folder), log.parent()].into_iter().flatten() {
-        std::fs::create_dir_all(folder).map_err(fault)?;
+    private_folder(folder).map_err(fault)?;
+    if let Some(parent) = log.parent() {
+        std::fs::create_dir_all(parent).map_err(fault)?;
     }
     // JSON is YAML too.
-    replace(&settings, &settings_text(in_browser, vpns)?).map_err(fault)?;
+    replace_private(&settings, &settings_text(in_browser, vpns)?).map_err(fault)?;
     let _ = std::fs::remove_file(socket(folder));
     let log = File::create(log).map_err(fault)?;
     let mut command = Command::new(program);
     command
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env("SEARXNG_SETTINGS_PATH", &settings)
         .env(
             "SEARXNG_BIND_ADDRESS",
@@ -404,7 +467,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
             folder,
             idle: IDLE,
             in_browser: AtomicBool::new(false),
-            running: Arc::default(),
+            shared: Arc::default(),
         }
     }
 
@@ -436,7 +499,7 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
                 assert_eq!(hits[0].date.as_deref(), Some("2026-12-31"));
                 assert_eq!(silent[0].reason, "CAPTCHA");
             }
-            assert!(searxng.running.lock().unwrap().is_some());
+            assert!(searxng.shared.running.lock().unwrap().is_some());
             let until = Instant::now() + Duration::from_secs(10);
             while UnixStream::connect(searxng.socket()).is_ok() {
                 assert!(Instant::now() < until, "it does not end");
@@ -466,10 +529,89 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
             assert_eq!(found.hits[0].excerpt, asked);
         }
         let missing = searxng.folder.join("missing.conf");
-        let reason = ask(&missing).unwrap_err();
+        let reason = ask(&missing).unwrap_err().to_string();
         assert!(reason.contains("does not exist"), "{reason}");
-        *searxng.running.lock().unwrap() = None;
+        *searxng.shared.running.lock().unwrap() = None;
         std::fs::remove_dir_all(&searxng.folder).unwrap();
+    }
+
+    #[test]
+    fn a_new_vpn_waits_for_a_search_generation_that_knows_its_proxy() {
+        let searxng = searxng("vpn-add", Some("exec python3 \"${0%/*}/fake.py\""));
+        if Command::new("python3").arg("--version").output().is_err() {
+            return;
+        }
+        let old = searxng.used().unwrap();
+        let path = searxng.folder.join("a.conf");
+        std::fs::write(&path, WHOLE).unwrap();
+        let vpn = searxng.vpns.used(path.to_str().unwrap()).unwrap();
+        let proxy = vpn.address();
+        let wanted = Some((path.as_path(), proxy.as_str()));
+        let held = Duration::from_millis(80);
+        let since = Instant::now();
+        assert!(matches!(
+            searxng.used_with(wanted, held),
+            Err(AskFailure::Busy)
+        ));
+        assert!(since.elapsed() >= held);
+        let (start, started) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let search = scope.spawn(|| {
+                start.send(()).unwrap();
+                let used = searxng.used_with(wanted, CHANGE_WAIT).unwrap();
+                assert_eq!(used.alias, Some(0));
+            });
+            started.recv_timeout(CHANGE_WAIT).unwrap();
+            drop(old);
+            search.join().unwrap();
+        });
+        let ask = searxng
+            .ask(&query(), &["duckduckgo"], Way::Vpn(path.to_str().unwrap()))
+            .unwrap();
+        assert_eq!(ask.hits[0].excerpt, "duckduckgo through vpn 0,riggy nobody");
+        let old = searxng.used_with(wanted, CHANGE_WAIT).unwrap();
+        let wrong = Some((path.as_path(), "socks5h://127.0.0.1:1"));
+        assert!(matches!(
+            searxng.used_with(wrong, held),
+            Err(AskFailure::Busy)
+        ));
+        drop(old);
+        drop(vpn);
+        *searxng.shared.running.lock().unwrap() = None;
+        drop(searxng.vpns);
+        std::fs::remove_dir_all(searxng.folder).unwrap();
+    }
+
+    #[test]
+    fn child_proxy_bypasses_are_removed_and_settings_are_private() {
+        let searxng = searxng("search-env", None);
+        let program = command(
+            Path::new("searxng-run"),
+            false,
+            &[],
+            &searxng.folder,
+            &searxng.log,
+        )
+        .unwrap();
+        for name in ["NO_PROXY", "no_proxy"] {
+            assert!(
+                program
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none())
+            );
+        }
+        assert_eq!(
+            searxng.folder.metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let permissions = searxng
+            .folder
+            .join("searxng.json")
+            .metadata()
+            .unwrap()
+            .permissions();
+        assert_eq!(permissions.mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(searxng.folder).unwrap();
     }
 
     #[test]
@@ -477,13 +619,15 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         let missing = searxng("no-search", None);
         let reason = missing
             .ask(&query(), &["duckduckgo"], Way::Direct)
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(reason.contains("can download it"));
         std::fs::remove_dir_all(missing.folder).unwrap();
         let broken = searxng("broken-search", Some("exit 1"));
         let reason = broken
             .ask(&query(), &["duckduckgo"], Way::Direct)
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(reason.contains("has ended"));
         std::fs::remove_dir_all(broken.folder).unwrap();
     }

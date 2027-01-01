@@ -2233,6 +2233,7 @@ dependencies = [
  "toml_edit",
  "tungstenite",
  "ureq",
+ "url",
  "x11rb",
  "zbus",
  "zip",

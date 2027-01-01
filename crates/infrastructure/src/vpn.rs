@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use aws_lc_rs::rand;
 use riggy_domain::ports::Vpns as Port;
 
-use crate::files::{folders, replace};
+use crate::files::{folders, private_folder, replace_private};
 use crate::processes::child::bound_child;
 
 /// How long wireproxy may take until it listens.
@@ -32,6 +32,7 @@ const IDLE_WATCH: Duration = Duration::from_secs(1);
 
 /// How long a program may take to say what it wants.
 const GREETING: Duration = Duration::from_secs(5);
+const MOST_CONNECTIONS: usize = 256;
 /// Between two tries when the system has no room for another connection.
 const CROWDED: Duration = Duration::from_millis(100);
 
@@ -88,6 +89,7 @@ struct Door {
 struct Running {
     changed: Option<SystemTime>,
     thread: Option<(Sender<()>, JoinHandle<()>)>,
+    files: [PathBuf; 2],
 }
 
 /// The VPN stays at least as long as this.
@@ -121,6 +123,14 @@ impl Vpns {
         let tunnel = self.tunnel(folders::in_home(file.trim()))?;
         let mut state = tunnel.state.lock().unwrap();
         let changed = changed(&tunnel.file);
+        if state.open > 0
+            && state
+                .running
+                .as_ref()
+                .is_some_and(|running| running.changed != changed)
+        {
+            return Err("its file has changed and the VPN is still in use".into());
+        }
         if let Some(failed) = &state.failed
             && failed.since.elapsed() < AGAIN
             && failed.changed == changed
@@ -130,7 +140,10 @@ impl Vpns {
         match self.answers(&tunnel, &mut state, changed) {
             Ok(()) => state.failed = None,
             Err(reason) => {
-                state.running = None;
+                if state.open == 0 {
+                    state.running = None;
+                }
+                state.answered = None;
                 state.failed = Some(Failure {
                     since: Instant::now(),
                     changed,
@@ -173,7 +186,10 @@ impl Vpns {
     ) -> Result<(), String> {
         let is_same = |running: &Running| running.changed == changed;
         let door = tunnel.door.lock().unwrap().clone();
-        if !state.running.as_ref().is_some_and(is_same) || !door.is_open() {
+        if !state.running.as_ref().is_some_and(is_same) || !door.has_own_listener() {
+            if state.open > 0 {
+                return Err("the running VPN no longer listens".into());
+            }
             state.running = None;
             state.answered = None;
             if let Some(fault) = fault(&tunnel.file) {
@@ -201,19 +217,24 @@ impl Vpns {
     ) -> Result<Running, String> {
         let door = tunnel.door.lock().unwrap().clone();
         let fault = |err: io::Error| err.to_string();
-        std::fs::create_dir_all(&self.folder).map_err(fault)?;
+        private_folder(&self.folder).map_err(fault)?;
+        // Another tunnel may pick the same port while this one is still starting or cleaning up.
+        let number = u64::from_ne_bytes(random()?);
+        let name = format!("{}-{number:016x}", door.port);
         // The user's path may hold characters that mean something in the settings. The key in the file stays where it is.
-        let link = self.folder.join(format!("{}.conf", door.port));
-        let _ = std::fs::remove_file(&link);
+        let link = self.folder.join(format!("{name}.conf"));
         symlink(&tunnel.file, &link).map_err(fault)?;
-        let settings = self.folder.join(format!("{}.ini", door.port));
+        let settings = self.folder.join(format!("{name}.ini"));
         let text = format!(
             "WGConfig = {}\n\n[Socks5]\nBindAddress = 127.0.0.1:{}\nUsername = {USER}\nPassword = {}\n",
             link.display(),
             door.port,
             door.password
         );
-        replace(&settings, &text).map_err(fault)?;
+        if let Err(err) = replace_private(&settings, &text) {
+            let _ = std::fs::remove_file(&link);
+            return Err(fault(err));
+        }
         let mut command = Command::new(&self.program);
         // What it reports could hold parts of the file, so nobody keeps it.
         command
@@ -227,22 +248,18 @@ impl Vpns {
         let (end, ended) = mpsc::channel::<()>();
         let (watched, idle) = (Arc::downgrade(tunnel), self.idle);
         // The program ends with the thread that has started it, so that one waits for its end.
-        let thread = std::thread::spawn(move || {
-            match bound_child(&mut command) {
-                Ok(child) => watch(child, &sender, &ended, &watched, idle),
-                Err(err) => drop(sender.send(format!("wireproxy does not start: {err}"))),
-            }
-            for file in [link, settings] {
-                let _ = std::fs::remove_file(file);
-            }
+        let thread = std::thread::spawn(move || match bound_child(&mut command) {
+            Ok(child) => watch(child, &sender, &ended, &watched, idle),
+            Err(err) => drop(sender.send(format!("wireproxy does not start: {err}"))),
         });
         // From here on it ends with an error, too.
         let running = Running {
             changed,
             thread: Some((end, thread)),
+            files: [link, settings],
         };
         let until = Instant::now() + START_LIMIT;
-        while !door.is_open() {
+        while !door.has_own_listener() {
             match started.recv_timeout(START_WATCH) {
                 Ok(reason) => return Err(reason),
                 Err(_) if Instant::now() > until => return Err("wireproxy does not answer".into()),
@@ -283,10 +300,10 @@ fn watch(
             continue;
         };
         if state.running.is_some() && state.open == 0 && state.last_used.elapsed() >= idle {
-            state.running = None;
-            // Until it has ended, no other one can have its port.
+            // End and clean up before another caller can use the same port.
             let _ = child.kill();
             let _ = child.wait();
+            state.running = None;
             return;
         }
     }
@@ -326,13 +343,13 @@ impl VpnInUse {
 
     /// The same for browsers, which cannot tell a password there. Only programs of the user get in.
     pub(crate) fn open_address(&self) -> Result<String, String> {
-        let port = gate(&self.0).map_err(|err| err.to_string())?;
+        let port = gate(&self.0, MOST_CONNECTIONS).map_err(|err| err.to_string())?;
         Ok(format!("socks5://127.0.0.1:{port}"))
     }
 }
 
 /// The port where programs of the user get in without a password. It is open for as long as the user has this VPN.
-fn gate(tunnel: &Arc<Tunnel>) -> io::Result<u16> {
+fn gate(tunnel: &Arc<Tunnel>, most_connections: usize) -> io::Result<u16> {
     let mut gate = tunnel.gate.lock().unwrap();
     if let Some(port) = *gate {
         return Ok(port);
@@ -341,12 +358,21 @@ fn gate(tunnel: &Arc<Tunnel>) -> io::Result<u16> {
     let port = listener.local_addr()?.port();
     let tunnel = Arc::downgrade(tunnel);
     std::thread::spawn(move || {
+        let connections = Arc::new(());
         for client in listener.incoming() {
-            let Some(door) = tunnel.upgrade().map(|t| t.door.lock().unwrap().clone()) else {
+            let Some(tunnel) = tunnel.upgrade() else {
                 return;
             };
             match client {
-                Ok(client) => drop(std::thread::spawn(move || let_in(client, &door))),
+                Ok(client) if Arc::strong_count(&connections) <= most_connections => {
+                    let door = tunnel.door.lock().unwrap().clone();
+                    let connection = connections.clone();
+                    std::thread::spawn(move || {
+                        let _connection = connection;
+                        let_in(client, &door)
+                    });
+                }
+                Ok(_) => {}
                 Err(_) => std::thread::sleep(CROWDED),
             }
         }
@@ -355,12 +381,49 @@ fn gate(tunnel: &Arc<Tunnel>) -> io::Result<u16> {
     Ok(port)
 }
 
+/// A greeting has one deadline, even if a peer reads or writes a byte at a time.
+struct Greeting {
+    stream: TcpStream,
+    until: Instant,
+}
+
+fn time_left(until: Instant) -> io::Result<Duration> {
+    let left = until.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(left)
+}
+
+impl Read for Greeting {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.stream.set_read_timeout(Some(time_left(self.until)?))?;
+        self.stream.read(bytes)
+    }
+}
+
+impl Write for Greeting {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.stream
+            .set_write_timeout(Some(time_left(self.until)?))?;
+        self.stream.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
 /// Tells the password in place of this program, and then passes on everything until one side ends.
-fn let_in(mut client: TcpStream, door: &Door) -> io::Result<()> {
+fn let_in(client: TcpStream, door: &Door) -> io::Result<()> {
+    let until = Instant::now() + GREETING;
     if !is_own(&client)? {
         return Ok(());
     }
-    client.set_read_timeout(Some(GREETING))?;
+    let mut client = Greeting {
+        stream: client,
+        until,
+    };
     let mut greeting = [0; 2];
     client.read_exact(&mut greeting)?;
     let mut ways = vec![0; greeting[1].into()];
@@ -368,22 +431,26 @@ fn let_in(mut client: TcpStream, door: &Door) -> io::Result<()> {
     if greeting[0] != 5 || !ways.contains(&0) {
         return Ok(());
     }
-    let mut vpn = door.entered(GREETING)?;
+    let vpn = door.entered(until)?;
     client.write_all(&[5, 0])?;
+    let (mut client, mut vpn) = (client.stream, vpn.stream);
     for stream in [&client, &vpn] {
         stream.set_read_timeout(None)?;
+        stream.set_write_timeout(None)?;
         stream.set_nodelay(true)?;
     }
     let (mut asked, mut asking) = (client.try_clone()?, vpn.try_clone()?);
-    std::thread::spawn(move || {
-        let _ = io::copy(&mut asked, &mut asking);
-        // The answer may still be on its way.
-        let _ = asking.shutdown(Shutdown::Write);
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = io::copy(&mut asked, &mut asking);
+            // The answer may still be on its way.
+            let _ = asking.shutdown(Shutdown::Write);
+        });
+        let _ = io::copy(&mut vpn, &mut client);
+        for stream in [client, vpn] {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
     });
-    let _ = io::copy(&mut vpn, &mut client);
-    for stream in [client, vpn] {
-        let _ = stream.shutdown(Shutdown::Both);
-    }
     Ok(())
 }
 
@@ -403,10 +470,13 @@ fn owner(connections: &str, here: SocketAddr, there: SocketAddr) -> Option<u32> 
         }
         SocketAddr::V6(_) => None,
     };
+    let is_listener = there.port() == 0;
     let (here, there) = (written(here)?, written(there)?);
     connections.lines().find_map(|line| {
         let parts: Vec<_> = line.split_whitespace().collect();
-        let is_it = parts.get(1) == Some(&&*here) && parts.get(2) == Some(&&*there);
+        let is_it = parts.get(1) == Some(&&*here)
+            && parts.get(2) == Some(&&*there)
+            && (!is_listener || parts.get(3) == Some(&"0A"));
         is_it.then(|| parts.get(7)?.parse().ok())?
     })
 }
@@ -425,6 +495,9 @@ impl Drop for VpnInUse {
         let mut state = self.0.state.lock().unwrap();
         state.open = state.open.saturating_sub(1);
         state.last_used = Instant::now();
+        if state.open == 0 && state.failed.is_some() {
+            state.running = None;
+        }
     }
 }
 
@@ -436,6 +509,9 @@ impl Drop for Running {
             if thread.thread().id() != std::thread::current().id() {
                 let _ = thread.join();
             }
+        }
+        for file in &self.files {
+            let _ = std::fs::remove_file(file);
         }
     }
 }
@@ -462,13 +538,30 @@ impl Door {
         TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok()
     }
 
+    fn has_own_listener(&self) -> bool {
+        let owns = || -> io::Result<bool> {
+            let connections = std::fs::read_to_string("/proc/net/tcp")?;
+            let here = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+            let there = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
+            Ok(owner(&connections, here, there) == Some(std::fs::metadata("/proc/self")?.uid()))
+        };
+        owns().unwrap_or(false)
+    }
+
     /// A connection that is ready to be told where to go: SOCKS 5 with a password (RFC 1928 and 1929).
-    fn entered(&self, patience: Duration) -> io::Result<TcpStream> {
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))?;
-        stream.set_read_timeout(Some(patience))?;
+    fn entered(&self, until: Instant) -> io::Result<Greeting> {
+        if !self.has_own_listener() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let stream = TcpStream::connect_timeout(&address, time_left(until)?)?;
+        let mut stream = Greeting { stream, until };
         stream.write_all(&[5, 1, 2])?;
         let mut answer = [0; 2];
         stream.read_exact(&mut answer)?;
+        if answer != [5, 2] || !is_own(&stream.stream)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let length = |text: &str| u8::try_from(text.len()).unwrap_or_default();
         let mut sign_in = vec![1, length(USER)];
         sign_in.extend(USER.bytes());
@@ -476,16 +569,16 @@ impl Door {
         sign_in.extend(self.password.bytes());
         stream.write_all(&sign_in)?;
         stream.read_exact(&mut answer)?;
-        match answer[1] {
-            0 => Ok(stream),
-            _ => Err(io::ErrorKind::PermissionDenied.into()),
+        if answer != [1, 0] {
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
+        Ok(stream)
     }
 
     /// Whether the server at the other end answers. Any answer of the computer `behind` it will do, also that it refuses.
     fn try_out(&self, behind: IpAddr, patience: Duration) -> Result<(), String> {
         let asked = || -> io::Result<()> {
-            let mut stream = self.entered(patience)?;
+            let mut stream = self.entered(Instant::now() + patience)?;
             let mut wanted = vec![5, 1, 0];
             match behind {
                 IpAddr::V4(address) => {
@@ -556,7 +649,7 @@ pub(crate) mod tests {
 
     /// Listens where its settings say, like wireproxy, and answers as if everything behind it refused. With "dead" in the WireGuard file nothing answers.
     const FAKE: &str = r#"#!/usr/bin/env python3
-import re, socketserver, sys, time
+import pathlib, re, socketserver, sys
 text = open(sys.argv[-1]).read()
 file = open(re.search(r"WGConfig = (.*)", text)[1]).read()
 if "refused" in file:
@@ -570,7 +663,7 @@ class Handler(socketserver.BaseRequestHandler):
         self.request.recv(200)
         self.request.sendall(b"\1\0")
         self.request.recv(200)
-        if "dead" not in file:
+        if "dead" not in file and not pathlib.Path(sys.argv[0]).with_name("down").exists():
             self.request.sendall(b"\5\5\0\1\0\0\0\0\0\0")
 
 class Server(socketserver.ThreadingTCPServer):
@@ -673,6 +766,137 @@ Server(("127.0.0.1", int(re.search(r"127.0.0.1:(\d+)", text)[1])), Handler).serv
         std::fs::write(&file, WHOLE).unwrap();
         vpns.used(path).unwrap();
         assert_eq!(vpns.keep(&[path]), [None]);
+        drop(vpns);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn edited_files_and_failed_checks_leave_existing_leases_running() {
+        let folder = folder("vpn-leases");
+        let Some(mut vpns) = vpns(&folder) else {
+            return;
+        };
+        vpns.patience = Duration::from_millis(300);
+        let file = folder.join("a.conf");
+        let name = file.to_str().unwrap();
+        std::fs::write(&file, WHOLE).unwrap();
+        let lease = vpns.used(name).unwrap();
+        let door = lease.0.door.lock().unwrap().clone();
+        let settings = |lease: &VpnInUse| {
+            lease
+                .0
+                .state
+                .lock()
+                .unwrap()
+                .running
+                .as_ref()
+                .unwrap()
+                .files[1]
+                .clone()
+        };
+        let ini = settings(&lease);
+        assert_eq!(ini.metadata().unwrap().mode() & 0o777, 0o600);
+
+        std::fs::write(folder.join("down"), "").unwrap();
+        lease.0.state.lock().unwrap().answered = None;
+        assert!(vpns.used(name).err().unwrap().contains("expired"));
+        assert!(door.has_own_listener());
+        assert!(ini.is_file());
+
+        std::fs::write(&file, format!("{WHOLE}# changed")).unwrap();
+        assert!(vpns.used(name).err().unwrap().contains("still in use"));
+        assert!(door.has_own_listener());
+        drop(lease);
+        assert!(!door.is_open());
+        assert!(!ini.exists());
+
+        std::fs::remove_file(folder.join("down")).unwrap();
+        let now = vpns.used(name).unwrap();
+        assert_eq!(now.address(), door.address());
+        assert_ne!(settings(&now), ini);
+        assert!(settings(&now).is_file());
+        drop(now);
+        drop(vpns);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_socks_peer_must_choose_password_auth_and_reply_in_its_version() {
+        for method in [[5, 0], [5, 2]] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let door = Door {
+                port: listener.local_addr().unwrap().port(),
+                password: "pass".into(),
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let (mut client, _) = listener.accept().unwrap();
+                    client.set_read_timeout(Some(GREETING)).unwrap();
+                    let mut offered = [0; 3];
+                    client.read_exact(&mut offered).unwrap();
+                    assert_eq!(offered, [5, 1, 2]);
+                    client.write_all(&method).unwrap();
+                    if method == [5, 2] {
+                        let mut sign_in = [0; 12];
+                        client.read_exact(&mut sign_in).unwrap();
+                        assert_eq!(&sign_in, b"\x01\x05riggy\x04pass");
+                        client.write_all(&[5, 0]).unwrap();
+                    }
+                    assert_eq!(client.read(&mut [0]).unwrap(), 0);
+                });
+                let entered = door.entered(Instant::now() + GREETING);
+                assert!(
+                    matches!(entered, Err(err) if err.kind() == io::ErrorKind::PermissionDenied)
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn the_greeting_gets_one_deadline_for_all_its_bytes() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server.write_all(&[5]).unwrap();
+        let until = Instant::now() + Duration::from_millis(80);
+        let mut greeting = Greeting {
+            stream: client,
+            until,
+        };
+        let mut bytes = [0; 2];
+        assert!(greeting.read_exact(&mut bytes).is_err());
+        assert_eq!(bytes[0], 5);
+        server.write_all(&[2]).unwrap();
+        assert_eq!(
+            greeting.write_all(&[5, 0]).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+    }
+
+    #[test]
+    fn the_gate_turns_away_connections_when_all_places_are_taken() {
+        let folder = folder("busy-vpn-gate");
+        let Some(vpns) = vpns(&folder) else {
+            return;
+        };
+        let file = folder.join("a.conf");
+        std::fs::write(&file, WHOLE).unwrap();
+        let vpn = vpns.used(file.to_str().unwrap()).unwrap();
+        let port = gate(&vpn.0, 1).unwrap();
+        let connect = || {
+            let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            stream.set_read_timeout(Some(GREETING)).unwrap();
+            stream
+        };
+        let mut first = connect();
+        let mut later = connect();
+        assert_eq!(later.read(&mut [0]).unwrap(), 0);
+        first.write_all(&[5, 1, 0]).unwrap();
+        let mut chosen = [0; 2];
+        first.read_exact(&mut chosen).unwrap();
+        assert_eq!(chosen, [5, 0]);
+        drop(first);
+        drop(vpn);
         drop(vpns);
         std::fs::remove_dir_all(folder).unwrap();
     }

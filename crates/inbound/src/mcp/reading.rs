@@ -36,7 +36,7 @@ pub fn tool() -> Value {
 }
 
 /// What the tool returns for these arguments.
-pub fn read(reader: &Reader, settings: &Settings, arguments: &Value) -> Value {
+pub fn read(reader: &Reader, settings: &(dyn Fn() -> Settings + Sync), arguments: &Value) -> Value {
     let addresses = match addresses(arguments) {
         Ok(addresses) => addresses,
         Err(reason) => return failed(reason),
@@ -144,7 +144,12 @@ fn told(page: &Page, part: usize, find: Option<&str>) -> String {
     lines.join("\n")
 }
 
-fn picture(reader: &Reader, wanted: &Wanted, settings: &Settings, part: usize) -> Value {
+fn picture(
+    reader: &Reader,
+    wanted: &Wanted,
+    settings: &(dyn Fn() -> Settings + Sync),
+    part: usize,
+) -> Value {
     let pictures = match reader.pictures(wanted, settings) {
         Ok(pictures) => pictures,
         Err(reason) => return failed(reason),
@@ -220,7 +225,7 @@ mod tests {
 
     fn answer(arguments: &Value) -> Value {
         let reader = Reader::new(Box::new(FakeWeb), "de".into());
-        read(&reader, &Settings::default(), arguments)
+        read(&reader, &Settings::default, arguments)
     }
 
     fn text_of(answer: &Value) -> &str {

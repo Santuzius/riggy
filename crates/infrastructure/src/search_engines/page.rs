@@ -106,7 +106,7 @@ fn pass_on(mut visitor: TcpStream, searxng: &SearxNg) -> io::Result<()> {
     }
     let _use = match searxng.used() {
         Ok(used) => used,
-        Err(reason) => return refuse(&mut visitor, &reason),
+        Err(reason) => return refuse(&mut visitor, &reason.to_string()),
     };
     let mut server = UnixStream::connect(searxng.socket())?;
     server.set_read_timeout(Some(PATIENCE))?;
@@ -181,9 +181,9 @@ mod tests {
         assert_eq!(page.keep(Some(port)), PageState::Open);
         // A connection without a request starts nothing.
         drop(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap());
-        assert!(searxng.running.lock().unwrap().is_none());
+        assert!(searxng.shared.running.lock().unwrap().is_none());
         assert!(answer(port).contains("\"title\": \"riggy\""));
-        assert!(searxng.running.lock().unwrap().is_some());
+        assert!(searxng.shared.running.lock().unwrap().is_some());
         assert_eq!(page.keep(None), PageState::Closed);
         // The thread that waits for visitors needs a moment.
         let until = Instant::now() + Duration::from_secs(10);
@@ -191,7 +191,7 @@ mod tests {
             assert!(Instant::now() < until, "it stays open");
             std::thread::sleep(Duration::from_millis(20));
         }
-        *searxng.running.lock().unwrap() = None;
+        *searxng.shared.running.lock().unwrap() = None;
         std::fs::remove_dir_all(&searxng.folder).unwrap();
     }
 

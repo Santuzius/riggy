@@ -355,6 +355,13 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	52. [x] "Suggest a thinking level" on the page "Agents" has the same three choices as "Good moments to compact": "No", "Write it" (as before) and "Write and say it", where the agent mentions the level in the spoken text too.
 	53. [x] `riggy repeat` repeats the last text and state of an agent, also if that agent has left meanwhile.
 	54. [x] The language of `riggy say` and `riggy show speaking` can also be written as a word: `riggy say "Hallo" in German`, `riggy show speaking "Hello" in English`. `--language CODE` stays.
+	55. [ ] Before 0.17.0 (user, 2027-01-01), after step 19.8, so that two agents do not work on the same files:
+		- [ ] `riggy "Claude Code" repeat` says again what this agent has said last. The other commands with a name (`appear`, `show`, `say`) exist already.
+		- [ ] "Repeat" in the menu of each tray icon, for the agent of that icon
+		- [ ] The text bubble of one Riggy lies above all other Riggys
+		- [ ] The bubble is always as high as its text: the last line of "It's built and all checks pass. Now I'm trying the real download with a test Riggy." stood below it
+		- [ ] `riggy wait for reports as "Claude Code"` instead of `riggy wait for "Claude Code"`, like `riggy wait for tasks as`
+		- [ ] Messages while working are spoken at once. Tried with Claude Code and a stand-in for the model (2027-01-01): calls of one message run in their order, so a `speak` after a long command waits for it; in the mode "Auto", Claude Code also checks each `speak` first, and only when the whole message is written. So the instructions say that `speak` comes first in a message, and a rule in the settings of Claude Code that allows `speak` saves the check. `readOnlyHint` changes nothing.
 12. [x] **One toolbox with one setup**, first with Claude Code alone
 	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
 	2. [x] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working. Quitting Riggy ends the tools too.
@@ -438,6 +445,10 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Tested in the invisible Plasma session: all three at once, OpenCode with a delegated task, and leaving without disturbing the others
 	8. [ ] Only once for all: the core, the speech server and the tools. Texts wait for each other, so two Riggys never speak at the same time.
 	9. [ ] Tried out by the user in January 2027
+	10. [ ] "Work for the Riggy Collective" instead of "Work for Riggy" (user, 2027-01-01): every agent is a Riggy, the employer and the employees alike, as the many Bobs in the Bobiverse novels. Explained to the agents, on the page "Agents" and in the documents.
+	11. [ ] Google Antigravity as a fourth agent with a Riggy of its own (user, 2027-01-01), before the common window
+		- It speaks [ACP and takes the MCP servers of the editor](https://antigravity.google/docs/ide/extensions/acp), and its [`Stop` hooks](https://antigravity.google/docs/hooks) can let a turn go on, so it may wait for tasks as Codex does. (to be tried out)
+		- The free plan has [Gemini Helium and Gemini Hydrogen with a weekly limit](https://antigravity.google/docs/plans); more by credits is only possible with a paid Google AI Pro or Ultra.
 14. [ ] **Search**: `riggy-search`
 	1. [x] One tool, `search`, with words, language, website and period. It replaces the four tools of the SearXNG server used so far and is there from the start in Claude Code, like `speak`.
 	2. [x] SearXNG needs no Docker. The core starts it with the first search, talks to it through a socket file instead of an open port, and ends it when nobody has searched for a while.
@@ -537,6 +548,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	6. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 		- [x] `doc/release.md` and release script, as in Syncative
 	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
+	8. [ ] Another agent goes through the terms of everything that Riggy's tools use (user, 2027-01-01), once the web tools are updated: search engines, websites with plugins, Google's browser, VPN providers. With the exact passages and their addresses, so that they can be checked.
 19. [ ] **The user's VPN for every tool of Riggy** (user, 2027-01-01), before 0.17.0
 	1. [x] [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider. Only Riggy's tools go through it, not the whole computer as with Proton's own programs.
 	2. [x] Page "VPN": "Ask me" (default), "When blocked" or "Always". With "Always" nothing falls back to the usual connection.
@@ -551,18 +563,19 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [ ] One browser has one profile, so a context of its own would lose the sign-ins. A [PAC script](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md) chooses the proxy by website, and needs no password at Riggy's own port. How it changes while the browser runs is open, and the browser can outlive Riggy.
 	6. [ ] Later tools too, such as papers from arXiv
 	7. [x] Proton's free plan allows several connections at once: tried with three countries (2027-01-01).
-	8. [ ] Review of 19.1 to 19.4 by Codex (user, 2027-01-01): 12 findings, one of them about something that was never released. To be done before 5:
-		- [ ] "Always" without a file lets nothing out; now it falls back to the usual connection
-		- [ ] "Always" and a page in the user's own network: what it loads from the internet goes through a VPN or not at all
-		- [ ] Smaller ones: variables for exceptions from proxies, who listens before the password is told, rights of the files with the password, a limit for connections, and whether "too many requests" is remembered
-		- [ ] To be decided: whether a page that refuses on every way is tried in the agent browser
+	8. [x] Review of 19.1 to 19.4 by Codex (user, 2027-01-01): 12 findings, one of them about something that was never released. Fixed by Codex as well:
+		- [x] "Always" without a file lets nothing out; now it falls back to the usual connection
+		- [x] "Always" and a page in the user's own network: what it loads from the internet goes through a VPN or not at all
+		- [x] Smaller ones: variables for exceptions from proxies, who listens before the password is told, rights of the files with the password, a limit for connections, and whether "too many requests" is remembered
+		- [x] A page that refuses on every way is tried in the agent browser at last, except with "Always"
 		- Kept: a search engine that says "too many requests" is asked through the next VPN, since that was the reason for the VPN
 
 ## Late game
 
 - [ ] A common window instead of the room (user, 2027-01-01): an ordinary interface in which the mascots are the avatars of their agents, as Riggy is in the settings window today
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
-	- [ ] What it shows and when it is built is still to be discussed, also whether the room then leaves the program (about half of the AppImage).
+	- Waits until a pre-release with all the tools is installed (user, 2027-01-01)
+	- [ ] What it shows is still to be discussed, also whether the room then leaves the program (about half of the AppImage).
 
 In descending priority:
 

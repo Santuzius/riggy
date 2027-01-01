@@ -112,6 +112,35 @@ pub enum PageState {
     Blocked(String),
 }
 
+/// Why the search could not be sent.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AskFailure {
+    /// Other searches still need the old settings.
+    Busy,
+    Other(String),
+}
+
+impl From<String> for AskFailure {
+    fn from(reason: String) -> Self {
+        Self::Other(reason)
+    }
+}
+
+impl From<&str> for AskFailure {
+    fn from(reason: &str) -> Self {
+        Self::Other(reason.into())
+    }
+}
+
+impl std::fmt::Display for AskFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Busy => f.write_str("other searches still need the previous VPN settings"),
+            Self::Other(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// What an agent or the user searches for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Query {

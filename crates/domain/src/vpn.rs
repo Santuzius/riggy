@@ -27,6 +27,9 @@ pub enum VpnUse {
     Always,
 }
 
+/// What to tell agents when the user's VPN choice leaves no way out.
+pub const NO_FILES_IN_ALWAYS: &str = "The user set VPN use to Always but named no WireGuard file. They can change this on the VPN page in Riggy's settings.";
+
 /// How something on the internet is reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way<'a> {
@@ -47,7 +50,7 @@ impl VpnSettings {
         let files = self.files();
         let vpns = files.iter().map(|file| Way::Vpn(file));
         match self.usage {
-            VpnUse::Always if !files.is_empty() => vpns.collect(),
+            VpnUse::Always => vpns.collect(),
             VpnUse::Ask if !is_agreed => vec![Way::Direct],
             _ => std::iter::once(Way::Direct).chain(vpns).collect(),
         }
@@ -63,6 +66,9 @@ pub fn vpn_name(file: &str) -> &str {
 /// Whether this is the name or the number of a computer in the user's own network, or of this one. No VPN leads there.
 pub fn is_near(host: &str) -> bool {
     let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+    if host.is_empty() {
+        return false;
+    }
     match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(number)) => {
             number.is_loopback() || number.is_private() || number.is_link_local()
@@ -99,7 +105,13 @@ mod tests {
         for host in near {
             assert!(is_near(host), "{host}");
         }
-        for host in ["example.org", "9.9.9.9", "2620:fe::fe", "local.example.org"] {
+        for host in [
+            "",
+            "example.org",
+            "9.9.9.9",
+            "2620:fe::fe",
+            "local.example.org",
+        ] {
             assert!(!is_near(host), "{host}");
         }
     }
@@ -109,7 +121,7 @@ mod tests {
         let mut vpn = VpnSettings::default();
         assert_eq!(vpn.ways(true), [Way::Direct]);
         vpn.usage = VpnUse::Always;
-        assert_eq!(vpn.ways(false), [Way::Direct]);
+        assert!(vpn.ways(false).is_empty());
         vpn.files = vec!["a.conf".into(), " ".into(), "b.conf".into()];
         let (a, b) = (Way::Vpn("a.conf"), Way::Vpn("b.conf"));
         assert_eq!(vpn.ways(false), [a, b]);

@@ -383,8 +383,11 @@ impl Tools for Browsing<'_> {
             ));
         };
         if tool == reading::NAME {
-            let settings = (self.settings)();
-            Some(reading::read(&self.programs.reader, &settings, arguments))
+            Some(reading::read(
+                &self.programs.reader,
+                self.settings,
+                arguments,
+            ))
         } else if tool == "show_page" && behind.has_browser {
             Some(self.show_page(arguments))
         } else {
