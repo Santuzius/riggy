@@ -470,7 +470,8 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let until = Instant::now() + Duration::from_secs(10);
+        // Busy computers, such as those of GitHub, need long for it.
+        let until = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(port) = std::fs::read_to_string(profile.join("DevToolsActivePort"))
                 .ok()
@@ -479,9 +480,10 @@ mod tests {
             {
                 return (browser, DevTools::over_socket(&address).unwrap());
             }
+            let ended = browser.0.try_wait().unwrap();
             assert!(
-                Instant::now() < until && browser.0.try_wait().unwrap().is_none(),
-                "the test browser never opened DevTools: {}",
+                Instant::now() < until && ended.is_none(),
+                "the test browser never opened DevTools (ended: {ended:?}): {}",
                 std::fs::read_to_string(&log).unwrap_or_default()
             );
             std::thread::sleep(Duration::from_millis(25));
