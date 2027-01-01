@@ -101,11 +101,11 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `period` | only pages from the last `day`, `week`, `month` or `year` |
 | `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
-It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Mojeek, Startpage, Qwant, Yahoo and Bing are off from the start. Any of these that the user switches on is asked when the first two find fewer than 5 pages. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
+It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Mojeek, Startpage, Qwant and Yahoo are off from the start; those that the user switches on are asked too if the first two find fewer than 5 pages. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
 Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
 
-Use the page "Search" to switch engines on and off. In the file, `bing` defaults to `false` and `without` lists the other engines that are off.
+The user switches single search engines on and off on the page "Search"; `without` names those that are off:
 
 ```toml
 [servers]
@@ -113,7 +113,6 @@ searching = true
 
 [search]
 without = ["Mojeek", "Qwant", "Startpage", "Yahoo"]
-bing = false
 updates = true
 in_browser = true
 port = 8888

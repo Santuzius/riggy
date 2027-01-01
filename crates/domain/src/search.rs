@@ -16,17 +16,14 @@ pub struct Engine {
 }
 
 /// Every search engine there is a choice of, those first that are asked first. Brave is none of them: since November 2026 it hides most addresses from programs.
-pub const ENGINES: [Engine; 7] = [
+pub const ENGINES: [Engine; 6] = [
     engine("Google", &["google cse"], true),
     engine("DuckDuckGo", &["duckduckgo web", "duckduckgo"], true),
     engine("Mojeek", &["mojeek"], false),
     engine("Startpage", &["startpage"], false),
     engine("Qwant", &["qwant"], false),
     engine("Yahoo", &["yahoo"], false),
-    engine(BING, &["bing"], false),
 ];
-
-const BING: &str = "Bing";
 
 const fn engine(name: &'static str, keys: &'static [&'static str], is_first: bool) -> Engine {
     Engine {
@@ -46,10 +43,8 @@ pub fn known_name(key: &str) -> &str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
-    /// The names of the other engines that get nothing.
+    /// The names of those that get nothing.
     pub without: BTreeSet<String>,
-    /// Bing needs an explicit choice because it was added after the list of excluded engines.
-    bing: bool,
     /// Riggy looks for a new version of the program behind it by itself.
     pub updates: bool,
     /// The user can search too, on SearXNG's own page in the browser.
@@ -63,10 +58,9 @@ impl Default for SearchSettings {
         Self {
             without: ENGINES
                 .iter()
-                .filter(|engine| !engine.is_first && engine.name != BING)
+                .filter(|engine| !engine.is_first)
                 .map(|engine| engine.name.into())
                 .collect(),
-            bing: false,
             updates: false,
             in_browser: false,
             port: 8888,
@@ -81,17 +75,11 @@ impl SearchSettings {
     }
 
     pub fn uses(&self, engine: &str) -> bool {
-        if engine == BING {
-            self.bing
-        } else {
-            !self.without.contains(engine)
-        }
+        !self.without.contains(engine)
     }
 
     pub fn set(&mut self, engine: &str, on: bool) {
-        if engine == BING {
-            self.bing = on;
-        } else if on {
+        if on {
             self.without.remove(engine);
         } else {
             self.without.insert(engine.into());

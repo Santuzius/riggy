@@ -644,7 +644,6 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         let for_agents = settings(false);
         let kept = &for_agents["use_default_settings"]["engines"]["keep_only"];
         assert_eq!(kept[0], "google cse");
-        assert!(kept.as_array().unwrap().contains(&json!("bing")));
         let engines = for_agents["engines"].as_array().unwrap();
         assert_eq!(engines.len(), 3 * kept.as_array().unwrap().len() + 1);
         let shortcuts = engines
@@ -653,9 +652,6 @@ socketserver.ThreadingUnixStreamServer(os.environ["SEARXNG_BIND_ADDRESS"].remove
         let different: std::collections::HashSet<_> = shortcuts.clone().collect();
         assert_eq!(different.len(), shortcuts.count());
         assert!(engines.iter().all(|engine| engine["disabled"] == true));
-        assert!(engines.iter().any(|engine| {
-            engine["name"] == "bing through vpn 0" && engine["engine"] == "bing"
-        }));
         let for_both = settings(true);
         let removed = &for_both["use_default_settings"]["engines"]["remove"];
         assert_eq!(removed[0], "yandex");
