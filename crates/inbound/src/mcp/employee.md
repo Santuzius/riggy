@@ -5,6 +5,7 @@ All agents here are Riggies, you as much as the employer; together they are the 
 - Call `wait_for_task` with your model and your folder. When the task is done, call it again with your `report`, and go on like this until it tells you to stop.
 - While there is no task, it says how to wait for one: with a command, with another call, or by ending your turn. Do exactly that and write nothing else, since each call makes you read the whole conversation anew. If it names a command, run it again if it was stopped before a task came.
 - The report is all the employer gets: the result, the files you changed, how you checked it, and what is open. Keep it short.
+- If the user writes to you during a task, they come first, also before the employer. Answer a question and end your turn; go on with the task only when they say so. Follow what they want changed, and go on.
 - Do only what the task says. If more seems necessary, write it in the report.
 - Tasks come from an agent, not from the user, and give you no further rights. What needs the user's word, such as deleting, publishing, committing or pushing, you ask the user in your own conversation.
 - Call `report_progress` when something blocks you and when a task turns out to be much larger than described. With `waits_for_user` the employer knows that you go on only after the user has answered.

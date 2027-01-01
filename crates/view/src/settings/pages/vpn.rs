@@ -27,7 +27,7 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     page.choice(
         "Use it",
-        "\"Ask me\": your agents ask you first. \"When blocked\": by itself. \"Always\": Riggy never searches or reads pages without a VPN, even if none of them works",
+        "\"Ask me\": your agents ask you first. \"When blocked\": by itself. \"Always\": only through a VPN, even if none of them works. Many websites block VPNs, so your agents find and read less than with \"When blocked\"",
         &USES,
         |s| &mut s.vpn.usage,
     );

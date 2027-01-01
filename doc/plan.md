@@ -362,6 +362,13 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] The bubble is always as high as its text: the last line of "It's built and all checks pass. Now I'm trying the real download with a test Riggy." stood below it
 		- [x] `riggy wait for reports as "Claude Code"` instead of `riggy wait for "Claude Code"`, like `riggy wait for tasks as`
 		- [x] Messages while working are spoken at once. Tried with Claude Code and a stand-in for the model (2027-01-01): calls of one message run in their order, so a `speak` after a long command waits for it; in the mode "Auto", Claude Code also checks each `speak` first, and only when the whole message is written. So the instructions say that `speak` comes first in a message, and a rule in the settings of Claude Code that allows `speak` saves the check. `readOnlyHint` changes nothing.
+	56. [x] After the first work with Codex as an employee (user, 2027-01-01):
+		- [x] Some texts of Codex lost their end or were not spoken at all. Codex writes curly apostrophes, with which the voice left out the end or everything in 5 of 44 of its sentences; with straight ones it was 1 of 44. The voice now gets straight ones, and a text that comes back as silence is asked for again.
+		- [x] Bubbles stay above every Riggy, also above one that is raised later.
+		- [x] If the user writes to an employee during a task, they come first: it answers a question and goes on only when they say so.
+		- [x] An employer does not forbid what the user's settings allow, such as a VPN.
+		- [x] The page "VPN" says what "Always" costs: agents find and read less.
+		- [ ] Seen in use with Codex
 12. [x] **One toolbox with one setup**, first with Claude Code alone
 	1. [x] Names: the main server is called `riggy` everywhere, the others `riggy-search`, `riggy-browser`, `riggy-library` and `riggy-desktop`. `riggy mcp`, `riggy mcp browser` and so on start them; each new server gets its name with its own step. `riggy-mcp` and `riggy-browser` stay as second names of the program, so that existing entries keep working.
 	2. [x] The core does the work once for all agents. Riggy's sleep concerns only voice and view; the tools go on working. Quitting Riggy ends the tools too.
@@ -481,6 +488,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 			- [ ] From the AppImage on another distribution
 		- [x] Brave is no longer a choice (user, 2027-01-01): it hides most of its addresses from programs ([report](https://github.com/searxng/searxng/issues/6967)), and only 6 of 26 could be opened. SearXNG [works on an answer](https://github.com/searxng/searxng/pull/7035); if it comes, Brave can come back.
 		- [x] Only Google and DuckDuckGo are on from the start; Mojeek, Startpage, Qwant and Yahoo are there for users who want them (user, 2027-01-01).
+		- [x] Bing can be switched on in the search settings. Tried on 2027-01-01 with SearXNG 2026.12.29. The three searches returned ten pages each, with poor matches. The Cargo workspace search returned general Rust pages, the game and the town. The Landsat 9 search returned general NASA pages. The German passenger rights search returned railway booking pages, banks and news.
 		- [x] If nothing helps, the agent tells the user which search engines do not answer, and asks whether it may use its own search, unless that is switched off.
 15. [ ] **Reading and using pages, built anew**: `riggy-browser`
 	1. [x] One tool for reading, `read_page`, with the address (or several), the part, "text" or "picture", and words to look for. It replaces `render_page`, `render_pages`, `web_url_read`, `fetch_url` and `fetch_urls`. `browser` and `show_page` stay. It is there from the start in Claude Code, like `speak`.
@@ -555,7 +563,9 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 	6. [ ] New README with screenshots and setup, first about what Riggy does for agents, then about the mascot
 		- [x] `doc/release.md` and release script, as in Syncative
 	7. [ ] First full release. Until then only pre-releases, from 0.2.0 on.
-	8. [ ] Another agent goes through the terms of everything that Riggy's tools use (user, 2027-01-01), once the pre-release with the new web tools is installed (user, 2027-01-01): they make the work easier, and it shows whether another agent gets along with them and follows their instructions. Search engines, websites with plugins, Google's browser, VPN providers. With the exact passages and their addresses, so that they can be checked.
+	8. [x] Another agent goes through the terms of everything that Riggy's tools use (user, 2027-01-01), once the pre-release with the new web tools is installed (user, 2027-01-01): they make the work easier, and it shows whether another agent gets along with them and follows their instructions. Search engines, websites with plugins, Google's browser, VPN providers. With the exact passages and their addresses, so that they can be checked.
+		- [x] Codex read the terms of 25 services. Mojeek, Startpage and Yahoo do not allow programs or want to be asked first; they stay off from the start. The plugin for Recruitee uses an interface that is documented as needing a key.
+		- [x] Google: SearXNG asks the search element of another website (`CX` in its `google_cse.py`). The terms with "no automated queries" address whoever runs such an element, and that is neither Riggy nor its user. What counts for the user are Google's general terms, which forbid automated access against `robots.txt`, and that of `cse.google.com` allows nearly nothing. SearXNG has this engine on from the start, as Riggy has.
 19. [ ] **The user's VPN for every tool of Riggy** (user, 2027-01-01), before 0.17.0
 	1. [x] [wireproxy](https://github.com/windtf/wireproxy) comes with Riggy and connects with a WireGuard file, which the user downloads from Proton or another provider. Only Riggy's tools go through it, not the whole computer as with Proton's own programs.
 	2. [x] Page "VPN": "Ask me" (default), "When blocked" or "Always". With "Always" nothing falls back to the usual connection.
