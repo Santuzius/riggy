@@ -538,6 +538,7 @@ Steps 12 to 17 come next, before further points of step 11, and all of them befo
 		- [x] Tried on 2027-01-01 with version 1.1.0: KCalc worked by its list of controls, by clicks and by keys, on two invisible desktops at once. First picture after 1.3 seconds, a click takes 0.05 seconds, 234 MB of memory with KCalc. On NixOS it has to be started directly, not through `steam-run`.
 	3. [ ] One desktop per agent, without sound, which ends with its agent
 	4. [ ] The setup says that it is no protection: programs on it can reach the user's files and the network.
+	5. [ ] Afterwards the test session in `temp/2026-12-24_trials/` goes (user, 2027-01-01): Riggy itself is then tested on such a desktop.
 18. [ ] **Shipping**
 	1. [ ] Three packs: program, avatar, room. A build without the room offers only the mascot.
 	2. [ ] AppImage built in an Ubuntu container as in Syncative (`appimage/`, `scripts/build-appimage.sh`): core, view, speech server, search engine, reader. The MCP servers are available as commands.
