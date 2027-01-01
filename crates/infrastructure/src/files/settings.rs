@@ -229,6 +229,40 @@ mod tests {
     }
 
     #[test]
+    fn bing_requires_a_choice_that_survives_saving() {
+        let store = store("bing-settings");
+        std::fs::create_dir_all(&store.folder).unwrap();
+        std::fs::write(
+            store.settings_file(),
+            "[search]\nwithout = [\"Mojeek\", \"Qwant\", \"Startpage\", \"Yahoo\"]\n",
+        )
+        .unwrap();
+        let before = store.settings().unwrap();
+        assert!(!before.search.uses("Bing"));
+        assert!(before.search.keys().1.is_empty());
+
+        std::fs::write(
+            store.settings_file(),
+            "[search]\nwithout = [\"Google\", \"Mojeek\", \"Startpage\", \"Yahoo\"]\n",
+        )
+        .unwrap();
+        let mut settings = store.settings().unwrap();
+        assert!(!settings.search.uses("Google"));
+        assert!(settings.search.uses("Qwant"));
+        assert!(!settings.search.uses("Bing"));
+        settings.search.set("Bing", true);
+        assert_eq!(settings.search.keys().1, ["qwant", "bing"]);
+        store.keep(&settings).unwrap();
+        assert_eq!(store.settings(), Ok(settings));
+
+        let mut settings = store.settings().unwrap();
+        settings.search.set("Bing", false);
+        store.keep(&settings).unwrap();
+        assert_eq!(store.settings(), Ok(settings));
+        std::fs::remove_dir_all(store.folder).unwrap();
+    }
+
+    #[test]
     fn old_view_settings_keep_their_common_place_and_click_through() {
         let store = store("old-view");
         std::fs::create_dir_all(store.settings_file().parent().unwrap()).unwrap();
