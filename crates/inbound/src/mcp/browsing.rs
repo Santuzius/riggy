@@ -1,4 +1,4 @@
-//! Everything around web pages: the tools of agent-web-renderer and Browser MCP, which are passed on, and `show_page`.
+//! Everything around web pages: reading, clicking and showing them, with Riggy's own tools or with those of agent-web-renderer and Browser MCP, which are passed on.
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use riggy_domain::agent::{Page, PageReason};
 use riggy_domain::language::Language;
 use riggy_domain::messages::{Answer, McpServer};
-use riggy_domain::ports::{AgentBrowser, ToolProgram};
+use riggy_domain::ports::{AgentBrowser, Hands, ToolProgram};
 use riggy_domain::settings::BrowserSettings;
 use riggy_services::reading::Reader;
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::passing::{Absence, PassedOn, Running};
 use super::reading;
 use super::tabs::{Tabs, own_tabs};
+use super::using;
 use super::{Agent, Effect, Present, Tools, annotations, codes, failed, language, text};
 
 const PAGES: &str = include_str!("pages.md");
@@ -33,6 +34,8 @@ const REPLACED: [&str; 8] = [
     "geizhals_product",
 ];
 const CLICKING: &str = include_str!("clicking.md");
+/// The same while Browser MCP clicks.
+const PASSED_CLICKING: &str = include_str!("passed_clicking.md");
 const SHOWING: &str = include_str!("showing.md");
 /// How long an agent waits for tools that are not known yet. What is not there by then is announced later. Codex gives a server [10 seconds](https://learn.chatgpt.com/docs/extend/mcp) to start.
 const LIST: Duration = Duration::from_secs(8);
@@ -58,11 +61,16 @@ const CLOSING: Duration = Duration::from_secs(30);
 /// Chooses a program by the settings.
 type Choice = Box<dyn Fn(&BrowserSettings) -> Arc<dyn ToolProgram> + Send + Sync>;
 
+/// Gives an agent hands of its own in the agent browser.
+pub type NewHands = Box<dyn Fn() -> Arc<dyn Hands> + Send + Sync>;
+
 /// The programs behind the tools of all agents.
 pub struct Programs {
     /// agent-web-renderer, which reads pages and starts the agent browser.
     renderer: Choice,
+    /// Clicks in place of Riggy's own hands if the user wants it.
     browser_mcp: Choice,
+    hands: Option<NewHands>,
     browser: Box<dyn AgentBrowser>,
     reader: Arc<Reader>,
     /// The renderer that runs as long as an agent is connected, and the settings that chose it.
@@ -75,12 +83,14 @@ impl Programs {
     pub fn new(
         renderer: Choice,
         browser_mcp: Choice,
+        hands: Option<NewHands>,
         browser: Box<dyn AgentBrowser>,
         reader: Arc<Reader>,
     ) -> Self {
         Self {
             renderer,
             browser_mcp,
+            hands,
             browser,
             reader,
             shared: Mutex::default(),
@@ -100,7 +110,9 @@ impl Programs {
         {
             return;
         }
-        for choice in [&self.renderer, &self.browser_mcp] {
+        let has_own = self.own_hands(settings).is_some();
+        let browser_mcp = (!has_own).then_some(&self.browser_mcp);
+        for choice in [Some(&self.renderer), browser_mcp].into_iter().flatten() {
             let program = choice(settings);
             if program.known_tools().is_none()
                 && let Some(program) = installed(program)
@@ -125,10 +137,22 @@ impl Programs {
         Some(renderer)
     }
 
+    /// None if Browser MCP clicks.
+    fn own_hands(&self, settings: &BrowserSettings) -> Option<&NewHands> {
+        self.hands.as_ref().filter(|_| !settings.use_browser_mcp)
+    }
+
     fn behind(&self, settings: &BrowserSettings) -> Arc<Behind> {
+        let renderer = self.renderer(settings);
+        let own = self.own_hands(settings);
         Arc::new(Behind {
-            renderer: self.renderer(settings),
-            browser_mcp: self.browser_mcp(settings),
+            browser_mcp: match own {
+                Some(_) => None,
+                None => self.browser_mcp(settings),
+            },
+            // It is the renderer that starts the agent browser.
+            hands: own.filter(|_| renderer.is_some()).map(|new| new()),
+            renderer,
             browser_id: Mutex::default(),
         })
     }
@@ -147,6 +171,7 @@ fn installed(program: Arc<dyn ToolProgram>) -> Option<Arc<PassedOn>> {
 struct Behind {
     renderer: Option<Arc<PassedOn>>,
     browser_mcp: Option<Arc<PassedOn>>,
+    hands: Option<Arc<dyn Hands>>,
     /// How Browser MCP calls the agent browser, once it is known. The user's own browser may have its extension too.
     browser_id: Mutex<Option<String>>,
 }
@@ -195,6 +220,9 @@ impl Behind {
 
     /// Closes the tabs the agent has opened. Browser MCP refuses it for all others, so pages of the user stay.
     fn close_tabs(&self) {
+        if let Some(hands) = &self.hands {
+            hands.close();
+        }
         let program = self.browser_mcp.as_ref();
         let Some(Ok(running)) = program.map(|program| program.running(Instant::now())) else {
             return;
@@ -225,6 +253,7 @@ fn opened(commands: &str) -> Vec<&str> {
     let addresses = lines.filter_map(|line| {
         let address = line
             .strip_prefix("goto ")
+            .or_else(|| line.strip_prefix("open "))
             .or_else(|| line.strip_prefix("tab new "))?;
         Some(address.trim().trim_matches(['"', '\'']))
     });
@@ -267,6 +296,9 @@ impl<'a> Browsing<'a> {
             let is_replaced = |tool: &Value| REPLACED.iter().any(|name| tool["name"] == *name);
             tools.retain(|tool| !is_replaced(tool));
             tools.insert(0, reading::tool());
+        }
+        if behind.hands.is_some() {
+            tools.push(using::tool());
         }
         if behind.renderer.is_some() {
             tools.push(show_page_tool(&(self.settings)().speech.languages));
@@ -384,7 +416,11 @@ impl Tools for Browsing<'_> {
         instructions(
             self.programs.reader.is_ready(),
             behind.renderer.is_some(),
-            behind.browser_mcp.is_some(),
+            match (&behind.hands, &behind.browser_mcp) {
+                (Some(_), _) => Some(CLICKING),
+                (None, Some(_)) => Some(PASSED_CLICKING),
+                (None, None) => None,
+            },
         )
     }
 
@@ -426,7 +462,14 @@ impl Tools for Browsing<'_> {
             if let Err(reason) = reader.wait_for_turn(&opened, &(self.settings)()) {
                 return Some(failed(reason));
             }
-            self.passed_on(&behind, tool, arguments)
+            match &behind.hands {
+                Some(hands) if tool == using::NAME => {
+                    let settings = (self.settings)();
+                    let call = || using::use_pages(hands.as_ref(), &settings, arguments);
+                    Some(self.tabs.used(call))
+                }
+                _ => self.passed_on(&behind, tool, arguments),
+            }
         }
     }
 
@@ -568,15 +611,20 @@ fn browsers(list: &str) -> impl Iterator<Item = Browser<'_>> {
     })
 }
 
-/// What the agent is told to do with the tools there are; none if there are none.
-fn instructions(has_reader: bool, has_renderer: bool, has_browser_mcp: bool) -> Option<String> {
+/// What the agent is told to do with the tools there are; none if there are none. `clicking` is about the tool that clicks.
+fn instructions(
+    has_reader: bool,
+    has_renderer: bool,
+    clicking: Option<&'static str>,
+) -> Option<String> {
     let only_rendered = has_renderer && !has_reader;
+    let clicks = clicking.is_some();
     let parts = [
-        (has_reader && has_renderer && has_browser_mcp, PAGES),
-        (only_rendered && has_browser_mcp, RENDERED_PAGES),
+        (has_reader && has_renderer && clicks, PAGES),
+        (only_rendered && clicks, RENDERED_PAGES),
         (has_reader, READING),
         (only_rendered, RENDERING),
-        (has_browser_mcp, CLICKING),
+        (clicks, clicking.unwrap_or_default()),
         (has_renderer, SHOWING),
     ];
     let wanted: Vec<&str> = parts
@@ -589,8 +637,8 @@ fn instructions(has_reader: bool, has_renderer: bool, has_browser_mcp: bool) -> 
 /// The help of `riggy mcp browser`, with the instructions for all its tools.
 pub fn help() -> String {
     format!(
-        "riggy mcp browser: MCP server (stdio) for web pages. Its tool `read_page(address, find?, part?, as?, pages?, anew?)` reads a page as text or as pictures, and `show_page(url, reason, text, language)` shows one to the user. It passes on the tools of agent-web-renderer for single websites, and of Browser MCP, which clicks and types in the agent browser. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
-        instructions(true, true, true).unwrap_or_default()
+        "riggy mcp browser: MCP server (stdio) for web pages. Its tool `read_page(address, find?, part?, as?, pages?, anew?)` reads a page as text or as pictures, `browser(commands)` clicks and types in the agent browser, and `show_page(url, reason, text, language)` shows a page to the user. Tools whose program is not installed are left out.\n\nUsage: riggy mcp browser [--help]\n\n# Instructions for the agent\n\n{}",
+        instructions(true, true, Some(CLICKING)).unwrap_or_default()
     )
 }
 
@@ -645,6 +693,7 @@ mod tests {
 
     use riggy_domain::agent::AgentId;
     use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
+    use riggy_domain::clicking::{Course, Gain, Step};
     use riggy_domain::ports::{Pipes, WebPages};
     use riggy_domain::reading::{Loaded, Manners, Pictures, Visit};
     use riggy_domain::settings::Settings;
@@ -820,6 +869,7 @@ mod tests {
         Programs::new(
             Box::new(move |_| renderer.clone()),
             Box::new(move |_| browser_mcp.clone()),
+            None,
             browser,
             Arc::new(Reader::new(Box::new(Web(false)), String::new())),
         )
@@ -933,11 +983,15 @@ mod tests {
         });
         let replies = conversation(&missing, &browser_mcp, &[list]);
         assert_eq!(names(&replies), ["browser"]);
-        assert_eq!(replies[0]["result"]["instructions"], CLICKING);
+        assert_eq!(replies[0]["result"]["instructions"], PASSED_CLICKING);
         assert_eq!(missing.starts.load(Ordering::Relaxed), 0);
-        assert_eq!(instructions(false, false, false), None);
+        assert_eq!(instructions(false, false, None), None);
         assert!(PAGES.trim_end().chars().count() <= SEEN_AT_FIRST);
-        assert!(instructions(true, true, true).unwrap().starts_with(PAGES));
+        assert!(
+            instructions(true, true, Some(CLICKING))
+                .unwrap()
+                .starts_with(PAGES)
+        );
     }
 
     #[test]
@@ -982,6 +1036,60 @@ mod tests {
         assert_eq!(browser_mcp.known_tools().unwrap(), [named("browser")]);
         let starts = [&renderer, &browser_mcp].map(|it| it.starts.load(Ordering::Relaxed));
         assert_eq!(starts, [0, 1]);
+    }
+
+    /// Hands that do nothing but note when their tabs close.
+    #[derive(Default)]
+    struct FakeHands {
+        steps: AtomicUsize,
+        closings: AtomicUsize,
+    }
+
+    impl Hands for FakeHands {
+        fn perform(&self, _: &BrowserSettings, steps: &[Step]) -> Course {
+            self.steps.fetch_add(steps.len(), Ordering::Relaxed);
+            Course {
+                gains: steps.iter().map(|_| Ok(Gain::Nothing)).collect(),
+                ..Course::default()
+            }
+        }
+
+        fn close(&self) {
+            self.closings.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn riggys_own_hands_click_unless_the_user_wants_browser_mcp() {
+        let renderer = Arc::new(FakeProgram::new(&["render_page"]));
+        let browser_mcp = Arc::new(FakeProgram::new(&["browser"]));
+        let hands = Arc::new(FakeHands::default());
+        let mut programs = programs(&renderer, &browser_mcp);
+        let own = hands.clone();
+        programs.hands = Some(Box::new(move || own.clone()));
+        programs.learn(&BrowserSettings::default());
+        let events = FakeEvents::default();
+        let agent = || Agent::new(&events, AgentId(1), Vec::new());
+        let browsing = Browsing::new(agent(), &Settings::default, &programs);
+        let arguments = json!({ "commands": "goto example.org\nclick e1" });
+        let result = browsing.call("browser", &arguments).unwrap();
+        assert_eq!(result["content"][0]["text"], "✓ 2 steps");
+        let wrong = browsing.call("browser", &json!({ "commands": "jump" }));
+        assert_eq!(wrong.unwrap()["isError"], true);
+        assert_eq!(hands.steps.load(Ordering::Relaxed), 2);
+        browsing.leave();
+        assert_eq!(hands.closings.load(Ordering::Relaxed), 1);
+        assert_eq!(browser_mcp.starts.load(Ordering::Relaxed), 0);
+
+        let settings = || {
+            let mut settings = Settings::default();
+            settings.browser.use_browser_mcp = true;
+            settings
+        };
+        let browsing = Browsing::new(agent(), &settings, &programs);
+        let result = browsing.call("browser", &arguments).unwrap();
+        assert_ne!(result["content"][0]["text"], "✓ 2 steps");
+        assert_eq!(hands.steps.load(Ordering::Relaxed), 2);
     }
 
     #[test]

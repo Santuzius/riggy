@@ -35,8 +35,9 @@ use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::sound::Loudspeakers;
 use riggy_infrastructure::sound::others::{self, PipeWireStreams};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
-use riggy_infrastructure::web_pages::{self, PageReader};
-use riggy_services::reading::Reader;
+use riggy_infrastructure::web_pages::{self, HandsInBrowser, PageReader};
+use riggy_infrastructure::window_manager::Backstage;
+use riggy_services::reading::{Reader, is_check_title};
 use riggy_services::{Ports, Riggy};
 
 /// How long a core that was just started may take until it listens.
@@ -156,10 +157,13 @@ fn core(asleep: bool) -> Outcome {
         },
         asleep,
     );
-    let agents = Arc::new(Agents::new(programs(plugins), search_engines));
+    let backstage = Backstage::new(&folders::runtime(), BROWSER_WINDOW);
+    let browsing = programs(plugins, backstage.clone());
+    let agents = Arc::new(Agents::new(browsing, search_engines));
     let (leaving, mut signals) = (agents.clone(), EndSignals::new()?);
     std::thread::spawn(move || {
         signals.wait();
+        backstage.end();
         leaving.dismiss(CORE_END);
         std::process::exit(0);
     });
@@ -225,19 +229,29 @@ fn mcp_server(server: McpServer) -> Outcome {
     Ok(())
 }
 
+/// What the window of the agent browser is called by the desktop.
+const BROWSER_WINDOW: &str = "agent-web-renderer";
+
 /// The programs behind the browser tools.
-fn programs(fetched: Arc<Pack>) -> Programs {
+fn programs(fetched: Arc<Pack>, backstage: Backstage) -> Programs {
     let own = folders::config().join("riggy/plugins");
     let program = |name, command| Arc::new(PipedProgram::new(name, command, folders::cache()));
+    let hands = HandsInBrowser::new(
+        Box::new(devtools_address),
+        backstage.clone(),
+        is_check_title,
+    );
     Programs::new(
         Box::new(move |settings| program("agent-web-renderer", settings.renderer_with("mcp"))),
         Box::new(move |settings| program("Browser MCP", settings.browser_mcp())),
+        Some(Box::new(move || hands.for_agent())),
         Box::new(RenderersBrowser),
         Arc::new(Reader::new(
             Box::new(PageReader::new(
                 folders::runtime().join("reader"),
                 Box::new(move || fetched.present().into_iter().chain([own.clone()]).collect()),
                 Box::new(devtools_address),
+                backstage,
             )),
             language(),
         )),

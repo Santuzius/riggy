@@ -47,6 +47,10 @@
     else if (Math.min(box.width, box.height) < 48) symbols++;
     else mark(element, label(element));
   }
+  // What an agent could use.
+  const seen = (selector) => [...document.querySelectorAll(selector)].filter((element) => !isHidden(element) && element.checkVisibility({ visibilityProperty: true })).length;
+  const buttons = seen('button, input[type=button], input[type=submit], input[type=image], [role=button]');
+  const fields = seen('input:not([type=button], [type=submit], [type=image], [type=hidden]), select, textarea, [contenteditable=""], [contenteditable=true]');
   // Letters by their place on the page.
   const letters = { text: 0, menus: 0, footer: 0, sidebars: 0, banners: 0, hidden: 0 };
   const NOISE = /cookie|consent|gdpr|usercentrics|borlabs|klaro|cmp[-_]|onetrust|ccm-|skip-?link/i;
@@ -77,5 +81,5 @@
     const size = node.textContent.replace(/[^\p{L}\p{N}]+/gu, '').length;
     if (size) letters[place(parent)] += size;
   }
-  return { pictures, symbols, videos, letters };
+  return { pictures, symbols, videos, fields, buttons, letters };
 }

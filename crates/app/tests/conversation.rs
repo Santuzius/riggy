@@ -22,6 +22,7 @@ use riggy_infrastructure::processes::tools::PipedProgram;
 use riggy_infrastructure::search_engines::{self, SearchPage, SearxNg};
 use riggy_infrastructure::speech_server::{QwenDownload, QwenServer};
 use riggy_infrastructure::web_pages::{self, PageReader};
+use riggy_infrastructure::window_manager::Backstage;
 use riggy_services::reading::Reader;
 use riggy_services::{Ports, Riggy};
 use serde_json::{Value, json};
@@ -133,9 +134,16 @@ fn an_agent_works_asks_and_finishes() {
         std::env::temp_dir().join("riggy-conversation-reader"),
         Box::new(Vec::new),
         Box::new(|_| Err("there is none".into())),
+        Backstage::new(&std::env::temp_dir(), "none"),
     );
     let reader = Arc::new(Reader::new(Box::new(reader), "en-US".into()));
-    let programs = Programs::new(nothing(), nothing(), Box::new(RenderersBrowser), reader);
+    let programs = Programs::new(
+        nothing(),
+        nothing(),
+        None,
+        Box::new(RenderersBrowser),
+        reader,
+    );
     let agents = Arc::new(socket::Agents::new(programs, search_engines));
     std::thread::spawn(move || socket::serve(&listener, &riggy, &agents));
 

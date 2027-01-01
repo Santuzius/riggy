@@ -15,7 +15,6 @@ riggy (core) ──┬── MCP servers, one for each connected agent
    │           ├── SearXNG (child process), one for all agents and the user, only while someone searches
    │           ├── browser for reading pages (child process, without a window), one for all agents, only while someone reads
    │           ├── agent-web-renderer (child process), one for all agents
-   │           ├── Browser MCP (child process), one per agent
    │           └── agent browser (started by agent-web-renderer)
    │  riggy.sock: events out, requests in (JSON lines, versioned)
    ▼
@@ -23,11 +22,11 @@ riggy-view (Godot): desktop mascot | window with the room
 ```
 
 - **The tools run in the core.** What an agent starts as its MCP server passes every line on to the core and back, and knows only as much of MCP as it needs to answer while no core runs (`inbound/src/mcp/relay.rs`). After a restart of Riggy it connects again with the next message, introduces the agent once more and tells it that the tools may have changed. So agents that run on get the tools and texts of an update, and settings count for all of them at once.
-- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. One agent-web-renderer ends with the last of them. Browser MCP tells by its connection whose tabs are whose, so each agent has one of its own.
+- **What agents share:** one browser reads pages for all of them, and a page that one has read is kept for the others too. One agent-web-renderer ends with the last of them. In the agent browser each agent has tabs of its own (`infrastructure/src/web_pages/hands.rs`), and knows nothing of the others and of the user's.
 - **Sleep concerns voice and view only.** Each Riggy can sleep independently. The core drops its speech from the shared queue and stops the server when every Riggy sleeps. The tools work while Riggy sleeps. Before it quits, it closes the tabs the agents have opened.
 - **The core runs without a view.** Speech, tray and agent browser keep working while no view is open. At most one view runs at a time. The settings are part of the room; without the room they open in a window of their own, which is a second `riggy-view` and counts as no view.
 - **A view can be closed or crash at any time.** Closing it frees its video memory. The core plays all sound itself and starts the view when at least one Riggy has a visible figure. It sends figure visibility separately from agent states and monitor content.
-- **Child processes end with the program that started them**, even if it crashes. Two things run on by themselves: the agent browser, which other programs may use as well and which ends when no page has been open for five minutes, and the background process of Browser MCP, which all agents share and which ends ten minutes after the last one.
+- **Child processes end with the program that started them**, even if it crashes. Only the agent browser runs on by itself. Other programs may use it as well, and it ends when no page has been open for five minutes.
 - **The core decides, the view shows.** A view holds no state that would be missed after a restart. What the user does in it (a setting, a click on a monitor) goes to the core as a request and comes back as an event.
 
 ## Layers

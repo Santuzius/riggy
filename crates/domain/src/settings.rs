@@ -565,8 +565,10 @@ impl Default for AgentSettings {
 pub struct BrowserSettings {
     /// Reads pages and starts the agent browser: agent-web-renderer.
     pub renderer: Vec<String>,
-    /// The server of Browser MCP, which clicks and types.
+    /// The server of Browser MCP.
     pub browser_mcp: Vec<String>,
+    /// Browser MCP clicks and types in place of Riggy itself.
+    pub use_browser_mcp: bool,
 }
 
 impl BrowserSettings {

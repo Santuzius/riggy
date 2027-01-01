@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::agent::{AgentId, AgentState, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, Entered};
+use crate::clicking::{Course, Step};
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
@@ -175,6 +176,14 @@ pub trait WebPages: Send + Sync {
     fn load(&self, visit: &Visit) -> Result<Loaded, String>;
     /// How the page looks, loaded in the same way.
     fn pictures(&self, visit: &Visit) -> Result<Pictures, String>;
+}
+
+/// The tabs of one agent in the agent browser, where it clicks and types.
+pub trait Hands: Send + Sync {
+    /// Does the steps one after the other, until one fails.
+    fn perform(&self, settings: &BrowserSettings, steps: &[Step]) -> Course;
+    /// Closes the tabs.
+    fn close(&self);
 }
 
 /// The agents on this computer that have a command to enter an MCP server.

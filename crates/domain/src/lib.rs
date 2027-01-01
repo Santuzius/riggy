@@ -3,11 +3,13 @@
 pub mod agent;
 pub mod agent_browser;
 pub mod agent_programs;
+pub mod clicking;
 pub mod language;
 pub mod light;
 pub mod look;
 pub mod messages;
 pub mod monitors;
+pub mod outline;
 pub mod packs;
 pub mod ports;
 pub mod reading;

@@ -23,18 +23,18 @@ The server also tells the agent what to do, each part with a switch in the setti
 Every tool of Riggy's servers says what it can change ([hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) of MCP): tools that read pages or skills nothing, `speak` only Riggy, `show_page` opens a page, `browser` can do anything on one. Agents use this to decide whether to ask the user before a call, and which calls may run at the same time. `speak` also asks Claude Code to load it [from the start](https://code.claude.com/docs/en/mcp), since every turn begins with it.
 
 ## For agents: web pages
-`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. Riggy reads pages itself. The core also passes on the tools of two other programs, which it starts when an agent asks for the tools. All agents share one agent-web-renderer:
+`riggy mcp browser` is a second MCP server, for agents that need web pages. They know it as `riggy-browser`. Riggy reads pages and uses them itself. agent-web-renderer, which all agents share, starts the agent browser:
 
 | Tools | From | Needs |
 |---|---|---|
 | `read_page` | Riggy | a browser without a window: `chrome-headless-shell` next to Riggy or in `PATH`, or else Chrome, Chromium, Brave or Edge |
 | only without a browser for `read_page`: `render_page`, `render_pages` and tools for single websites, such as `geizhals_list` and `ats_jobs` | [agent-web-renderer](https://github.com/Santuzius/agent-web-renderer) | `agent-web-renderer` in `PATH` or `~/.local/bin` |
-| `browser` for clicking and typing | [Browser MCP](https://browsermcp.io) | Node.js 20 or later (`npx`) |
+| `browser` for clicking and typing | Riggy | `agent-web-renderer`, which starts the agent browser |
 | `show_page` | Riggy | `agent-web-renderer`, which starts the agent browser |
 
 Tools whose program is missing are not offered. The list comes at once, even while the programs still start, since the core keeps the tools they had the last time in `~/.cache/riggy`; if they have other ones now, the agent hears of it with `notifications/tools/list_changed`. To learn them, the core starts each program once as soon as the tools for web pages are switched on.
 
-Calls run side by side, so a slow page holds no other up. An agent waits at most 50 seconds for a call. What takes longer runs on, and the agent gets the result when it calls again with the same arguments; five minutes after it was ready, such a call starts anew. The core starts the agent browser when `browser` needs it, and ties the agent to it: Browser MCP would otherwise open new tabs in the browser the user looked at last, which may be their own if it has the extension too. An agent can still choose another one with `browser use`. A program that ends is started again with the next call.
+Calls run side by side, so a slow page holds no other up. An agent waits at most 50 seconds for a call. What takes longer runs on, and the agent gets the result when it calls again with the same arguments; five minutes after it was ready, such a call starts anew. A program that ends is started again with the next call.
 
 | `read_page` | |
 |---|---|
@@ -51,6 +51,14 @@ Calls run side by side, so a slow page holds no other up. An agent waits at most
 - **Single websites:** [plugins](plugins.md) know how to read some of them, such as shops and the job portals of employers, and return their lists as tables. The user downloads them on the page "Browser", and can add own ones.
 - **Pause:** between two pages of the same website lies 1 second, whichever agents ask for them, also for those that an agent opens with `browser`. Settings → Browser, or `pause` in `[reading]`; a plugin can ask for more. If a website answers that it was asked too often, no agent gets it for the next 10 minutes.
 - **Who reads:** a browser without a window and with an empty profile, started with the first page and ended after 5 minutes without one. Each page gets a session of its own. Riggy talks to it over two pipes, so that no other program can reach it. If a website wants a proof that a human is there, the page is read in the agent browser, and if it asks there too, the agent is told to show it to the user. The next pages of this website go there at once. Riggy touches a page there only after the website has let it in, since such checks also look for the tools of developers.
+
+`browser` takes `commands`, one per line, in the language of [Browser MCP](https://browsermcp.io), which is close to Playwright's: `goto`, `click`, `fill`, `select`, `check`, `press`, `wait`, `snapshot`, `find`, `get`, `tab`, `screenshot` and more; the tool describes them all.
+
+- **What the agent sees:** no HTML but a list of what can be used, such as `e5 textbox "Name" = "Ada"`, made from the tree that browsers keep for assistive technology. It reaches into frames and web components, and names things that react to a click although their HTML does not say so. `e5` stays the same as long as the element is there. After each call the agent only gets what has changed; of a new page it gets the list if it is short, or else the number of things on it.
+- **What the list does not show,** such as a map, can be seen with `screenshot` and clicked with a point of the picture: `click 640,320`.
+- **How it clicks:** over DevTools, at the place of the element, after bringing it into view. The user's pointer and keyboard are not involved. If something lies over the element, it is not clicked, and the agent hears what it is. Questions of the page in a window of their own are declined unless the agent has allowed it before the step.
+- **While the window is minimised:** KDE Plasma draws no minimised windows, so pages would stand still and no picture could be taken. As long as an agent uses the browser, and for 8 seconds after that, its window is open outside the screen instead, transparent and below all others, without ever becoming the active one. On other desktops it stays minimised; clicking and typing work there too, but there may be no pictures.
+- **Keys** reach only the tab in front, so agents that press keys at the same time take turns for that moment. Everything else runs side by side.
 
 | `show_page` | |
 |---|---|
@@ -70,11 +78,12 @@ Nothing has to be cleaned up by the agent:
 
 If a helper of the agent still uses a tab after `done`, the 5 minutes count. Sign-ins survive the end of the browser.
 
-Other commands for the two programs go into `settings.toml`, for example where Node.js is not in `PATH`:
+Another command for agent-web-renderer goes into `settings.toml`. There Browser MCP can also be chosen for clicking and typing, as before version 0.17; it needs its extension in the agent browser and Node.js 20 or later:
 
 ```toml
 [browser]
 renderer = ["/path/to/agent-web-renderer"]
+use_browser_mcp = true
 browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@2.4.0"]
 ```
 

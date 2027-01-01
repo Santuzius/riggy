@@ -3,8 +3,12 @@
 mod browser;
 mod devtools;
 mod files;
+mod hands;
+mod keys;
 mod loading;
+mod outlining;
 mod plugins;
+mod sheet;
 mod tab;
 
 use std::path::PathBuf;
@@ -17,10 +21,12 @@ use riggy_domain::settings::BrowserSettings;
 
 use self::browser::{Browser, program};
 use self::devtools::DevTools;
+pub use self::hands::HandsInBrowser;
 use self::loading::Reading;
 use self::plugins::Plugins;
 pub use self::plugins::pack;
 use self::tab::{Frame, Tab};
+use crate::window_manager::Backstage;
 
 /// How many pages are open at once.
 const AT_ONCE: usize = 4;
@@ -44,7 +50,7 @@ const MISSING: &str =
     "there is no browser for reading on this computer. Chrome, Chromium, Brave or Edge would do";
 
 /// Starts the agent browser of these settings unless it runs, and returns the address of its DevTools.
-type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
+pub type AgentBrowser = Box<dyn Fn(&BrowserSettings) -> Result<String, String> + Send + Sync>;
 
 /// The folders that have plugins at the moment. The plugin in a later one takes the place of one with the same name.
 type PluginFolders = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
@@ -54,6 +60,8 @@ pub struct PageReader {
     /// For the browser's profile.
     folder: PathBuf,
     plugins: PluginFolders,
+    /// Where the agent browser's window is drawn.
+    backstage: Backstage,
     shared: Arc<Shared>,
 }
 
@@ -75,11 +83,17 @@ struct State {
 
 impl PageReader {
     /// `folder` is for the browser's profile.
-    pub fn new(folder: PathBuf, plugins: PluginFolders, agent_browser: AgentBrowser) -> Self {
+    pub fn new(
+        folder: PathBuf,
+        plugins: PluginFolders,
+        agent_browser: AgentBrowser,
+        backstage: Backstage,
+    ) -> Self {
         Self {
             agent_browser,
             folder,
             plugins,
+            backstage,
             shared: Arc::default(),
         }
     }
@@ -153,7 +167,9 @@ impl PageReader {
     ) -> Result<T, String> {
         let address = Plugins::present(&(self.plugins)()).completed(visit.address);
         if let Some(settings) = visit.agent_browser {
-            let devtools = DevTools::over_socket(&(self.agent_browser)(settings)?)?;
+            let devtools = Arc::new(DevTools::over_socket(&(self.agent_browser)(settings)?)?);
+            let _drawn = self.backstage.entered();
+            let _front = self.backstage.front().lock().unwrap();
             let tab = Tab::in_agent_browser(&devtools, &address, visit.is_check)?;
             is_page(&tab)?;
             return work(tab, None);
@@ -362,12 +378,39 @@ impl Drop for Use<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+mod website {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
+    /// Starts a small website of these pages, each with its path and its kind, and returns its address.
+    pub fn website(pages: &'static [(&str, &str, &str)]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut lines = BufReader::new(&stream).lines();
+                    let first = lines.next()?.ok()?;
+                    while !lines.next()?.ok()?.is_empty() {}
+                    let path = first.split(' ').nth(1)?;
+                    let (status, kind, body) = match pages.iter().find(|page| page.0 == path) {
+                        Some((_, kind, body)) => ("200 OK", *kind, *body),
+                        None => ("404 Not Found", "text/html", "<p>Nothing here</p>"),
+                    };
+                    let size = body.len();
+                    write!(&stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n{body}").ok()
+                });
+            }
+        });
+        address
+    }
+}
+
+#[cfg(test)]
+mod tests {
     use riggy_domain::reading::PART_HEIGHT;
 
+    use super::website::website;
     use super::*;
 
     const SHOP: &str = r#"<title>Shop</title><nav><a href="/a">First</a> <a href="/b">Second</a></nav>
@@ -395,33 +438,6 @@ script = "list.js"
 "#;
     const SCRIPT: &str = "// A comment before it\nasync (page, tools) => ({ text: tools.table([{ Text: tools.text(document.body), More: '' }, { Text: await (await fetch('/b')).text() + page.pages }]), notes: ['made by a plugin'] })\n";
 
-    /// The address of a small website.
-    fn website() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                std::thread::spawn(move || {
-                    let mut lines = BufReader::new(&stream).lines();
-                    let first = lines.next()?.ok()?;
-                    while !lines.next()?.ok()?.is_empty() {}
-                    let path = first.split(' ').nth(1)?;
-                    let (status, kind, body) = match path {
-                        "/" => ("200 OK", "text/html", SHOP),
-                        "/frame" => ("200 OK", "text/html", "<p>Inside of the frame</p>"),
-                        "/b" => ("200 OK", "text/plain", "b"),
-                        "/list" => ("200 OK", "text/html", LIST),
-                        "/file" => ("200 OK", "application/zip", "PK"),
-                        _ => ("404 Not Found", "text/html", "<p>Nothing here</p>"),
-                    };
-                    let size = body.len();
-                    write!(&stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n{body}").ok()
-                });
-            }
-        });
-        address
-    }
-
     /// One test for everything, so that only one browser has to start. Computers without one have nothing to test.
     #[test]
     fn a_page_shows_everything_that_it_has() {
@@ -434,8 +450,15 @@ script = "list.js"
             folder.clone(),
             Box::new(move || vec![plugins.clone()]),
             Box::new(|_| Err("there is none".into())),
+            Backstage::new(&folder, "none"),
         );
-        let website = website();
+        let website = website(&[
+            ("/", "text/html", SHOP),
+            ("/frame", "text/html", "<p>Inside of the frame</p>"),
+            ("/b", "text/plain", "b"),
+            ("/list", "text/html", LIST),
+            ("/file", "application/zip", "PK"),
+        ]);
         let visit = |address| Visit {
             address,
             pages: 1,

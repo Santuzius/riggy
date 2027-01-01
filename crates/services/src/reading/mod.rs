@@ -8,5 +8,5 @@ mod page;
 mod parts;
 mod reader;
 
-pub use page::Page;
+pub use page::{Page, is_check_title};
 pub use reader::{MOST_PAGES, Part, Reader, Wanted};

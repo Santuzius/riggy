@@ -6,7 +6,7 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tungstenite::WebSocket;
@@ -55,6 +55,8 @@ struct State {
 
 /// How long a browser may take to accept a connection.
 const GREETING: Duration = Duration::from_secs(10);
+/// How long a command without a reply lets other things wait.
+const MEANWHILE: Duration = Duration::from_millis(40);
 const CLOSED: &str = "the browser has ended";
 
 impl DevTools {
@@ -143,6 +145,19 @@ impl DevTools {
         parameters: Value,
         patience: Duration,
     ) -> Reply {
+        self.call_while(session, method, parameters, patience, || {})
+    }
+
+    /// The same, with something to do every now and then until the reply comes. Some commands only end after another one, such as a click that makes the page ask something.
+    pub fn call_while(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        parameters: Value,
+        patience: Duration,
+        mut meanwhile: impl FnMut(),
+    ) -> Reply {
+        let until = Instant::now() + patience;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut request = json!({ "id": id, "method": method, "params": parameters });
         if let Some(session) = session {
@@ -158,7 +173,13 @@ impl DevTools {
         }
         let sent = (self.input.lock().unwrap())(&request.to_string());
         let reply = match sent {
-            Ok(()) => reply.recv_timeout(patience),
+            Ok(()) => loop {
+                let left = until.saturating_duration_since(Instant::now());
+                match reply.recv_timeout(left.min(MEANWHILE)) {
+                    Err(RecvTimeoutError::Timeout) if !left.is_zero() => meanwhile(),
+                    other => break other,
+                }
+            },
             Err(_) => Err(RecvTimeoutError::Disconnected),
         };
         reply.unwrap_or_else(|reason| {

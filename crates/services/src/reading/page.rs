@@ -291,6 +291,19 @@ fn amounts(sections: &[Section], body: &str) -> Vec<String> {
     } else if let Some(videos) = others.last().filter(|other| other.ends_with("videos")) {
         notes.push(format!("The page has {videos}."));
     }
+    let named = |number: usize, name: &str| match number {
+        0 => None,
+        1 => Some(format!("1 {name}")),
+        number => Some(format!("{number} {name}s")),
+    };
+    let usable = [
+        named(count(|section| section.counts.fields), "field"),
+        named(count(|section| section.counts.buttons), "button"),
+    ];
+    let usable: Vec<_> = usable.into_iter().flatten().collect();
+    if !usable.is_empty() {
+        notes.push(format!("There are {} on it.", usable.join(" and ")));
+    }
     notes
 }
 

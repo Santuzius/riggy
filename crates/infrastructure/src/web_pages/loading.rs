@@ -77,14 +77,14 @@ struct Made {
 }
 
 /// A page that is open, and how much time is left for it.
-pub(super) struct Reading<'a, 'b> {
-    pub tab: &'a mut Tab<'b>,
+pub(super) struct Reading<'a> {
+    pub tab: &'a mut Tab,
     pub until: Instant,
     pub plugins: &'a Plugins,
     pub notes: Vec<String>,
 }
 
-impl Reading<'_, '_> {
+impl Reading<'_> {
     fn left(&self) -> Duration {
         self.until.saturating_duration_since(Instant::now())
     }

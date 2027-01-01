@@ -1,5 +1,6 @@
 //! The view's windows on X11 or Xwayland: what Godot has no functions for. The findings behind it are in `doc/architecture.md`.
 
+mod backstage;
 mod focus;
 mod hints;
 mod light;
@@ -18,6 +19,7 @@ use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use zbus::blocking::Connection as Bus;
 
+pub use self::backstage::{Backstage, Stay};
 pub use self::focus::open_without_focus;
 use self::hints::{PLACING, bring_forward, place, set_hints, show_on_all_desktops};
 pub use self::light::KWinLight;

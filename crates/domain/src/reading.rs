@@ -118,6 +118,9 @@ pub struct Counts {
     /// Small ones, which have no mark in the text.
     pub symbols: usize,
     pub videos: usize,
+    /// What can be filled in or chosen, and the buttons.
+    pub fields: usize,
+    pub buttons: usize,
     pub letters: Letters,
 }
 

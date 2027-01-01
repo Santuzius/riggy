@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
@@ -31,7 +32,7 @@ const INSTALLED: [&str; 9] = [
 const WITH_PIPES: &str = r#"exec 3<&0 4>&1 </dev/null >/dev/null 2>&1; exec "$@""#;
 
 pub(super) struct Browser {
-    pub devtools: DevTools,
+    pub devtools: Arc<DevTools>,
     /// As it introduces itself to websites: with its real version, without the word "Headless".
     pub name: String,
     /// It ends when this is gone.
@@ -81,7 +82,7 @@ impl Browser {
             let _ = fs::remove_dir_all(profile);
         });
         let (input, output) = pipes.recv().map_err(|err| err.to_string())??;
-        let devtools = DevTools::over_pipes(input, output);
+        let devtools = Arc::new(DevTools::over_pipes(input, output));
         let version = devtools
             .call(None, "Browser.getVersion", json!({}), START)
             .map_err(|reason| format!("the browser for reading does not start: {reason}"))?;

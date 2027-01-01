@@ -1,6 +1,7 @@
 //! One page in the invisible browser, in a session of its own.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,10 @@ const SMALLEST: u32 = 300;
 const ADMISSION: Duration = Duration::from_secs(30);
 /// How long a page has to be there until it counts as let in.
 const ADMITTED: Duration = Duration::from_secs(1);
+/// After this long a page without a title counts as let in, too.
+const UNTITLED: Duration = Duration::from_secs(4);
+/// How long a page may take to hear of a moved pointer.
+const POINTED: Duration = Duration::from_millis(250);
 /// Scripts run in a world of their own, in which the page cannot change them, nor they the page's own.
 const WORLD: &str = "riggy";
 const JOIN: &str = include_str!("scripts/join.js");
@@ -34,9 +39,16 @@ const JOIN: &str = include_str!("scripts/join.js");
 /// A document: the page itself, or one within it.
 #[derive(Clone, Debug)]
 pub(super) struct Frame {
-    session: String,
-    id: String,
+    pub session: String,
+    pub id: String,
     pub address: String,
+}
+
+/// Something in a document, by the number the browser gives it.
+#[derive(Clone, Debug)]
+pub(super) struct Element {
+    pub frame: Frame,
+    pub node: i64,
 }
 
 /// How a website has answered when it was asked for the page.
@@ -46,37 +58,43 @@ pub(super) struct Response {
     pub kind: String,
 }
 
-pub(super) struct Tab<'a> {
-    devtools: &'a DevTools,
+pub(super) struct Tab {
+    pub devtools: Arc<DevTools>,
     /// Its private session with what it needs there; none in the agent browser, where the user's sign-ins count.
-    private: Option<Private<'a>>,
+    private: Option<Private>,
     session: String,
-    target: String,
+    pub target: String,
     events: Receiver<Event>,
     /// How much of a page can be drawn at once, in pixels. A browser with a window draws no more than fits in, and repeats it below.
     sheet: (u32, u32),
     /// Frames of other websites, which the browser keeps apart: the session of each, and the one around it.
     apart: Vec<(Frame, String)>,
-    /// What is on its way, since when.
-    open: HashMap<(String, String), Instant>,
+    /// What is on its way, since when and for which frame.
+    open: HashMap<(String, String), (Instant, String)>,
     changed: Instant,
     /// The last answer with a document for the page itself.
     response: Response,
     worlds: HashMap<String, i64>,
+    /// How the next question in a window of its own is answered, and what is entered there.
+    pub answer: Option<(bool, Option<String>)>,
+    /// What the page has said in windows of its own, and whether it was accepted.
+    pub said: Vec<(String, bool)>,
+    /// What is being dragged.
+    pub dragged: Option<Value>,
 }
 
 /// What makes a tab independent of all others.
-struct Private<'a> {
+struct Private {
     context: String,
     /// As the browser introduces itself.
-    name: &'a str,
+    name: String,
     /// In which websites are asked to answer.
-    language: &'a str,
+    language: String,
 }
 
-impl<'a> Tab<'a> {
+impl Tab {
     /// An empty one in the browser for reading. `language` is the one in which websites are asked to answer, such as `de-DE`.
-    pub fn opened(browser: &'a Browser, language: &'a str) -> Result<Self, String> {
+    pub fn opened(browser: &Browser, language: &str) -> Result<Self, String> {
         let call = |method, parameters| browser.devtools.call(None, method, parameters, PATIENCE);
         let context = call(
             "Target.createBrowserContext",
@@ -89,32 +107,96 @@ impl<'a> Tab<'a> {
         let target = text(&call("Target.createTarget", wanted)?["targetId"]);
         let private = Private {
             context,
-            name: &browser.name,
-            language,
+            name: browser.name.clone(),
+            language: language.into(),
         };
-        Self::attached(&browser.devtools, Some(private), target)
+        Self::attached(&browser.devtools, Some(private), target)?.sized()
     }
 
-    /// A page in the agent browser, in front of its others, since some browsers draw no tab behind them. Nothing touches it before the website has let it in: whoever looks whether a human is there also looks for tools of developers.
+    /// A page in the agent browser, in front of its others, since some browsers draw no tab behind them.
     pub fn in_agent_browser(
-        devtools: &'a DevTools,
+        devtools: &Arc<DevTools>,
         address: &str,
         is_check: fn(&str) -> bool,
     ) -> Result<Self, String> {
-        let call = |method, parameters| devtools.call(None, method, parameters, PATIENCE);
-        let wanted = json!({ "url": address, "background": false });
-        let target = text(&call("Target.createTarget", wanted)?["targetId"]);
+        let target = created(devtools, address, false)?;
+        Self::admitted(devtools, target, is_check)?.sized()
+    }
+
+    /// A page in the agent browser for somebody who uses it. It stays as large as the window, and takes itself for the one the user looks at.
+    pub fn for_use(
+        devtools: &Arc<DevTools>,
+        address: &str,
+        is_check: fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        let target = created(devtools, address, true)?;
+        Self::taken_over(devtools, target, is_check)
+    }
+
+    /// The same with a tab that another page has opened.
+    pub fn taken_over(
+        devtools: &Arc<DevTools>,
+        target: String,
+        is_check: fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        let tab = Self::admitted(devtools, target, is_check)?;
+        let on = json!({ "enabled": true });
+        tab.call(&tab.session, "Emulation.setFocusEmulationEnabled", on)?;
+        // Otherwise a drag would be one of the desktop, with the user's pointer.
+        let on = json!({ "enabled": true });
+        tab.call(&tab.session, "Input.setInterceptDrags", on)?;
+        Ok(tab)
+    }
+
+    /// Nothing touches the tab before the website has let it in: whoever looks whether a human is there also looks for tools of developers.
+    fn admitted(
+        devtools: &Arc<DevTools>,
+        target: String,
+        is_check: fn(&str) -> bool,
+    ) -> Result<Self, String> {
         let until = Instant::now() + ADMISSION;
         let mut since = Instant::now();
-        while Instant::now() < until && since.elapsed() < ADMITTED {
+        let mut was_check = false;
+        loop {
             std::thread::sleep(LOOK);
-            let info = call("Target.getTargetInfo", json!({ "targetId": target }))?;
-            let title = text(&info["targetInfo"]["title"]);
-            if title.is_empty() || title == "about:blank" || is_check(&title) {
+            let info = json!({ "targetId": target });
+            let info = devtools.call(None, "Target.getTargetInfo", info, PATIENCE)?;
+            let (title, address) = (
+                text(&info["targetInfo"]["title"]),
+                text(&info["targetInfo"]["url"]),
+            );
+            let is_check = is_check(&title);
+            was_check |= is_check;
+            let is_empty = address.is_empty() || address == "about:blank";
+            // Until the page is there, its address is its title, and some never have another one.
+            if title.is_empty() || title == "about:blank" || is_check {
                 since = Instant::now();
             }
+            let waited = ADMISSION.saturating_sub(until.saturating_duration_since(Instant::now()));
+            let is_untitled = !was_check && !is_empty && waited >= UNTITLED;
+            if since.elapsed() >= ADMITTED || is_untitled {
+                break;
+            }
+            if waited >= ADMISSION {
+                if is_empty {
+                    let _ = devtools.call(
+                        None,
+                        "Target.closeTarget",
+                        json!({ "targetId": target }),
+                        PATIENCE,
+                    );
+                    return Err("the website does not answer".into());
+                }
+                break;
+            }
         }
-        let mut tab = Self::attached(devtools, None, target)?;
+        let attached = Self::attached(devtools, None, target);
+        // A tab answers nothing before its website does.
+        let silent = |reason: String| match reason.contains("does not answer") {
+            true => "the website does not answer".into(),
+            false => reason,
+        };
+        let mut tab = attached.map_err(silent)?;
         let about = "() => { const [answer] = performance.getEntriesByType('navigation'); return [answer?.responseStatus ?? 0, document.contentType, location.protocol]; }";
         let about = tab.script(&tab.page(), about, &[])?;
         if about[2] == "chrome-error:" {
@@ -129,8 +211,8 @@ impl<'a> Tab<'a> {
     }
 
     fn attached(
-        devtools: &'a DevTools,
-        private: Option<Private<'a>>,
+        devtools: &Arc<DevTools>,
+        private: Option<Private>,
         target: String,
     ) -> Result<Self, String> {
         let call = |method, parameters| devtools.call(None, method, parameters, PATIENCE);
@@ -141,8 +223,8 @@ impl<'a> Tab<'a> {
         let session = text(&attached["sessionId"]);
         let (sender, events) = mpsc::channel();
         devtools.listen(&session, sender);
-        let mut tab = Self {
-            devtools,
+        let tab = Self {
+            devtools: devtools.clone(),
             private,
             session,
             target,
@@ -153,7 +235,17 @@ impl<'a> Tab<'a> {
             changed: Instant::now(),
             response: Response::default(),
             worlds: HashMap::new(),
+            answer: None,
+            said: Vec::new(),
+            dragged: None,
         };
+        tab.prepare(&tab.session)?;
+        Ok(tab)
+    }
+
+    /// As large as is best for reading.
+    fn sized(self) -> Result<Self, String> {
+        let mut tab = self;
         if tab.private.is_none() {
             let size = tab.call(&tab.session, "Page.getLayoutMetrics", json!({}))?;
             let seen = |name| size["cssVisualViewport"][name].as_f64().unwrap_or_default() as u32;
@@ -165,7 +257,6 @@ impl<'a> Tab<'a> {
         }
         let size = json!({ "width": PART_WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": false });
         tab.call(&tab.session, "Emulation.setDeviceMetricsOverride", size)?;
-        tab.prepare(&tab.session)?;
         Ok(tab)
     }
 
@@ -195,18 +286,41 @@ impl<'a> Tab<'a> {
         call("Target.setAutoAttach", apart)
     }
 
-    fn call(&self, session: &str, method: &str, parameters: Value) -> Result<Value, String> {
+    pub fn call(&self, session: &str, method: &str, parameters: Value) -> Result<Value, String> {
         self.devtools
             .call(Some(session), method, parameters, PATIENCE)
+    }
+
+    /// A command in this document that may make the page ask something, which is answered meanwhile.
+    pub fn press(&mut self, frame: &Frame, method: &str, parameters: Value) -> Result<(), String> {
+        let devtools = self.devtools.clone();
+        let session = Some(frame.session.as_str());
+        let done =
+            devtools.call_while(session, method, parameters, PATIENCE, || self.take_events());
+        self.take_events();
+        done.map(drop)
+    }
+
+    /// Moves the pointer. Pages that are not drawn at the moment hear of it only with the next press, so nobody waits for that.
+    pub fn point(&mut self, frame: &Frame, event: Value) {
+        let devtools = self.devtools.clone();
+        let session = Some(frame.session.as_str());
+        let _ = devtools.call_while(session, "Input.dispatchMouseEvent", event, POINTED, || {
+            self.take_events();
+        });
+        self.take_events();
     }
 
     /// Goes to an address, and returns when its document is there. The error is a reason without a full stop.
     pub fn go(&mut self, address: &str, patience: Duration) -> Result<(), String> {
         self.response = Response::default();
         let target = json!({ "url": address });
-        let gone = self
-            .devtools
-            .call(Some(&self.session), "Page.navigate", target, patience)?;
+        let (devtools, session) = (self.devtools.clone(), self.session.clone());
+        // The page may ask whether to leave it.
+        let gone =
+            devtools.call_while(Some(&session), "Page.navigate", target, patience, || {
+                self.take_events();
+            })?;
         self.take_events();
         self.worlds.clear();
         let Some(reason) = gone["errorText"].as_str().filter(|text| !text.is_empty()) else {
@@ -262,10 +376,12 @@ impl<'a> Tab<'a> {
 
     /// Whether something is on its way that could be text.
     pub fn is_loading(&self) -> bool {
-        self.open.values().any(|since| since.elapsed() < ENDLESS)
+        self.open
+            .values()
+            .any(|(since, _)| since.elapsed() < ENDLESS)
     }
 
-    fn take_events(&mut self) {
+    pub fn take_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
             self.take(event);
         }
@@ -283,7 +399,12 @@ impl<'a> Tab<'a> {
                 let kind = parameters["type"].as_str().unwrap_or_default();
                 if matches!(kind, "Document" | "Stylesheet" | "Script" | "XHR" | "Fetch") {
                     let id = text(&parameters["requestId"]);
-                    self.open.insert((session, id), Instant::now());
+                    // Only documents can go on elsewhere.
+                    let frame = match kind {
+                        "Document" => text(&parameters["frameId"]),
+                        _ => String::new(),
+                    };
+                    self.open.insert((session, id), (Instant::now(), frame));
                     self.changed = Instant::now();
                 }
             }
@@ -310,18 +431,29 @@ impl<'a> Tab<'a> {
                 let _ = self.call(&session, "Fetch.failRequest", refused);
             }
             "Page.javascriptDialogOpening" => {
-                let _ = self.call(
-                    &session,
-                    "Page.handleJavaScriptDialog",
-                    json!({ "accept": false }),
-                );
+                // A message can only be read, and whoever leaves a page wants to leave it.
+                let kind = parameters["type"].as_str().unwrap_or_default();
+                let only_told = matches!(kind, "alert" | "beforeunload");
+                let (accept, entered) = match only_told {
+                    true => (true, None),
+                    false => self.answer.take().unwrap_or_default(),
+                };
+                let mut answer = json!({ "accept": accept });
+                if let Some(entered) = entered {
+                    answer["promptText"] = entered.into();
+                }
+                self.said.push((text(&parameters["message"]), accept));
+                let _ = self.call(&session, "Page.handleJavaScriptDialog", answer);
             }
+            "Input.dragIntercepted" => self.dragged = Some(parameters["data"].clone()),
             "Target.attachedToTarget" => {
                 let frame = Frame {
                     session: text(&parameters["sessionId"]),
                     id: text(&parameters["targetInfo"]["targetId"]),
                     address: text(&parameters["targetInfo"]["url"]),
                 };
+                // From now on its session tells what becomes of its document.
+                self.open.retain(|_, (_, holder)| *holder != frame.id);
                 let _ = self.prepare(&frame.session);
                 let _ = self.call(&frame.session, "Runtime.runIfWaitingForDebugger", json!({}));
                 self.apart.push((frame, session));
@@ -362,7 +494,7 @@ impl<'a> Tab<'a> {
     }
 
     /// The frames right inside of another one.
-    fn children(&self, parent: &Frame) -> Vec<Frame> {
+    pub fn children(&self, parent: &Frame) -> Vec<Frame> {
         let tree = self.call(&parent.session, "Page.getFrameTree", json!({}));
         let tree = tree.unwrap_or_default();
         let node = node(&tree["frameTree"], &parent.id);
@@ -457,39 +589,109 @@ impl<'a> Tab<'a> {
         self.evaluated(frame, &format!("{source}\n;null")).map(drop)
     }
 
-    fn evaluated(&mut self, frame: &Frame, expression: &str) -> Result<Value, String> {
-        let world = match self.worlds.get(&frame.id) {
-            Some(&world) => world,
-            None => {
-                let wanted = json!({ "frameId": frame.id, "worldName": WORLD });
-                let world = self.call(&frame.session, "Page.createIsolatedWorld", wanted)?;
-                let world = world["executionContextId"].as_i64();
-                let world = world.ok_or("the page has no context")?;
-                self.worlds.insert(frame.id.clone(), world);
-                world
+    /// The world of Riggy's scripts in this document.
+    fn world(&mut self, frame: &Frame) -> Result<i64, String> {
+        if let Some(&world) = self.worlds.get(&frame.id) {
+            return Ok(world);
+        }
+        let wanted = json!({ "frameId": frame.id, "worldName": WORLD });
+        let world = self.call(&frame.session, "Page.createIsolatedWorld", wanted)?;
+        let world = world["executionContextId"].as_i64();
+        let world = world.ok_or("the page has no context")?;
+        self.worlds.insert(frame.id.clone(), world);
+        Ok(world)
+    }
+
+    /// What a function returns in this document with an element, or a text, as `this`. None if it is no longer there.
+    pub fn on(
+        &mut self,
+        element: &Element,
+        function: &str,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, String> {
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|value| json!({ "value": value }))
+            .collect();
+        // The world is gone with the document it was in.
+        for _ in 0..2 {
+            let world = self.world(&element.frame)?;
+            let wanted = json!({ "backendNodeId": element.node, "executionContextId": world });
+            let object = match self.call(&element.frame.session, "DOM.resolveNode", wanted) {
+                Ok(found) => text(&found["object"]["objectId"]),
+                Err(reason) if reason.contains("context") => {
+                    self.worlds.remove(&element.frame.id);
+                    continue;
+                }
+                Err(_) => return Ok(None),
+            };
+            let question = json!({
+                "objectId": object,
+                "functionDeclaration": function,
+                "arguments": arguments,
+                "returnByValue": true,
+                "awaitPromise": true,
+            });
+            let (devtools, session) = (self.devtools.clone(), element.frame.session.clone());
+            let method = "Runtime.callFunctionOn";
+            let answer = devtools.call_while(Some(&session), method, question, SCRIPT, || {
+                self.take_events();
+            })?;
+            return result(answer).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// The elements that a function returns as a list, and what it returns with them: it returns both as `[elements, values]`.
+    pub fn elements(
+        &mut self,
+        frame: &Frame,
+        function: &str,
+        arguments: &[Value],
+    ) -> Result<Vec<(Element, Value)>, String> {
+        let world = self.world(frame)?;
+        let arguments: Vec<_> = arguments.iter().map(Value::to_string).collect();
+        let wanted = json!({
+            "expression": format!("globalThis.riggyFound = (\n{function}\n)({}); riggyFound[1]", arguments.join(", ")),
+            "contextId": world,
+            "returnByValue": true,
+        });
+        let values = result(self.call(&frame.session, "Runtime.evaluate", wanted)?)?;
+        let values = values.as_array().cloned().unwrap_or_default();
+        let mut found = Vec::new();
+        for (at, value) in values.into_iter().enumerate() {
+            let wanted =
+                json!({ "expression": format!("riggyFound[0][{at}]"), "contextId": world });
+            let object = self.call(&frame.session, "Runtime.evaluate", wanted)?;
+            let object = json!({ "objectId": object["result"]["objectId"] });
+            let node = self.call(&frame.session, "DOM.describeNode", object)?;
+            if let Some(node) = node["node"]["backendNodeId"].as_i64() {
+                let element = Element {
+                    frame: frame.clone(),
+                    node,
+                };
+                found.push((element, value));
             }
-        };
+        }
+        Ok(found)
+    }
+
+    fn evaluated(&mut self, frame: &Frame, expression: &str) -> Result<Value, String> {
+        let world = self.world(frame)?;
         let wanted = json!({
             "expression": expression,
             "contextId": world,
             "returnByValue": true,
             "awaitPromise": true,
         });
-        let mut answer =
+        let answer =
             self.devtools
                 .call(Some(&frame.session), "Runtime.evaluate", wanted, SCRIPT)?;
-        if let Some(fault) = answer.get("exceptionDetails") {
-            let fault = fault["exception"]["description"]
-                .as_str()
-                .or(fault["text"].as_str());
-            let fault = fault.and_then(|fault| fault.lines().next());
-            return Err(fault.unwrap_or("a script has failed").to_owned());
-        }
-        Ok(answer["result"]["value"].take())
+        result(answer)
     }
 }
 
-impl Drop for Tab<'_> {
+impl Drop for Tab {
     fn drop(&mut self) {
         let sessions = self.apart.iter().map(|(frame, _)| frame.session.clone());
         let sessions: Vec<_> = sessions.chain([self.session.clone()]).collect();
@@ -506,7 +708,26 @@ impl Drop for Tab<'_> {
     }
 }
 
-fn text(value: &Value) -> String {
+/// Opens a tab and returns its number.
+fn created(devtools: &DevTools, address: &str, background: bool) -> Result<String, String> {
+    let wanted = json!({ "url": address, "background": background });
+    let created = devtools.call(None, "Target.createTarget", wanted, PATIENCE)?;
+    Ok(text(&created["targetId"]))
+}
+
+/// What a script has returned, or why it has failed.
+fn result(mut answer: Value) -> Result<Value, String> {
+    if let Some(fault) = answer.get("exceptionDetails") {
+        let fault = fault["exception"]["description"]
+            .as_str()
+            .or(fault["text"].as_str());
+        let fault = fault.and_then(|fault| fault.lines().next());
+        return Err(fault.unwrap_or("a script has failed").to_owned());
+    }
+    Ok(answer["result"]["value"].take())
+}
+
+pub(super) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 

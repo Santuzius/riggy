@@ -16,6 +16,7 @@ use calls::Calls;
 
 pub mod browsing;
 mod calls;
+mod commands;
 pub mod delegating;
 pub mod library;
 mod passing;
@@ -24,6 +25,7 @@ pub mod relay;
 pub mod searching;
 pub mod speaking;
 mod tabs;
+mod using;
 
 /// The revision without a handshake.
 const MODERN_VERSION: &str = "2026-07-28";
