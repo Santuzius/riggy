@@ -109,10 +109,10 @@ pub fn known_name(key: &str) -> &str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSettings {
-    /// The names of those that get nothing. Engines with a warning are not among them.
+    /// The names of those that get nothing. Scientific sources with a warning are not among them.
     pub without: BTreeSet<String>,
-    /// The names of the engines with a warning that the user has switched on all the same.
-    pub despite_warning: BTreeSet<String>,
+    /// The names of the scientific sources with a warning that the user has switched on. Files from before these sources do not name them in `without`, and that must not switch them on.
+    pub with: BTreeSet<String>,
     /// Riggy looks for a new version of the program behind it by itself.
     pub updates: bool,
     /// The user can search too, on SearXNG's own page in the browser.
@@ -128,10 +128,10 @@ impl Default for SearchSettings {
         Self {
             without: ENGINES
                 .iter()
-                .filter(|engine| !engine.is_first && engine.warning.is_none())
+                .filter(|engine| !engine.is_first)
                 .map(|engine| engine.name.into())
                 .collect(),
-            despite_warning: BTreeSet::new(),
+            with: BTreeSet::new(),
             updates: false,
             in_browser: false,
             port: 8888,
@@ -147,15 +147,15 @@ impl SearchSettings {
     }
 
     pub fn uses(&self, engine: &str) -> bool {
-        match has_warning(engine) {
-            true => self.despite_warning.contains(engine),
+        match is_warned_source(engine) {
+            true => self.with.contains(engine),
             false => !self.without.contains(engine),
         }
     }
 
     pub fn set(&mut self, engine: &str, on: bool) {
-        let (names, is_in) = match has_warning(engine) {
-            true => (&mut self.despite_warning, on),
+        let (names, is_in) = match is_warned_source(engine) {
+            true => (&mut self.with, on),
             false => (&mut self.without, !on),
         };
         if is_in {
@@ -204,8 +204,9 @@ impl SearchSettings {
     }
 }
 
-fn has_warning(name: &str) -> bool {
-    all_engines().any(|engine| engine.name == name && engine.warning.is_some())
+fn is_warned_source(name: &str) -> bool {
+    let mut sources = SOURCES.iter();
+    sources.any(|source| source.name == name && source.warning.is_some())
 }
 
 /// Whether the page on which the user can search is there.
@@ -383,13 +384,9 @@ mod tests {
 
     #[test]
     fn an_engine_with_a_warning_is_on_only_if_the_user_wants_it() {
-        let mut settings = SearchSettings {
-            without: BTreeSet::new(),
-            ..SearchSettings::default()
-        };
-        for engine in all_engines() {
-            assert_eq!(settings.uses(engine.name), engine.warning.is_none());
-        }
+        let mut settings = SearchSettings::default();
+        let warned = || all_engines().filter(|engine| engine.warning.is_some());
+        assert!(warned().all(|engine| !settings.uses(engine.name)));
         settings.set("Startpage", true);
         settings.set("PubMed", true);
         assert_eq!(settings.warned(), [&ENGINES[4]]);
@@ -397,6 +394,20 @@ mod tests {
         assert_eq!(settings.sources().last().unwrap().name, "PubMed");
         settings.set("Startpage", false);
         assert!(settings.warned().is_empty());
+    }
+
+    #[test]
+    fn an_engine_that_was_on_before_the_warnings_stays_on() {
+        // As version 0.17.0 has saved it after the user switched on Startpage.
+        let settings = SearchSettings {
+            without: ["Mojeek", "Qwant", "Yahoo"].map(String::from).into(),
+            ..SearchSettings::default()
+        };
+        assert_eq!(settings.warned(), [&ENGINES[4]]);
+        assert!(!settings.uses("Mojeek"));
+        // Sources that version did not know stay off.
+        let sources = settings.sources();
+        assert!(sources.iter().all(|source| source.warning.is_none()));
     }
 
     #[test]

@@ -126,15 +126,15 @@ The user chooses one way for each of them: directly, or through one of their VPN
 
 Behind it is [SearXNG](https://docs.searxng.org), a program of its own. The NixOS package brings it along as `searxng-run`, next to Riggy, and one in `PATH` counts as well. The user can also download it on the page "Search", and the newer of the two is used; see below. The core starts it with the first search, which takes about a second, and ends it when nobody has searched for 10 minutes. It listens on a file in Riggy's folder for running programs, not on a port. It knows only the search engines and sources above, unless the user searches with it too. Agents cannot choose others with SearXNG's `!`, as in `!google`: Riggy takes it out. What it reports is in `~/.local/state/riggy/search.log`, which starts anew each time.
 
-The user switches single search engines and scientific sources on and off on the page "Search"; `without` names those that are off, `despite_warning` those with a warning that are on, and `ways` the WireGuard file for each that is not asked directly:
+The user switches single search engines and scientific sources on and off on the page "Search"; `without` names those that are off, `with` the scientific sources with a warning that are on, and `ways` the WireGuard file for each that is not asked directly:
 
 ```toml
 [servers]
 searching = true
 
 [search]
-without = ["Qwant"]
-despite_warning = ["PubMed", "Startpage"]
+without = ["Mojeek", "Qwant", "Yahoo"]
+with = ["PubMed"]
 updates = true
 in_browser = true
 port = 8888
