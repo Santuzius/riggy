@@ -3,13 +3,10 @@
 use godot::classes::{HSeparator, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use riggy_domain::agent_programs::AgentProgram;
-use riggy_domain::messages::McpServer;
 use riggy_domain::settings::Settings;
 use riggy_domain::skills::{SkillOutline, SkillSettings, SkillUse, shortened};
 
-use super::setup::{agents, skills};
-use crate::settings::desk::Desk;
-use crate::settings::entries::Server;
+use super::setup::{entries_elsewhere, skills};
 use crate::settings::rows::{Page, Part, SharedDesk, label, option_button, row};
 
 const USES: [(&str, SkillUse); 6] = [
@@ -58,6 +55,8 @@ pub fn page(desk: SharedDesk) -> Page {
         |s| &mut s.skills.folder,
     );
     page.only_while(|desk| desk.settings().hand_out_skills());
+    entries_elsewhere(&mut page);
+    page.only_while(|desk| desk.settings().servers.library);
 
     page.group("Your skills");
     page.group_while(|desk| desk.settings().hand_out_skills());
@@ -66,20 +65,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "Hint",
     ));
     list(&mut page);
-
-    page.group("Agents that know the library");
-    page.group_while(|desk| desk.settings().servers.library);
-    page.add(&label(
-        "Each agent has to know it once. Start it anew afterwards.",
-        "Hint",
-    ));
-    agents(&mut page, |desk| vec![library(desk)]);
     page
-}
-
-/// Riggy's server for skills.
-pub(super) fn library(desk: &Desk) -> Server {
-    (McpServer::Library, desk.offer().servers.library.clone())
 }
 
 /// Whether Riggy keeps its section for this agent, and in which file.

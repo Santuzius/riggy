@@ -4,7 +4,7 @@ use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::messages::Request;
 use riggy_domain::settings::Suggestions;
 
-use super::setup::{skills, telling, web, windows, work};
+use super::setup::{entering, finding, skills, telling, web, windows, work};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, SharedDesk, label};
 
@@ -14,23 +14,28 @@ const SUGGESTIONS: [(&str, Suggestions); 3] = [
     ("Write and say it", Suggestions::SuggestAloud),
 ];
 
-const EMPLOYERS: [(&str, AgentProgram); AgentProgram::ALL.len()] = [
-    ("Claude Code", AgentProgram::ClaudeCode),
-    ("Codex", AgentProgram::Codex),
-    ("OpenCode", AgentProgram::OpenCode),
-    ("Antigravity", AgentProgram::Antigravity),
-];
+const EMPLOYERS: [(&str, AgentProgram); AgentProgram::ALL.len()] = {
+    let mut named = [("", AgentProgram::HOST); AgentProgram::ALL.len()];
+    let mut number = 0;
+    while number < named.len() {
+        let agent = AgentProgram::ALL[number];
+        named[number] = (agent.name(), agent);
+        number += 1;
+    }
+    named
+};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("What they can use");
     telling(&mut page);
+    finding(&mut page);
     web(&mut page);
     skills(&mut page);
     work(&mut page);
     windows(&mut page);
     page.add(&label(
-        "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Claude Code notices a change at once, other agents may need a new start.",
+        "What is switched off offers agents nothing, and no program runs for it. Their entries for Riggy can stay. Some agents notice a change only after a new start.",
         "Hint",
     ));
     page.group("Working together");
@@ -76,6 +81,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "An agent reads its instructions when it starts, so a change counts for the next one.",
         "Hint",
     ));
+    entering(&mut page);
     page
 }
 

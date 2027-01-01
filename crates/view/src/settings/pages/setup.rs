@@ -9,8 +9,7 @@ use riggy_domain::messages::{McpServer, Request};
 use riggy_domain::settings::View;
 
 use super::browser::choice;
-use super::search::{is_on, program, searching};
-use super::skills::library;
+use super::search::{is_on, program};
 use super::speech::{source, speaking, voice};
 use super::start::starting;
 use super::view::place;
@@ -47,13 +46,7 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group_while(|desk| desk.settings().servers.browsing);
     choice(&mut page);
 
-    page.group("Your AI agents");
-    page.group_while(|desk| !switched_on(desk).is_empty());
-    page.add(&label(
-        "Each agent has to know Riggy once. Start it anew afterwards.",
-        "Hint",
-    ));
-    agents(&mut page, switched_on);
+    entering(&mut page);
 
     starting(&mut page);
 
@@ -118,7 +111,7 @@ pub(super) fn skills(page: &mut Page) {
 pub(super) fn work(page: &mut Page) {
     page.switch(
         "Hand work to each other",
-        "Start another agent yourself and write \"Work for the Riggy Collective\" to it. The employer, at first Claude Code, can then send it tasks and gets its reports",
+        "Start another agent yourself and write \"Work for the Riggy Collective\" to it. The employer, which is one agent of your choice, can then send it tasks and gets its reports",
         |s| &mut s.servers.delegating,
     );
 }
@@ -132,40 +125,46 @@ pub(super) fn windows(page: &mut Page) {
     );
 }
 
-/// The servers whose tools agents can use.
-fn switched_on(desk: &Desk) -> Vec<Server> {
-    let servers = desk.settings().servers;
-    let speaking = || (McpServer::Speaking, desk.offer().servers.speaking.clone());
-    let delegating = || {
-        let start = desk.offer().servers.delegating.clone();
-        (McpServer::Delegating, start)
-    };
-    let desktop = || (McpServer::Desktop, desk.offer().servers.desktop.clone());
-    let parts = [
-        servers.speaking.then(speaking),
-        servers.searching.then(|| searching(desk)),
-        servers.browsing.then(|| browsing(desk)),
-        servers.library.then(|| library(desk)),
-        servers.delegating.then(delegating),
-        servers.desktop.then(desktop),
-    ];
-    parts.into_iter().flatten().collect()
+/// Says on the page of a single feature where the entries for the agents are.
+pub(super) fn entries_elsewhere(page: &mut Page) {
+    page.add(&label(
+        "An agent can use this once it has Riggy's entry for it, which is on the page \"Agents\".",
+        "Hint",
+    ));
 }
 
-/// Riggy's server for web pages.
-pub(super) fn browsing(desk: &Desk) -> Server {
-    (McpServer::Browsing, desk.offer().servers.browsing.clone())
-}
-
-/// What each agent has to be told, so that it knows these servers.
-pub(super) fn agents(page: &mut Page, servers: fn(&Desk) -> Vec<Server>) {
+/// What each agent has to be told, so that it knows the servers that are switched on.
+pub(super) fn entering(page: &mut Page) {
+    page.group("Your AI agents");
+    page.group_while(|desk| !switched_on(desk).is_empty());
+    page.add(&label(
+        "Each agent has to know Riggy once, and once more after you have switched on another feature. Start it anew afterwards.",
+        "Hint",
+    ));
     for number in 0..Entry::COUNT {
-        agent(page, number, servers);
+        agent(page, number);
     }
 }
 
+/// The servers whose tools agents can use, with the commands that start them.
+fn switched_on(desk: &Desk) -> Vec<Server> {
+    let (on, starts) = (desk.settings().servers, &desk.offer().servers);
+    let servers = [
+        (on.speaking, McpServer::Speaking, &starts.speaking),
+        (on.searching, McpServer::Searching, &starts.searching),
+        (on.browsing, McpServer::Browsing, &starts.browsing),
+        (on.library, McpServer::Library, &starts.library),
+        (on.delegating, McpServer::Delegating, &starts.delegating),
+        (on.desktop, McpServer::Desktop, &starts.desktop),
+    ];
+    let servers = servers.into_iter().filter(|(is_on, ..)| *is_on);
+    servers
+        .map(|(_, server, start)| (server, start.clone()))
+        .collect()
+}
+
 /// What the agent with this number has to be told, a button that copies it, and one that enters it where Riggy can do this.
-fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
+fn agent(page: &mut Page, number: usize) {
     let mut text = label("", "Entry");
     text.set_autowrap_mode(AutowrapMode::ARBITRARY);
     let written = text.clone();
@@ -188,7 +187,7 @@ fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
     } = &entries(&[])[number];
     let mut buttons = HBoxContainer::new_alloc();
     if let Some(program) = *program {
-        buttons.add_child(&enter(page, program, servers));
+        buttons.add_child(&enter(page, program));
     }
     buttons.add_child(&copy);
     page.row(agent, place, &buttons);
@@ -203,16 +202,16 @@ fn agent(page: &mut Page, number: usize, servers: fn(&Desk) -> Vec<Server>) {
         });
     }
     page.keep_fresh(move |desk| {
-        text.set_text(&entries(&servers(desk))[number].text);
+        text.set_text(&entries(&switched_on(desk))[number].text);
     });
 }
 
 /// A button that enters these servers into the agent, by the command that is shown. Without this command there is none.
-fn enter(page: &mut Page, agent: AgentProgram, servers: fn(&Desk) -> Vec<Server>) -> Gd<Button> {
+fn enter(page: &mut Page, agent: AgentProgram) -> Gd<Button> {
     let desk = page.desk();
     let enter = button("Enter it", move || {
         let mut desk = desk.borrow_mut();
-        let servers = servers(&desk).into_iter().map(|(server, _)| server);
+        let servers = switched_on(&desk).into_iter().map(|(server, _)| server);
         let servers = servers.collect();
         desk.ask(Request::Enter { agent, servers });
     });

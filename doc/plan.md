@@ -8,17 +8,14 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 
 ## Next, in this order
 
-1. [ ] **Clean-up before the common window** (user, 2027-01-01), without new features. Claude Code's Riggy is one of several in the settings, the view and the tray already.
-	- [ ] Settings window: look at every page for unclear texts and doubles, above all for what sounds as if it were for Claude Code alone; look at the lower halves of "Avatar" and "View" with one group for each agent
-	- [ ] Docs: compare `architecture.md`, `interfaces.md` and `development.md` with the code, e.g. the "further" mascots
-2. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
+1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer". Each agent program has one role, as it has one Riggy; "employer" and "employee" are the first two.
 	- [ ] Plots
 	- [ ] Characteristics of the models and suggestions for roles from the [Artificial Analysis API](https://artificialanalysis.ai/data-api/docs): own key of the user, 100 requests per day in the free plan, source must be named
 	- [ ] Which of the ideas under "Later" come with it
-3. [ ] **Pre-release** with the window, after the user's approval
+2. [ ] **Pre-release** with the window, after the user's approval
 
 ## To be seen in use
 

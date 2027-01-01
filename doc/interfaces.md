@@ -249,7 +249,8 @@ Riggy passes on 19 of its 29 tools, without the descriptions of their results: t
 | `riggy mcp search` | the MCP server for finding web pages; the same applies |
 | `riggy mcp library` | the MCP server for skills; the same applies |
 | `riggy mcp agents` | the MCP server for work that agents hand to each other; the same applies |
-| `riggy-mcp`, `riggy-browser` | the same two servers, for entries of agents made before 0.14 |
+| `riggy mcp desktop` | the MCP server for programs with windows; the same applies |
+| `riggy-mcp`, `riggy-browser` | the servers for the voice and for web pages, for entries of agents made before 0.14 |
 
 The agent name can be Claude Code, Codex, OpenCode or Antigravity, with any capitalization. Quoting the name is optional, including for `riggy claude code show idle`. A Riggy called without a session stays until a tray click puts it away. If its agent starts a session, the Riggy stays until that session ends.
 
@@ -284,21 +285,21 @@ The page Avatar keeps them as `holo_color` and `paint_secondary` under `[view.ag
 | Page | Content |
 |---|---|
 | Setup | the features to choose from, all off in a new Riggy, and what belongs to those that are on: the voice with the download of the model, where Riggy is seen, the browser for agents, the entries for AI agents to copy (Claude Code, Codex, Zed, OpenCode, Antigravity and a general one), when Riggy wakes and starts |
-| Speech | voice, tempo, voice effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise, pause, whether and how much other programs get quieter while Riggy speaks (on, 40 %; needs PipeWire with `pw-dump` and `pw-cli`) and whether calls do, too (off), languages, voice model, address of another speech server |
+| Speech | whether Riggy speaks, and for all agents and each one: voice, tempo, voice effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise, pause, whether and how much other programs get quieter while Riggy speaks (on, 40 %; needs PipeWire with `pw-dump` and `pw-cli`) and whether calls do, too (off), languages, voice model, address of another speech server |
 | Word list | how words are spoken, per voice model and language, with a button to hear each; switch for the default word list that comes with Riggy ([large model](../crates/infrastructure/src/files/default_words.toml), [small model](../crates/infrastructure/src/files/default_words_small.toml)). The user's own words win over it, and one with the same text on both sides leaves a default word as it is. |
 | Avatar | colours, brightness and movement in place, with a Riggy that shows them and can be turned with the right mouse button; that turns only this one and is not kept |
-| View | where Riggy is seen, light or dark colours; click-through, size, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance, and place |
-| Agents | which servers agents can use, and what Riggy tells them |
-| Skills | the section in the agents' rules, the folder of the user's skills, when agents get each skill, and the entries for the library |
+| View | where Riggy is seen, light or dark colours; click-through, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance; size and place of each Riggy |
+| Agents | which servers agents can use, which agent is the employer, what Riggy tells them, and the entries for AI agents as on "Setup" |
+| Skills | the section in the agents' rules, the folder of the user's skills, and when agents get each skill |
 | Search | whether agents search with Riggy, the search page for the user, which search engines are asked and how those with conditions are reached, and the update of SearXNG |
-| Browser | web pages for agents, which browser they use, signing in, hiding it from the taskbar, its extensions, and the entries for the browser server |
-| VPN | the user's WireGuard files and their order, when they are used, and the websites that always or never take one |
+| Browser | web pages for agents, which browser they use, signing in, hiding it from the taskbar, and its extensions |
+| VPN | the user's WireGuard files and their order, when they are used, and the websites for which the agent browser takes one |
 | Start | whether Riggy wakes with a greeting and with the first agent, start at login |
 | About | version, authors and licenses |
 
 `colors` under `[view]` (`system`, `light` or `dark`) sets the colours of the text bubbles and the settings, also while Riggy runs. `system` follows the desktop and is dark if that does not say what it wants. The tray icon always follows the panel, and the light on Riggy the desktop.
 
-At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`. The page shows for each agent what it has to be told about Riggy's servers. For Claude Code, Codex and Antigravity this is a command. "Enter it" runs the command if `claude`, `codex` or `agy` is in `PATH` or `~/.local/bin`. Claude Code keeps an entry that has the same name already. Codex and Antigravity replace it.
+At the first start the settings open by themselves on the page "Setup", and again at every start until the user has pressed "Finish" there. The core keeps that as `set_up` in `settings.toml`. This page and the page "Agents" show for each agent what it has to be told about Riggy's servers that are switched on. For Claude Code, Codex and Antigravity this is a command. "Enter it" runs the command if `claude`, `codex` or `agy` is in `PATH` or `~/.local/bin`. Claude Code keeps an entry that has the same name already. Codex and Antigravity replace it.
 
 With Antigravity in Zed, you can copy the Zed entry to the editor's `settings.json`. Antigravity accepts those MCP servers for the ACP session. The Antigravity entry uses `agy mcp add` for all projects and writes to `~/.gemini/config/mcp_config.json`. ACP build 1.6.2 sent `antigravity-client` in both MCP discovery and initialization to a locally configured test server before sign-in. [ACP setup](https://antigravity.google/docs/ide/extensions/acp/#mcp-servers) and [MCP configuration](https://antigravity.google/docs/mcp/).
 

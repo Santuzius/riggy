@@ -9,7 +9,7 @@ use riggy_domain::messages::Request;
 use riggy_domain::packs::Present;
 
 use super::fetching::{Part, fetching};
-use super::setup::{agents, browsing, web};
+use super::setup::{entries_elsewhere, web};
 use crate::settings::desk::Desk;
 use crate::settings::rows::{Page, Scale, SharedDesk, button, label, option_button, row};
 
@@ -21,7 +21,8 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web pages");
     web(&mut page);
-    page.group_while(is_on);
+    entries_elsewhere(&mut page);
+    page.only_while(is_on);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -35,6 +36,7 @@ pub fn page(desk: SharedDesk) -> Page {
         |settings| settings.reading.pause as f32,
         |settings, pause| settings.reading.pause = pause as u32,
     );
+    page.only_while(is_on);
 
     page.group("Browser for reading");
     page.group_while(|desk| is_on(desk) && desk.offer().reader.present != Present::OfSystem);
@@ -103,14 +105,6 @@ pub fn page(desk: SharedDesk) -> Page {
         "Hint",
     ));
     extensions(&mut page);
-
-    page.group("Tell your AI agents");
-    page.group_while(is_on);
-    page.add(&label(
-        "Only for agents that know Riggy already: the page \"Setup\" has this entry together with the one for speech.",
-        "Hint",
-    ));
-    agents(&mut page, |desk| vec![browsing(desk)]);
     page
 }
 

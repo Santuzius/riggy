@@ -75,13 +75,10 @@ pub fn page(desk: SharedDesk) -> Page {
 
 /// The colours that tell this agent's mascot from the others.
 fn colours(page: &mut Page, agent: AgentProgram) {
-    let name = agent.name();
-    page.group(name);
-    let hint =
-        format!("The hologram, body lights and bubble of {name}’s mascot, and its tray icon");
+    page.group(agent.name());
     page.colour_for(
         "Hologram",
-        &hint,
+        "Also for its body lights, text bubble and tray icon",
         move |settings| settings.view.look_of(agent).holo_color,
         move |settings, colour| {
             let colours = settings.view.agent_colors.entry(agent).or_default();
@@ -98,12 +95,16 @@ fn colours(page: &mut Page, agent: AgentProgram) {
         },
     );
     let desk = page.desk();
-    let hint = format!("Back to the colours of {name}’s logo");
-    let mut reset = page.button("Usual colours", &hint, "Reset", move || {
-        desk.borrow_mut().change(|settings| {
-            settings.view.agent_colors.remove(&agent);
-        });
-    });
+    let mut reset = page.button(
+        "Usual colours",
+        "Back to those of its logo",
+        "Reset",
+        move || {
+            desk.borrow_mut().change(|settings| {
+                settings.view.agent_colors.remove(&agent);
+            });
+        },
+    );
     page.keep_fresh(move |desk| {
         reset.set_disabled(!desk.settings().view.agent_colors.contains_key(&agent));
     });

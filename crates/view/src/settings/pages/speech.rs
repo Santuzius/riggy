@@ -26,10 +26,8 @@ const EFFECTS: [(&str, VoiceEffect); 6] = [
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
-    page.group("Default voice");
+    page.group("Speech");
     speaking(&mut page);
-    voice(&mut page);
-    delivery(&mut page, None);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -40,6 +38,10 @@ pub fn page(desk: SharedDesk) -> Page {
         &mut s.speech.pause
     });
     others(&mut page);
+
+    page.group("Default voice");
+    voice(&mut page);
+    delivery(&mut page, None);
 
     for agent in AgentProgram::ALL {
         page.group(agent.name());

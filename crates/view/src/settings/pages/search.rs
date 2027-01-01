@@ -3,21 +3,22 @@
 use godot::classes::control::SizeFlags;
 use godot::classes::{CheckButton, HBoxContainer, Os};
 use godot::obj::{NewAlloc, Singleton};
-use riggy_domain::messages::{McpServer, Request};
+use riggy_domain::messages::Request;
 use riggy_domain::search::{ENGINES, Engine, PageState, SOURCES};
 use riggy_domain::settings::Settings;
 use riggy_domain::vpn::{VpnUse, Way, vpn_name};
 
 use super::fetching::{Part, fetching};
-use super::setup::{agents, finding};
+use super::setup::{entries_elsewhere, finding};
 use crate::settings::desk::Desk;
-use crate::settings::entries::Server;
 use crate::settings::rows::{Page, SharedDesk, button, label, option_button};
 
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web search");
     finding(&mut page);
+    entries_elsewhere(&mut page);
+    page.only_while(is_on);
     page.switch(
         "Update it by itself",
         "Riggy asks GitHub once a day for a new version. Search engines change their pages often, and an old version finds less and less",
@@ -81,14 +82,6 @@ pub fn page(desk: SharedDesk) -> Page {
     for source in &SOURCES {
         warned(&mut page, source);
     }
-
-    page.group("Tell your AI agents");
-    page.group_while(is_on);
-    page.add(&label(
-        "Each agent has to know it once. Start it anew afterwards.",
-        "Hint",
-    ));
-    agents(&mut page, |desk| vec![searching(desk)]);
     page
 }
 
@@ -237,9 +230,4 @@ pub(super) fn program(page: &mut Page) {
 
 pub(super) fn is_on(desk: &Desk) -> bool {
     desk.settings().servers.searching
-}
-
-/// Riggy's server for finding web pages.
-pub(super) fn searching(desk: &Desk) -> Server {
-    (McpServer::Searching, desk.offer().servers.searching.clone())
 }

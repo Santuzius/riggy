@@ -159,7 +159,7 @@ pub(super) fn place(page: &mut Page) {
     page.group("Riggy is shown");
     page.choice(
         "Place",
-        "Changes the place for all Riggies. Use the tray icons to show or hide each Riggy",
+        "For all Riggies. To hide or show a single one, use \"View\" in the menu of its tray icon",
         &VIEWS,
         |s| &mut s.view.shown,
     );
