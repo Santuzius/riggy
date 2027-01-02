@@ -9,7 +9,13 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 ## Next, in this order
 
 1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
-	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
+	- In Rust and Godot, grown out of the settings window. Layout agreed with the user on 2027-01-02:
+		- Look: light and dark, similar to Syncative: flat greys, thin borders, small corners
+		- Sidebar: "Collective" (or "Overview" while `riggy-agents` is off), then each agent with its tray icon and its state; at the bottom adding an agent, settings and About
+		- Collective: a compact chat of all agents with timestamps and their tray icons; every message can be marked and copied
+		- Page of an agent: its Riggy in the middle, tabs at the bottom: Riggy (a plain icon of ring and dot), messages, … , voice, look. The accents of the window take on the main colour of the chosen agent.
+		- Grey accents for the Collective; "Repeat", "Hide" and "Sleep" at the top right of an agent, "Speech" and "Hide all" for all; notes in the chat on handed-out tasks; the settings open in place of the sidebar with an arrow back (suggestion)
+		- Open: whether and how long messages are saved
 	- [ ] Settings, for all and for each agent
 	- [ ] Later in the setup: skills, with download of recommended ones, and the files with global rules (user, 2027-01-02)
 	- [ ] A button that enters or removes recommended permissions for Antigravity and OpenCode, whose own are stricter than those of Claude Code and Codex, with a warning (user, 2027-01-02)
