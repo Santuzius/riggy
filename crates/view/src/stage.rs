@@ -200,8 +200,9 @@ impl Stage {
                 .iter()
                 .find(|present| shown_by(present) == agent);
             let look = settings.view.look_of(agent);
-            mascot.present(present);
+            // First its bubble opens, in which it then says what it came for.
             mascot.settle(&settings, look, is_wanted(agent), self.still);
+            mascot.present(present);
         }
         self.settle_voice();
     }
