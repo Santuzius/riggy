@@ -87,7 +87,7 @@ impl Riggy {
             sleep.wake_all();
         }
         if view_on {
-            sessions.stand_in();
+            sessions.stand_in(&settings.agents);
         }
     }
 

@@ -305,3 +305,19 @@ fn an_agent_that_falls_silent_does_not_work_for_ever() {
     sessions.agents[1].said = long_ago;
     assert!(sessions.are_quiet(Duration::ZERO));
 }
+
+#[test]
+fn one_of_the_riggies_in_use_stands_in_until_an_agent_speaks() {
+    let mut agents = AgentSettings::default();
+    let mut sessions = Sessions::default();
+    assert_eq!(sessions.stand_in(&agents), Some(AgentProgram::HOST));
+    assert_eq!(sessions.stand_in(&agents), None);
+    assert_eq!(sessions.relieve(&agents), None);
+
+    agents.used = [AgentProgram::Codex, AgentProgram::OpenCode].into();
+    let relief = (AgentProgram::HOST, AgentProgram::Codex);
+    assert_eq!(sessions.relieve(&agents), Some(relief));
+    assert_eq!(sessions.existing(), [AgentProgram::Codex]);
+    sessions.spoke(&agent(1, "OpenCode"), &message(AgentState::Working));
+    assert_eq!(sessions.existing(), [AgentProgram::OpenCode]);
+}

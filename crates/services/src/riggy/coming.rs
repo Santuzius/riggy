@@ -26,7 +26,9 @@ impl Riggy {
                 self.speech.silence(agent);
             } else {
                 sleep.wake(agent);
-                sessions.stand_in();
+                if let Some(other) = sessions.stand_in(&settings.agents) {
+                    sleep.wake(other);
+                }
                 if !has_voice && !wants_view {
                     // With both switched off a click would do nothing.
                     settings.view.show_for(agent, View::Mascot);

@@ -109,7 +109,7 @@ impl Riggy {
         let mut sessions = Sessions::default();
         if !sleep.all_asleep(&[]) {
             // The user has started it and wants to see that.
-            sessions.stand_in();
+            sessions.stand_in(&settings.agents);
         }
         let presence = Presence::of(&settings, &sleep, &sessions);
         ports.server.adapt(&presence.in_effect(&settings).speech);
@@ -215,6 +215,11 @@ impl Riggy {
         let old = Presence::of(&before, &sleep, &sessions);
         let old_programs = sessions.programs();
         change(&mut settings, &mut sleep, &mut sessions);
+        if let Some((left, come)) = sessions.relieve(&settings.agents)
+            && !sleep.is_asleep(left)
+        {
+            sleep.wake(come);
+        }
 
         if *settings != before {
             if keep_settings && *settings != before {

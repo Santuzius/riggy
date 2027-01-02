@@ -9,6 +9,7 @@ use riggy_domain::agent::{
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::greeting::Greeting;
 use riggy_domain::language::Language;
+use riggy_domain::settings::AgentSettings;
 use riggy_domain::speech::Spoken;
 
 /// How long an agent may be silent and still count as working. One that the user has interrupted never says so.
@@ -27,6 +28,8 @@ pub struct Sessions {
     named_trials: BTreeMap<AgentProgram, Trial>,
     /// Riggies called by name whose agents have not connected yet.
     called: BTreeSet<AgentProgram>,
+    /// The one that came only so that somebody is there.
+    stands_in: Option<AgentProgram>,
     /// Those that greet the user in the setup. Meanwhile nobody else is seen.
     greeting: BTreeMap<AgentProgram, Connected>,
     messages: u64,
@@ -190,8 +193,7 @@ impl Sessions {
         });
         agent.session.state = state;
         agent.said = Instant::now();
-        self.trial = None;
-        self.shown_during_trial.clear();
+        self.end_trial();
         self.agents.push(agent);
     }
 
@@ -235,8 +237,7 @@ impl Sessions {
         only_browses: bool,
     ) {
         self.agents.retain(|known| known.session.id != agent.id);
-        self.trial = None;
-        self.shown_during_trial.clear();
+        self.end_trial();
         let program = AgentProgram::for_name(&agent.name);
         self.called.remove(&program);
         let session = AgentSession {
@@ -260,10 +261,10 @@ impl Sessions {
 
     /// The latest message of the agents with this Riggy, or of all.
     pub fn last(&self, program: Option<AgentProgram>) -> Option<&Last> {
-        let is_meant = |last: &&Last| {
+        let mean = |last: &&Last| {
             program.is_none_or(|program| AgentProgram::for_name(&last.session.name) == program)
         };
-        self.last.iter().rev().find(is_meant)
+        self.last.iter().rev().find(mean)
     }
 
     /// Shows [`Sessions::last`] as if it were new, and returns it; none if no such agent has said anything yet. When the agent said it does not change.
@@ -372,14 +373,48 @@ impl Sessions {
             .any(|agent| AgentProgram::for_name(&agent.session.name) == program)
     }
 
-    /// If no Riggy is there, one comes without an agent, and stays until an agent speaks.
-    pub fn stand_in(&mut self) {
-        if self.existing().is_empty() {
+    /// If no Riggy is there, one of those that the user works with comes without its agent, and stays until an agent speaks. Returns which one has come.
+    pub fn stand_in(&mut self, agents: &AgentSettings) -> Option<AgentProgram> {
+        if !self.existing().is_empty() {
+            return None;
+        }
+        let first = agents.used.first().copied();
+        let program = first.unwrap_or(AgentProgram::HOST);
+        if program.is_host() {
             self.try_out(None);
+        } else {
+            self.call(program);
+        }
+        self.stands_in = Some(program);
+        Some(program)
+    }
+
+    /// Lets another one stand in if the user does not work with the present one any more. Returns who has left and who has come.
+    pub fn relieve(&mut self, agents: &AgentSettings) -> Option<(AgentProgram, AgentProgram)> {
+        let before = self.stands_in?;
+        if agents.used.is_empty() || agents.used.contains(&before) {
+            return None;
+        }
+        self.end_trial();
+        Some((before, self.stand_in(agents)?))
+    }
+
+    /// The user means just this one, so it is no mere stand-in any more.
+    fn mean(&mut self, program: AgentProgram) {
+        self.stands_in.take_if(|other| *other == program);
+    }
+
+    /// An agent is there now, so nobody has to stand in or show a trial.
+    fn end_trial(&mut self) {
+        self.trial = None;
+        self.shown_during_trial.clear();
+        if let Some(program) = self.stands_in.take() {
+            self.called.remove(&program);
         }
     }
 
     pub fn call(&mut self, program: AgentProgram) {
+        self.mean(program);
         if self.trial.is_some() && !program.is_host() {
             self.shown_during_trial.insert(program);
         }
@@ -415,6 +450,7 @@ impl Sessions {
     }
 
     pub fn put_away(&mut self, program: AgentProgram) {
+        self.mean(program);
         if self.called.remove(&program) {
             self.named_trials.remove(&program);
         }
@@ -425,6 +461,7 @@ impl Sessions {
 
     pub fn put_away_calls(&mut self) {
         self.trial = None;
+        self.stands_in = None;
         for called in std::mem::take(&mut self.called) {
             self.named_trials.remove(&called);
         }
@@ -433,10 +470,12 @@ impl Sessions {
     /// Shows a state, or idleness, that comes from no agent.
     pub fn try_out(&mut self, state: Option<AgentState>) {
         self.shown_during_trial.clear();
+        self.stands_in = None;
         self.trial = Some(self.trial("riggy show", state));
     }
 
     pub fn try_as(&mut self, program: AgentProgram, state: Option<AgentState>) {
+        self.mean(program);
         if program.is_host() {
             self.trial = None;
             self.shown_during_trial.clear();

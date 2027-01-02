@@ -83,7 +83,7 @@ impl Riggy {
             settings.view.show_all(view);
             if view != View::Off {
                 sleep.wake_all();
-                sessions.stand_in();
+                sessions.stand_in(&settings.agents);
             }
         });
     }
@@ -94,7 +94,9 @@ impl Riggy {
             settings.view.show_for(agent, view);
             if view != View::Off {
                 sleep.wake(agent);
-                sessions.stand_in();
+                if let Some(other) = sessions.stand_in(&settings.agents) {
+                    sleep.wake(other);
+                }
             }
         });
     }
