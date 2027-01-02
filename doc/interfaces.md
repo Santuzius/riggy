@@ -111,7 +111,7 @@ It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo
 - Google Scholar, Semantic Scholar and PubMed have a warning, see below.
 - In the terminal: `riggy search scientific "WORDS"`.
 
-**Engines with a warning** are off from the start, and only the user can switch them on, on the tab "Search":
+**Engines with a warning** are off from the start, and only the user can switch them on, on the tab "Search". Where a permission is needed, the settings say so, and Riggy assumes that a user who switches the engine on has it. Those for web pages are asked last:
 
 | Engine | What speaks against it |
 |---|---|

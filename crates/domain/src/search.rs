@@ -27,7 +27,7 @@ pub const ENGINES: [Engine; 6] = [
     warned(
         "Mojeek",
         &["mojeek"],
-        "Its terms allow programs only with its permission or its API. Riggy has neither",
+        "Its terms allow programs only with permission",
     ),
     warned(
         "Startpage",
@@ -37,7 +37,7 @@ pub const ENGINES: [Engine; 6] = [
     warned(
         "Yahoo",
         &["yahoo"],
-        "Its terms allow programs only with its permission. Riggy has none",
+        "Its terms allow programs only with permission",
     ),
 ];
 
@@ -60,7 +60,7 @@ pub const SOURCES: [Engine; 7] = [
     warned(
         "PubMed",
         &["pubmed"],
-        "Allows programs, but knows only medicine and biology, and its newest papers come first instead of the best",
+        "Only medicine and biology. The newest papers come first, not the best matches",
     ),
 ];
 

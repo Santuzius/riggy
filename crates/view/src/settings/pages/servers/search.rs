@@ -52,7 +52,7 @@ pub fn page(desk: SharedDesk) -> Page {
         );
     }
     page.add(&label(
-        "Something speaks against the next ones, so you decide. They are asked last, and only in the way you choose. If that does not work, Riggy tries no other.",
+        "Switch on the next ones only if you have their permission: Riggy assumes that you do. Each is asked only in the way you choose.",
         "Hint",
     ));
     for engine in &ENGINES {
@@ -70,7 +70,7 @@ pub fn page(desk: SharedDesk) -> Page {
         );
     }
     page.add(&label(
-        "You decide about the next ones too. Each is asked only in the way you choose.",
+        "Switch on Google Scholar and Semantic Scholar only if you have their permission: Riggy assumes that you do. Each of the next ones is asked only in the way you choose.",
         "Hint",
     ));
     for source in &SOURCES {
