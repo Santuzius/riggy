@@ -49,8 +49,10 @@ fn a_task_goes_to_the_employee_and_its_report_back() {
         said(&there),
         "- OpenCode (Flash, in /work): waits for a task"
     );
-    let task = json!({ "employee": "OpenCode", "name": "Count\nwords", "task": "Count" });
+    let task = json!({ "employee": "opencode", "name": "Count\nwords", "task": "Count" });
     let sent = call(&main, "send_task", task);
+    let given = ["Claude Code", "OpenCode", "Count words"].map(String::from);
+    assert_eq!(*events.given.lock().unwrap(), [given]);
     assert!(said(&sent).starts_with("Sent as task 1. The user has chosen the linear"));
     assert!(
         said(&sent).contains("run `riggy wait for reports as 'Claude Code'` in the background")

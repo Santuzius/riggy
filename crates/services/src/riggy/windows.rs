@@ -23,7 +23,7 @@ impl Riggy {
         self.views.fetch_add(1, Ordering::Relaxed);
         *self.last_card.lock().unwrap() = presence.card;
         sessions.appear(|session| presence.shows(session));
-        self.joined(&settings, &sessions, presence)
+        self.joined(&settings, &sessions, presence, None)
     }
 
     /// The events for a window with the settings alone, which counts as no view.
@@ -32,7 +32,9 @@ impl Riggy {
         let sleep = self.sleep.lock().unwrap();
         let sessions = self.sessions.lock().unwrap();
         let presence = Presence::of(&settings, &sleep, &sessions);
-        self.joined(&settings, &sessions, presence)
+        let history = self.history.lock().unwrap();
+        let chat = Event::History(history.entries().into());
+        self.joined(&settings, &sessions, presence, Some(chat))
     }
 
     /// The present state for a new view or settings window.
@@ -41,8 +43,9 @@ impl Riggy {
         settings: &Settings,
         sessions: &Sessions,
         presence: Presence,
+        chat: Option<Event>,
     ) -> Receiver<Event> {
-        self.audience.joined(vec![
+        let present = vec![
             Event::Settings(Box::new(settings.clone())),
             Event::Asleep {
                 all: presence.asleep,
@@ -53,7 +56,9 @@ impl Riggy {
             Event::Scene(self.scene.lock().unwrap().clone()),
             Event::Shown(sessions.programs()),
             Event::Figures(presence.figures),
-        ])
+        ];
+        let events = chat.into_iter().chain(present).collect();
+        self.audience.joined(events)
     }
 
     /// A view has gone. The settings stay: it may have crashed, or the user logs out.

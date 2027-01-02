@@ -17,6 +17,8 @@ riggy-domain.workspace = true
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
 cpal = "0.18"
+# For the time zone.
+jiff = "1.2"
 pdf-extract = "0.12"
 realfft = "3.5"
 regex = "1"

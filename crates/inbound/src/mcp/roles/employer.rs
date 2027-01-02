@@ -30,8 +30,11 @@ impl<'a> Delegating<'a> {
         // On one line, as the user sees it.
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let caller = self.agent.caller();
-        match self.employees.send(&caller, &employee, name, task) {
+        match self.employees.send(&caller, &employee, name.clone(), task) {
             Ok(number) => {
+                let known = self.known(&employee).map(|known| known.name);
+                let known = known.unwrap_or_else(|| employee.clone());
+                self.agent.events.gave(&caller, &known, &name);
                 let next = match (self.way_to_reports(), self.is_linear()) {
                     (Some(way), true) => format!(
                         "The user has chosen the linear workflow, so do nothing else meanwhile. To get the report, {way}."
@@ -47,11 +50,15 @@ impl<'a> Delegating<'a> {
         }
     }
 
+    /// The employee with this name, however it is written.
+    fn known(&self, employee: &str) -> Option<Outline> {
+        let mut employees = self.employees.outlines().into_iter();
+        employees.find(|known| known.name.eq_ignore_ascii_case(employee))
+    }
+
     /// What the sender should know if the employee will not get the task by itself.
     pub(super) fn warning(&self, employee: &str) -> &'static str {
-        let mut employees = self.employees.outlines().into_iter();
-        let employee = employees.find(|known| known.name.eq_ignore_ascii_case(employee));
-        let is_asleep = employee.is_some_and(|employee| {
+        let is_asleep = self.known(employee).is_some_and(|employee| {
             !employee.waits
                 && employee.task.is_none()
                 && (employee.rests || employee.silence > ASLEEP)

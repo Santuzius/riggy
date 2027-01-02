@@ -365,6 +365,7 @@ When a Riggy has no visible figure, its ring dims and brightens with the loudnes
 | `~/.config/riggy/words.toml`, `words_small.toml` | the user's word lists for the large and the small voice model: how words are pronounced, per language. The settings change single entries and leave remarks as they are. A file may be a symbolic link: the settings then change its target. `words_small.toml` begins as a copy of `words.toml`, unless that is a link. |
 | `~/.config/autostart/riggy.desktop` | exists while `at_login` is set |
 | `~/.local/share/qwentts/models/` | the voice model; files that end in `.part` are not complete yet |
+| `~/.local/state/riggy/messages.jsonl` | what agents have told the user and which tasks they have given each other, one line of JSON each, readable only for the user. `keep` under `[messages]` in `settings.toml` says for how long: `off`, `day` (until the next day), `7_days`, `14_days` or `30_days` (default). With `off` the file is deleted, and the messages are there until Riggy ends. |
 | `~/.local/state/riggy/speech-server.log` | what the speech server reports |
 
 The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`.

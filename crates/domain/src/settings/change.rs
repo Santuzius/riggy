@@ -10,6 +10,7 @@ use super::speech::{SpeechSettings, VoiceSettings};
 use super::view::{Colours, View};
 use super::{BrowserSettings, ServerSettings, Settings, StartSettings};
 use crate::agent_programs::AgentProgram;
+use crate::history::MessageSettings;
 use crate::look::{AgentColours, CommonLook};
 use crate::reading::ReadingSettings;
 use crate::rules::RulesSettings;
@@ -31,6 +32,7 @@ pub enum Change {
     Agents(AgentSettings),
     Rules(RulesSettings),
     Skills(SkillSettings),
+    Messages(MessageSettings),
     Shown(View),
     ClickThrough(bool),
     Colours(Colours),
@@ -63,6 +65,7 @@ impl Change {
             Self::Agents(agents) => settings.agents = agents,
             Self::Rules(rules) => settings.rules = rules,
             Self::Skills(skills) => settings.skills = skills,
+            Self::Messages(messages) => settings.messages = messages,
             Self::Shown(shown) => view.show_all(shown),
             Self::ClickThrough(on) => view.set_click_through(on),
             Self::Colours(colours) => view.colors = colours,
@@ -111,6 +114,7 @@ impl Settings {
             part(&self.agents, &before.agents, Change::Agents),
             part(&self.rules, &before.rules, Change::Rules),
             part(&self.skills, &before.skills, Change::Skills),
+            part(&self.messages, &before.messages, Change::Messages),
             part(&view.shown, &view_before.shown, Change::Shown),
             part(
                 &view.click_through,

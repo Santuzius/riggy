@@ -47,6 +47,8 @@ pub struct FakeEvents {
     pub spoken: Mutex<Vec<(String, Message)>>,
     pub left: Mutex<Vec<AgentId>>,
     pub helped: Mutex<Vec<(AgentState, String)>>,
+    /// The employer, the employee and the task.
+    pub given: Mutex<Vec<[String; 3]>>,
 }
 
 impl AgentEvents for FakeEvents {
@@ -74,6 +76,11 @@ impl AgentEvents for FakeEvents {
 
     fn helps(&self, _: &Caller, state: AgentState, text: String) {
         self.helped.lock().unwrap().push((state, text));
+    }
+
+    fn gave(&self, agent: &Caller, employee: &str, task: &str) {
+        let given = [&agent.name, employee, task].map(Into::into);
+        self.given.lock().unwrap().push(given);
     }
 
     fn left(&self, agent: AgentId) {

@@ -19,11 +19,13 @@ use riggy_inbound::mcp::{desktop, library, roles, searching, speaking};
 use riggy_inbound::socket::{self, Agents};
 use riggy_inbound::tray;
 use riggy_infrastructure::agent_browser::{self, AgentsBrowser};
+use riggy_infrastructure::clock::SystemClock;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::desktop::autostart::AutostartEntry;
 use riggy_infrastructure::desktop::{FreeDesktop, old_kwin_script};
 use riggy_infrastructure::files::agents::UsersAgentFiles;
 use riggy_infrastructure::files::folders;
+use riggy_infrastructure::files::messages::MessagesInFile;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::packs::Pack;
 use riggy_infrastructure::processes::agents::InstalledAgents;
@@ -168,6 +170,8 @@ fn core(asleep: bool) -> Outcome {
             browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
+            messages: Box::new(MessagesInFile::new(folders::state().join("messages.jsonl"))),
+            clock: Box::new(SystemClock),
             servers: servers(app_image.as_deref()),
         },
         asleep,
@@ -196,6 +200,7 @@ fn core(asleep: bool) -> Outcome {
                 watching.take_leave();
             }
             watching.read_settings();
+            watching.forget_old_messages();
         }
     });
     socket::serve(&listener, &riggy, &agents);

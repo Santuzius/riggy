@@ -1,4 +1,5 @@
 use super::*;
+use crate::history::Keeping;
 use crate::screens::Scheme;
 use crate::speech::VoiceEffect;
 
@@ -39,7 +40,7 @@ fn changes_hold_only_what_was_touched() {
 #[test]
 fn every_part_of_the_settings_can_be_changed() {
     let before = Settings::default();
-    let changed: [fn(&mut Settings); 14] = [
+    let changed: [fn(&mut Settings); 15] = [
         |s| s.set_up = !s.set_up,
         |s| s.speech.on = !s.speech.on,
         |s| {
@@ -48,6 +49,7 @@ fn every_part_of_the_settings_can_be_changed() {
         },
         |s| s.servers.searching = !s.servers.searching,
         |s| s.agents.instructions = !s.agents.instructions,
+        |s| s.messages.keep = Keeping::Day,
         |s| s.search.updates = !s.search.updates,
         |s| s.reading.pause += 1,
         |s| s.browser.use_browser_mcp = !s.browser.use_browser_mcp,

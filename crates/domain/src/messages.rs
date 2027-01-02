@@ -6,6 +6,7 @@ use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, HOLD_CODEX};
 use crate::greeting::Scene;
+use crate::history::Entry;
 use crate::language::Language;
 use crate::packs::PackState;
 use crate::search::{PageState, Query};
@@ -200,6 +201,14 @@ pub enum Event {
         programs: Vec<AgentProgram>,
     },
     Words(Words),
+    /// The whole chat of the agents, the oldest entry first. Only windows with the settings get it.
+    History(Vec<Entry>),
+    /// The chat has a new entry.
+    Told(Entry),
+    /// Entries of the chat that were older than these are gone; with none, all are.
+    Forgotten {
+        oldest: Option<u64>,
+    },
     /// What the user can choose from.
     Offer(Box<Offer>),
     /// The user wants to see the settings.

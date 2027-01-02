@@ -56,6 +56,7 @@ The parts of the services:
 | `riggy/` | the core: takes what agents say and tells the views what to show; one file each for what is spoken, how Riggies come and go, the windows, the settings, what the settings offer, and the entries in the agents' files |
 | `sessions/`, `presence.rs`, `sleep.rs` | which agents are there, which Riggies exist, and who of them is seen or asleep |
 | `speech.rs`, `pronunciation/` | the queue of texts to speak, and how they are written out for the voice |
+| `history.rs` | the chat of the agents, and how long it is saved |
 | `audience.rs` | the views and windows that hear of every change |
 | `employees/` | agents that work for others: tasks, reports, and how both sides wait |
 | `search/`, `reading/` | searching the web, and reading pages in parts, with pauses and ways around blocks |

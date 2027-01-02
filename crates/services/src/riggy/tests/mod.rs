@@ -1,4 +1,5 @@
 mod coming;
+mod messages;
 mod offers;
 mod speaking;
 mod windows;
@@ -20,8 +21,8 @@ use riggy_domain::speech::{Delivery, ServerState, Spoken, VoiceEffect, VoiceFile
 use super::speaking::VIEW_START;
 use super::*;
 use crate::fakes::{
-    FakeAgentFiles, FakeAgents, FakeBrowser, FakeDownload, FakeOthers, FakePackDownload,
-    FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch, FakeVpns,
+    FakeAgentFiles, FakeAgents, FakeBrowser, FakeClock, FakeDownload, FakeMessageFile, FakeOthers,
+    FakePackDownload, FakeSearchPage, FakeServer, FakeSound, FakeStore, FakeSwitch, FakeVpns,
 };
 
 struct Scene {
@@ -34,6 +35,7 @@ struct Scene {
     browser: FakeBrowser,
     others: FakeOthers,
     files: FakeAgentFiles,
+    messages: FakeMessageFile,
     search: Arc<FakePackDownload>,
     plugins: Arc<FakePackDownload>,
     reader: Arc<FakePackDownload>,
@@ -65,6 +67,7 @@ fn started(store: Arc<FakeStore>, endless: bool, asleep: bool) -> Scene {
     let browser = FakeBrowser::default();
     let others = FakeOthers::default();
     let files = FakeAgentFiles::default();
+    let messages = FakeMessageFile::default();
     let search = Arc::new(FakePackDownload::default());
     let plugins = Arc::new(FakePackDownload::default());
     let reader = Arc::new(FakePackDownload::default());
@@ -88,6 +91,8 @@ fn started(store: Arc<FakeStore>, endless: bool, asleep: bool) -> Scene {
             browser: Box::new(browser.clone()),
             agents: Box::new(FakeAgents::default()),
             agent_files: Box::new(files.clone()),
+            messages: Box::new(messages.clone()),
+            clock: Box::new(FakeClock::default()),
             servers: Servers::default(),
         },
         asleep,
@@ -102,6 +107,7 @@ fn started(store: Arc<FakeStore>, endless: bool, asleep: bool) -> Scene {
         browser,
         others,
         files,
+        messages,
         search,
         plugins,
         reader,

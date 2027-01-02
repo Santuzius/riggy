@@ -14,8 +14,10 @@ use riggy_domain::speech::{Delivery, Loudness};
 use riggy_inbound::mcp::{browsing::Programs, relay::relay};
 use riggy_inbound::{command_line, socket};
 use riggy_infrastructure::agent_browser::AgentsBrowser;
+use riggy_infrastructure::clock::SystemClock;
 use riggy_infrastructure::core_socket::{self, CoreSocket};
 use riggy_infrastructure::files::agents::UsersAgentFiles;
+use riggy_infrastructure::files::messages::MessagesInFile;
 use riggy_infrastructure::files::settings::SettingsFiles;
 use riggy_infrastructure::processes::agents::InstalledAgents;
 use riggy_infrastructure::processes::tools::PipedProgram;
@@ -121,6 +123,8 @@ fn an_agent_works_asks_and_finishes() {
             browser: Box::new(browser.clone()),
             agents: Box::new(InstalledAgents),
             agent_files: Box::new(UsersAgentFiles),
+            messages: Box::new(MessagesInFile::new(folder.join("messages.jsonl"))),
+            clock: Box::new(SystemClock),
             servers: Servers::default(),
         },
         false,

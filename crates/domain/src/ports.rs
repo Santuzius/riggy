@@ -11,6 +11,7 @@ use crate::agent::{AgentId, AgentState, Caller, Message, Page, Said};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, Entered};
 use crate::clicking::{Course, Step};
+use crate::history::Entry;
 use crate::light::SideLight;
 use crate::messages::{Answer, Event, McpServer, Request};
 use crate::packs::PackState;
@@ -34,6 +35,8 @@ pub trait AgentEvents: Send + Sync {
     fn last_said(&self, agent: &Caller) -> Option<Said>;
     /// The agent does this now for another agent, which it says through a server of its own. Riggy shows `text`, a few words, as a note beside what the agent has said.
     fn helps(&self, agent: &Caller, state: AgentState, text: String);
+    /// The agent has given this employee a task with this name.
+    fn gave(&self, agent: &Caller, employee: &str, task: &str);
     /// The agent is gone.
     fn left(&self, agent: AgentId);
 }
@@ -54,6 +57,24 @@ pub trait SettingsStore: Send + Sync {
     fn export(&self, settings: &Settings, file: &str) -> Result<(), String>;
     /// Takes the words of such a file over into the user's lists and returns its settings.
     fn import(&self, file: &str) -> Result<Settings, String>;
+}
+
+/// Where the chat of the agents is saved.
+pub trait MessageFile: Send + Sync {
+    /// The oldest first; none where nothing is saved yet.
+    fn entries(&self) -> Result<Vec<Entry>, String>;
+    fn add(&self, entry: &Entry) -> Result<(), String>;
+    /// Saves these in place of all that are there.
+    fn replace(&self, entries: &[Entry]) -> Result<(), String>;
+    /// Deletes all, if there are any.
+    fn remove(&self) -> Result<(), String>;
+}
+
+/// The time, in seconds since 1970, UTC.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> u64;
+    /// When today has begun where the user is.
+    fn midnight(&self) -> u64;
 }
 
 /// The program that shows Riggy.

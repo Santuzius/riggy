@@ -2,6 +2,7 @@
 
 mod coming;
 mod entries;
+mod messages;
 mod offers;
 mod settings;
 mod speaking;
@@ -17,14 +18,17 @@ use std::time::Instant;
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::greeting::Scene;
+use riggy_domain::history::Told;
 use riggy_domain::messages::{Answer, Event, Offer, Servers};
 use riggy_domain::ports::{
-    AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload,
-    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload, Vpns,
+    AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, Clock, MessageFile,
+    OtherSounds, PackDownload, SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    VoiceDownload, Vpns,
 };
 use riggy_domain::settings::{GraphicsCard, Settings};
 
 use crate::audience::Audience;
+use crate::history::History;
 use crate::presence::Presence;
 use crate::sessions::Sessions;
 use crate::sleep::Sleep;
@@ -50,6 +54,8 @@ pub struct Ports {
     pub browser: Box<dyn AgentBrowser>,
     pub agents: Box<dyn AgentPrograms>,
     pub agent_files: Box<dyn AgentFiles>,
+    pub messages: Box<dyn MessageFile>,
+    pub clock: Box<dyn Clock>,
     pub servers: Servers,
 }
 
@@ -83,6 +89,8 @@ pub struct Riggy {
     /// The graphics card of the view that came last.
     last_card: Mutex<Option<GraphicsCard>>,
     sessions: Mutex<Sessions>,
+    /// Locked after the sessions, and while the audience hears of a change, so that a new window misses nothing.
+    history: Mutex<History>,
     /// Where the Riggies stand that greet the user now.
     scene: Mutex<Scene>,
     audience: Arc<Audience>,
@@ -135,6 +143,7 @@ impl Riggy {
             skills: Vec::new(),
             rules_trouble: Vec::new(),
         });
+        let history = History::read(settings.messages.keep, ports.messages, ports.clock);
         let stored = Mutex::new(settings.clone());
         let settings = Arc::new(Mutex::new(settings));
         let audience = Arc::new(Audience::default());
@@ -168,6 +177,7 @@ impl Riggy {
             view_asked: Mutex::default(),
             last_card: Mutex::default(),
             sessions: Mutex::new(sessions),
+            history: Mutex::new(history),
             scene: Mutex::default(),
             audience,
             speech,
@@ -280,6 +290,7 @@ impl AgentEvents for Riggy {
             );
             sessions.spoke(agent, &message);
         });
+        self.remember(agent, message.text.clone(), message.language, message.state);
         let session = AgentSession {
             id: agent.id,
             name: agent.name.clone(),
@@ -309,6 +320,7 @@ impl AgentEvents for Riggy {
             );
             id = sessions.showed(agent, &page);
         });
+        self.remember(agent, page.text.clone(), page.language, state);
         let session = AgentSession {
             id,
             name: agent.name.clone(),
@@ -334,6 +346,14 @@ impl AgentEvents for Riggy {
             );
             sessions.helped(agent, state, &text);
         });
+    }
+
+    fn gave(&self, agent: &Caller, employee: &str, task: &str) {
+        let what = Told::Gave {
+            employee: employee.into(),
+            task: task.into(),
+        };
+        self.add_to_history(agent, what);
     }
 
     fn left(&self, agent: AgentId) {

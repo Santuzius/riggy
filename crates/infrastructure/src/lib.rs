@@ -1,6 +1,7 @@
 //! The adapters behind the ports of `riggy-domain`: everything that touches files, sockets, sound and other programs.
 
 pub mod agent_browser;
+pub mod clock;
 pub mod core_socket;
 pub mod desktop;
 mod download;

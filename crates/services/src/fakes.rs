@@ -1,17 +1,19 @@
 //! Stand-ins for the adapters, for the tests of the services.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use riggy_domain::agent_browser::{BrowserChange, BrowserChoices};
 use riggy_domain::agent_programs::{AgentProgram, Entered};
+use riggy_domain::history::Entry;
 use riggy_domain::messages::McpServer;
 use riggy_domain::packs::{PackState, Present, Update};
 use riggy_domain::ports::{
-    AgentBrowser, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload, Playback,
-    SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram, VoiceDownload, Vpns,
+    AgentBrowser, AgentFiles, AgentPrograms, Autostart, Clock, MessageFile, OtherSounds,
+    PackDownload, Playback, SearchPage, SettingsStore, SoundOutput, SpeechServer, ViewProgram,
+    VoiceDownload, Vpns,
 };
 use riggy_domain::search::PageState;
 use riggy_domain::settings::{
@@ -352,5 +354,57 @@ impl AgentFiles for FakeAgentFiles {
             None => files.remove(file),
         };
         Ok(())
+    }
+}
+
+/// Keeps the messages in memory; none while there is no file.
+#[derive(Clone, Default)]
+pub struct FakeMessageFile(Arc<Mutex<Option<Vec<Entry>>>>);
+
+impl FakeMessageFile {
+    pub fn saved(&self) -> Option<Vec<Entry>> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl MessageFile for FakeMessageFile {
+    fn entries(&self) -> Result<Vec<Entry>, String> {
+        Ok(self.saved().unwrap_or_default())
+    }
+
+    fn add(&self, entry: &Entry) -> Result<(), String> {
+        let mut saved = self.0.lock().unwrap();
+        saved.get_or_insert_default().push(entry.clone());
+        Ok(())
+    }
+
+    fn replace(&self, entries: &[Entry]) -> Result<(), String> {
+        *self.0.lock().unwrap() = Some(entries.into());
+        Ok(())
+    }
+
+    fn remove(&self) -> Result<(), String> {
+        *self.0.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+/// Stands still at noon until a test moves it.
+#[derive(Clone)]
+pub struct FakeClock(pub Arc<AtomicU64>);
+
+impl Default for FakeClock {
+    fn default() -> Self {
+        Self(Arc::new((100 * 24 * 60 * 60 + 12 * 60 * 60).into()))
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn midnight(&self) -> u64 {
+        self.now() / (24 * 60 * 60) * (24 * 60 * 60)
     }
 }

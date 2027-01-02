@@ -123,6 +123,9 @@ impl Riggy {
         {
             self.complain(err);
         }
+        if settings.messages.keep != before.messages.keep {
+            self.keep_messages(settings.messages.keep);
+        }
         if settings.search.page() != before.search.page() {
             self.keep_search_page(settings);
         }

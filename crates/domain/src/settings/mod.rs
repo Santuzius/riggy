@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent_programs::AgentProgram;
+use crate::history::MessageSettings;
 use crate::look::CommonLook;
 use crate::messages::McpServer;
 use crate::reading::ReadingSettings;
@@ -45,6 +46,7 @@ pub struct Settings {
     pub agents: AgentSettings,
     pub rules: RulesSettings,
     pub skills: SkillSettings,
+    pub messages: MessageSettings,
     pub search: SearchSettings,
     pub reading: ReadingSettings,
     pub browser: BrowserSettings,
