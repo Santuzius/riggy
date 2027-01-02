@@ -79,7 +79,7 @@ Those of the view:
 | `avatar/` | `AvatarRig`: mood, gaze, voice and colours of any avatar; behind it `drone/`, Riggy itself, `camera.rs`, how it focuses, `iris.rs`, how wide its pupil is, `lids.rs`, how far its eyelids can close, and `mood.rs`, what it does while its agent is at a state |
 | `hologram/` | what Riggy projects and when; `pictures/` has one file per picture, `games/` one per game, `projection.rs` makes their meshes and light, `shares.rs` divides them among the projectors |
 | `mascot/` | Riggy on the desktop: `windows.rs` its two windows, `travelling.rs`, `flight.rs` and `passage.rs` its ways, `handling.rs` what the mouse does with it, `surroundings.rs` what it notices, `placement.rs` where it stands, `zoom.rs` how it changes its size |
-| `settings/` | the settings: `pages/` the sections of the menu with one file per page, the MCP servers in `servers/`, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
+| `settings/` | the settings: `pages/` the sections of the menu with one file per page, the MCP servers in `servers/`, `rows.rs` the controls they consist of, `desk.rs` what the user has changed and the core has to learn, `entries.rs` what AI agents have to be told, `setup/` the guided setup with its steps and the places where the Riggies greet, `window.rs` their window; their frame is in `godot/settings/`, their style in `godot/themes/` |
 | `themes.rs` | light or dark colours of the bubble and the settings; they are in `godot/themes/`, two files that differ only in colours (a test compares them). |
 | `window.rs` | X11 window handles and drawing rate shared by the mascot and settings windows |
 | `motion.rs` | movements that depend on what happens are calculated, all others are animations in `godot/avatars/riggy/riggy.tscn` |
@@ -134,7 +134,7 @@ Each gap is a trait or a manifest without unused code behind it:
 | Task | Place |
 |---|---|
 | A new state of Riggy | rule in `domain`, movement in Godot files, instruction for the agents in the MCP server |
-| A new setting | type and default in `domain` (the file follows by itself), a row on a page in `view/src/settings/pages/`; the tray only gets it if it is needed daily |
+| A new setting | type and default in `domain` (the file follows by itself), a row on a page in `view/src/settings/pages/`, and in a step of `setup/steps.rs` if every new user should be asked; the tray only gets it if it is needed daily |
 | A new way for agents to reach Riggy | adapter in `inbound` behind `AgentEvents` |
 | Another agent program | an entry in `AgentProgram` in `domain/src/agent_programs.rs`, whose table holds everything that tells programs apart; its usual colours in `look.rs`, and how it takes in an MCP server in `infrastructure/src/processes/` |
 | Another role | `Role` in `domain/src/roles.rs`, a file with its tools and its text in `inbound/src/mcp/roles/` |

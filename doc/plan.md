@@ -11,15 +11,6 @@ Riggy is a collection of features for AI agents ("QoX": quality of life, informa
 1. [ ] **The common window**: an ordinary interface in which the mascots are the avatars of their agents. First it is discussed what it shows; most of the later ideas need it.
 	- Godot or iced: Godot recommended, since the mascots are Godot models with shaders and animations of their own; iced could show them only as recorded pictures. The settings window can grow into it. (suggestion)
 	- [ ] Settings, for all and for each agent
-	- [ ] **The guided setup, first part of the window** (user, 2027-01-02). It fills the settings window, with "Back" and "Next" at the bottom. "Setup again", "Export", "Import" and "Reset to defaults" (asks first, then opens the setup) are in the settings under "General".
-		- [x] Core: defaults for new users, export, import, reset, greeting, places of the mascots
-		- [ ] Steps: welcome or import → which Riggies, each with its main colour → features → mascots → speech → connecting the agents → start at login
-		- [ ] Later steps are left out if an earlier choice excludes them: teamwork only with two Riggies, Codex's waiting command (also in the settings) only with Codex and teamwork
-		- [ ] What is on in the user's own settings is marked "(recommended)", only in the setup. There is no button that accepts everything at once. What reaches far, such as the desktops for agents, has a warning instead of the mark.
-		- [ ] The chosen Riggies stand casually around the setup window and greet the user in bubbles, without speech. In full screen the setup leaves space for them. After "Yes" each says something nice, after "No" they leave.
-		- [ ] Zed comes first and is recommended: one entry there counts for all agents in it. In the setup one text holds all chosen servers.
-		- [ ] Texts to copy can be marked in part, like a field, but not changed
-		- [ ] Main colour of each Riggy also without mascots, since the tray icon has it
 	- [ ] Later in the setup: skills, with download of recommended ones, and the files with global rules (user, 2027-01-02)
 	- [ ] A button that enters or removes recommended permissions for Antigravity and OpenCode, whose own are stricter than those of Claude Code and Codex, with a warning (user, 2027-01-02)
 	- [ ] Agents: watching them, managing them, giving them roles, e.g. "Codex, reviewer". Each agent program has one role, as it has one Riggy; "employer" and "employee" are the first two.
@@ -110,6 +101,7 @@ Engine and processes; the details are in [Architecture](architecture.md):
 - **The tools run in the core**, once for all agents: one search engine, one reader, one browser, one pause per domain.
 - **Godot 4.7** with the Mobile renderer, for the settings too; **Rust** through godot-rust, no GDScript. Android support of godot-rust is experimental.
 - **X11 mode** (Xwayland) for the mascots: in Wayland mode Godot has no click-through, no "keep above" and no positioning ([DisplayServer](https://docs.godotengine.org/en/4.7/classes/class_displayserver.html)).
+- **The [guided setup](interfaces.md#the-guided-setup)** is the first part of the common window (user, 2027-01-02). It has no button that accepts all recommended settings at once, since what reaches far, such as the desktops for agents, should not go through unread. Zed comes first and is recommended, since one entry there counts for all agents in it.
 - **No room for now** (user, 2027-01-01): it cost much work and made little easier. It may come back; branch `archive/room` and tag `room-2027-01` keep it.
 - **The avatar is in this repository** under CC BY 4.0, which [forbids technical locks](https://creativecommons.org/licenses/by/4.0/legalcode.txt), so it is never encrypted. Raw files whose licence forbids passing them on never come into it.
 

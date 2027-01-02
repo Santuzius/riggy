@@ -131,3 +131,18 @@ fn bubbles_stand_in_for_a_missing_voice() {
     speech.on = false;
     assert!(shown(&speech, ServerState::Off));
 }
+
+#[test]
+fn agents_only_get_to_know_what_is_of_use() {
+    let mut settings = Settings::fresh();
+    settings.servers.searching = true;
+    settings.servers.delegating = true;
+    settings.agents.use_agent(AgentProgram::Codex, true);
+    assert_eq!(settings.servers_to_enter(), [McpServer::Searching]);
+    assert!(!settings.may_employ_codex());
+
+    settings.agents.use_agent(AgentProgram::OpenCode, true);
+    let both = [McpServer::Searching, McpServer::Delegating];
+    assert_eq!(settings.servers_to_enter(), both);
+    assert!(settings.may_employ_codex());
+}

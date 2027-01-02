@@ -145,6 +145,27 @@ impl Settings {
             || suggestions.iter().any(|&choice| choice != Suggestions::Off)
     }
 
+    /// The servers that the user's agents have to know. Teamwork needs two of them.
+    pub fn servers_to_enter(&self) -> Vec<McpServer> {
+        let is_of_use = |server| server != McpServer::Delegating || self.agents.are_several();
+        let servers = McpServer::ALL.into_iter();
+        servers
+            .filter(|&server| self.servers.has(server) && is_of_use(server))
+            .collect()
+    }
+
+    /// Whether Codex may have to wait for tasks as an employee.
+    pub fn may_employ_codex(&self) -> bool {
+        self.servers.delegating
+            && self.agents.are_several()
+            && self.agents.used.contains(&AgentProgram::Codex)
+    }
+
+    /// Lets agents say what they do if the user can hear or see it.
+    pub fn let_speak_if_noticed(&mut self) {
+        self.servers.speaking = self.speech.on || self.view.shown != View::Off;
+    }
+
     /// Whether any agent gets skills from Riggy.
     pub fn hand_out_skills(&self) -> bool {
         self.servers.library || self.rules.are_kept()

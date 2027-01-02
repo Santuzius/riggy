@@ -3,11 +3,12 @@
 use std::time::Duration;
 
 use godot::classes::window::Flags;
-use godot::classes::{INode, Os};
+use godot::classes::{DisplayServer, INode, Os};
 use godot::obj::Singleton;
 use godot::prelude::*;
 use riggy_domain::messages::Event;
 use riggy_domain::ports::{CoreLink, WindowManager};
+use riggy_domain::screens::Area;
 
 use super::SettingsPanel;
 use crate::start;
@@ -63,8 +64,20 @@ impl INode for SettingsWindow {
             }
         }
         let colours = self.panel.bind().colours();
-        let scheme = colours.scheme(self.manager.surroundings().scheme);
+        let surroundings = self.manager.surroundings();
+        let scheme = colours.scheme(surroundings.scheme);
         self.panel.bind_mut().wear(scheme);
+        let display = DisplayServer::singleton();
+        let (place, size) = (display.window_get_position(), display.window_get_size());
+        let window = Area {
+            x: place.x,
+            y: place.y,
+            width: size.x,
+            height: size.y,
+        };
+        self.panel
+            .bind_mut()
+            .stand_in(window, &surroundings.screens);
         let requests = self.panel.bind_mut().requests();
         for request in requests {
             if let Some(link) = &mut self.link

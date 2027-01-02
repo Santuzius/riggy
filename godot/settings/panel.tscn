@@ -3,7 +3,7 @@
 [ext_resource type="Theme" path="res://themes/dark.tres" id="theme"]
 [ext_resource type="PackedScene" path="res://settings/preview.tscn" id="preview"]
 
-[node name="Settings" type="SettingsPanel" node_paths=PackedStringArray("menu", "tabs", "stand", "scroll", "column", "trouble")]
+[node name="Settings" type="SettingsPanel" node_paths=PackedStringArray("menu", "tabs", "stand", "scroll", "column", "troubles", "whole", "setup")]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -14,10 +14,13 @@ tabs = NodePath("Whole/Page/Tabs")
 stand = NodePath("Whole/Page/Stand")
 scroll = NodePath("Whole/Page/Scroll")
 column = NodePath("Whole/Page/Scroll/Column")
-trouble = NodePath("Whole/Page/Foot/Trouble")
+troubles = [NodePath("Whole/Page/Foot/Trouble"), NodePath("Setup/Content/Foot/Lines/Trouble")]
+whole = NodePath("Whole")
+setup = NodePath("Setup")
 preview = ExtResource("preview")
 
 [node name="Whole" type="HBoxContainer" parent="."]
+visible = false
 theme_type_variation = &"Whole"
 
 [node name="Side" type="PanelContainer" parent="Whole"]
@@ -72,3 +75,89 @@ custom_minimum_size = Vector2(0, 44)
 theme_type_variation = &"Trouble"
 vertical_alignment = 1
 autowrap_mode = 3
+
+[node name="Setup" type="SetupPanel" parent="." node_paths=PackedStringArray("count", "progress", "title", "text", "scroll", "column", "skip", "back", "next")]
+visible = false
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+count = NodePath("Content/Head/Lines/Count")
+progress = NodePath("Content/Head/Lines/Progress")
+title = NodePath("Content/Head/Lines/Title")
+text = NodePath("Content/Head/Lines/Text")
+scroll = NodePath("Content/Scroll")
+column = NodePath("Content/Scroll/Column")
+skip = NodePath("Content/Foot/Lines/Buttons/Skip")
+back = NodePath("Content/Foot/Lines/Buttons/Back")
+next = NodePath("Content/Foot/Lines/Buttons/Next")
+
+[node name="Content" type="VBoxContainer" parent="Setup"]
+theme_override_constants/separation = 0
+
+[node name="Head" type="MarginContainer" parent="Setup/Content"]
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 12
+
+[node name="Lines" type="VBoxContainer" parent="Setup/Content/Head"]
+theme_override_constants/separation = 8
+
+[node name="Count" type="Label" parent="Setup/Content/Head/Lines"]
+theme_type_variation = &"Hint"
+
+[node name="Progress" type="ProgressBar" parent="Setup/Content/Head/Lines"]
+max_value = 1.0
+step = 0.0
+show_percentage = false
+
+[node name="Title" type="Label" parent="Setup/Content/Head/Lines"]
+theme_type_variation = &"Title"
+
+[node name="Text" type="Label" parent="Setup/Content/Head/Lines"]
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Setup/Content"]
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Column" type="MarginContainer" parent="Setup/Content/Scroll"]
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 28
+
+[node name="Foot" type="MarginContainer" parent="Setup/Content"]
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 20
+
+[node name="Lines" type="VBoxContainer" parent="Setup/Content/Foot"]
+
+[node name="Trouble" type="Label" parent="Setup/Content/Foot/Lines"]
+visible = false
+theme_type_variation = &"Trouble"
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="Setup/Content/Foot/Lines"]
+custom_minimum_size = Vector2(0, 45)
+
+[node name="Skip" type="Button" parent="Setup/Content/Foot/Lines/Buttons"]
+theme_type_variation = &"PageButton"
+text = "Skip the setup"
+
+[node name="Space" type="Control" parent="Setup/Content/Foot/Lines/Buttons"]
+size_flags_horizontal = 3
+
+[node name="Back" type="Button" parent="Setup/Content/Foot/Lines/Buttons"]
+size_flags_vertical = 4
+text = "Back"
+
+[node name="Next" type="Button" parent="Setup/Content/Foot/Lines/Buttons"]
+custom_minimum_size = Vector2(120, 0)
+size_flags_vertical = 4
+theme_type_variation = &"MainButton"
+text = "Next"

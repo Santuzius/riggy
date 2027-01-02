@@ -35,12 +35,22 @@ pub struct RulesFile {
 
 impl RulesSettings {
     /// The user's choice for this agent; none if Riggy has no section for it.
-    fn of(&self, agent: AgentProgram) -> Option<&RulesFile> {
+    pub fn of(&self, agent: AgentProgram) -> Option<&RulesFile> {
         match agent {
             AgentProgram::ClaudeCode => Some(&self.claude_code),
             AgentProgram::Codex => Some(&self.codex),
             AgentProgram::OpenCode => None,
             AgentProgram::Antigravity => Some(&self.antigravity),
+        }
+    }
+
+    /// The same to change it.
+    pub fn of_mut(&mut self, agent: AgentProgram) -> Option<&mut RulesFile> {
+        match agent {
+            AgentProgram::ClaudeCode => Some(&mut self.claude_code),
+            AgentProgram::Codex => Some(&mut self.codex),
+            AgentProgram::OpenCode => None,
+            AgentProgram::Antigravity => Some(&mut self.antigravity),
         }
     }
 

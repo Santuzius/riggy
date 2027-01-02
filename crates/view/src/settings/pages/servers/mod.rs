@@ -8,41 +8,48 @@ pub mod speaking;
 pub mod teamwork;
 
 use godot::classes::control::SizeFlags;
-use godot::classes::text_server::AutowrapMode;
 use godot::classes::{DisplayServer, HBoxContainer};
 use godot::obj::{NewAlloc, Singleton};
 use riggy_domain::messages::{McpServer, Request};
+use riggy_domain::settings::Settings;
 
-use crate::settings::desk::Desk;
-use crate::settings::entries::{Entry, entries};
-use crate::settings::rows::{Page, button, label, option_button};
+use crate::settings::entries::{Entry, Host, entry};
+use crate::settings::rows::{Page, button, entry_field, label, option_button, show_entry};
 
 /// How long a button says that it has done its work, in seconds.
 const THANKS: f64 = 2.0;
 
-/// What an agent has to be told so that it knows this server, while that is on: a button that copies it, and one that enters it where Riggy can do this.
+/// What an agent has to be told so that it knows this server, while that is on.
 fn adding(page: &mut Page, server: McpServer) {
     page.group("Add it to your agents");
     page.group_while(move |desk| desk.settings().servers.has(server));
-    let mut agents = option_button();
-    for Entry { agent, .. } in entries(server, &[]) {
-        agents.add_item(agent);
-    }
+    entering(page, move |settings| {
+        let is_on = settings.servers.has(server);
+        is_on.then_some(server).into_iter().collect()
+    });
+}
+
+/// What an agent has to be told so that it knows these servers: a button that copies it, and one that enters it where Riggy can do this.
+pub fn entering(page: &mut Page, servers: impl Fn(&Settings) -> Vec<McpServer> + Clone + 'static) {
+    let mut hosts = option_button();
     let desk = page.desk();
-    agents.signals().item_selected().connect(move |chosen| {
-        desk.borrow_mut().add_to(chosen as usize);
+    hosts.signals().item_selected().connect(move |chosen| {
+        let mut desk = desk.borrow_mut();
+        let offered = Host::offered(desk.settings());
+        if let Some(&host) = offered.get(chosen as usize) {
+            desk.enter_in(host);
+        }
     });
     page.row(
-        "Agent",
-        "Each one has to know this server once. Start it anew afterwards",
-        &agents,
+        "Where",
+        "One entry in Zed counts for all agents in it; any other agent needs one of its own. Start it anew afterwards",
+        &hosts,
     );
 
     let mut place = label("", "Hint");
     place.set_h_size_flags(SizeFlags::EXPAND_FILL);
     place.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-    let mut text = label("", "Entry");
-    text.set_autowrap_mode(AutowrapMode::ARBITRARY);
+    let mut text = entry_field();
     let written = text.clone();
     let copy = button("Copy", || {});
     let pressed = copy.clone();
@@ -55,11 +62,13 @@ fn adding(page: &mut Page, server: McpServer) {
             button.set_text("Copy");
         });
     });
-    let desk = page.desk();
+    let (desk, wanted) = (page.desk(), servers.clone());
     let mut enter = button("Enter it", move || {
         let mut desk = desk.borrow_mut();
-        if let Some(agent) = entry(&desk, server).program {
-            desk.ask(Request::Enter { agent, server });
+        if let Some(agent) = desk.host().program() {
+            for server in wanted(desk.settings()) {
+                desk.ask(Request::Enter { agent, server });
+            }
         }
     });
     let mut line = HBoxContainer::new_alloc();
@@ -70,22 +79,33 @@ fn adding(page: &mut Page, server: McpServer) {
     page.add_below(&text);
     let mut outcome = label("", "Hint");
     page.add_below(&outcome);
+    let mut shown = Vec::new();
     page.keep_fresh(move |desk| {
-        agents.select(desk.adds_to() as i32);
-        let entry = entry(desk, server);
-        place.set_text(entry.place);
-        text.set_text(&entry.text);
-        let program = entry.program;
+        let (host, servers) = (desk.host(), servers(desk.settings()));
+        let offered = Host::offered(desk.settings());
+        if shown != offered {
+            hosts.clear();
+            for host in &offered {
+                hosts.add_item(host.name());
+            }
+            shown = offered;
+        }
+        let chosen = shown.iter().position(|&other| other == host);
+        hosts.select(chosen.map_or(-1, |number| number as i32));
+        let Entry {
+            place: where_to,
+            text: written,
+        } = entry(host, &servers, &desk.offer().servers);
+        place.set_text(where_to);
+        show_entry(&mut text, &written);
+        let program = host.program();
         let can_enter = program.is_some_and(|agent| desk.offer().agents.contains(&agent));
         enter.set_visible(can_enter);
-        let told = program.and_then(|agent| desk.entered(agent, server));
-        outcome.set_text(told.unwrap_or_default());
-        outcome.set_visible(told.is_some());
+        let told = servers
+            .iter()
+            .filter_map(|&server| desk.entered(program?, server));
+        let told: Vec<_> = told.collect();
+        outcome.set_text(&told.join("\n"));
+        outcome.set_visible(!told.is_empty());
     });
-}
-
-/// What the agent that the user has chosen has to be told about this server.
-fn entry(desk: &Desk, server: McpServer) -> Entry {
-    let mut entries = entries(server, desk.offer().servers.start(server));
-    entries.swap_remove(desk.adds_to())
 }

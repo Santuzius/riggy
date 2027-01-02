@@ -64,13 +64,7 @@ pub fn page(desk: SharedDesk) -> Page {
         |settings| settings.view.mascot.bubble_text as f32,
         |settings, value| settings.view.mascot.bubble_text = value as u32,
     );
-    if start::desktop_light().is_offered() {
-        page.switch(
-            "Light from the desktop",
-            "Soft light from the sides in the colours next to Riggy on the screen. Riggy keeps no picture of it",
-            |s| &mut s.view.mascot.desktop_light,
-        );
-    }
+    light(&mut page);
     if start::pointer().is_offered() {
         page.switch(
             "Look at the mouse pointer",
@@ -103,4 +97,17 @@ pub fn page(desk: SharedDesk) -> Page {
         );
     }
     page
+}
+
+/// Whether the desktop lights the mascots, where it can.
+pub fn light(page: &mut Page) -> bool {
+    let is_offered = start::desktop_light().is_offered();
+    if is_offered {
+        page.switch(
+            "Light from the desktop",
+            "Soft light from the sides in the colours next to Riggy on the screen. Riggy keeps no picture of it",
+            |s| &mut s.view.mascot.desktop_light,
+        );
+    }
+    is_offered
 }

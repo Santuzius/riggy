@@ -257,7 +257,7 @@ The agent name can be Claude Code, Codex, OpenCode or Antigravity, with any capi
 ## Mouse on the mascot
 Only while click-through is off in the tray, and only on Riggy itself; clicks beside it go to the window underneath.
 
-On the desktop, Claude Code, Codex, OpenCode and Antigravity each get a mascot of their own when they first have something to show or work on a task from another agent, and take it along when they disconnect. Other agents borrow the one of Claude Code. It also comes without an agent when the user starts Riggy, shows it or clicks the icon while no agent is there, and then stays until an agent speaks. What an agent says is in a bubble after 🔊, with the agent's name only if it borrows the Riggy of Claude Code. What it works on for another agent is a small label without a pointer: 🛠️ and the name of the task, with a ✓ when it is done. The label is seen for 8 seconds, and only once there is no bubble. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
+On the desktop, Claude Code, Codex, OpenCode and Antigravity each get a mascot of their own when they first have something to show or work on a task from another agent, and take it along when they disconnect. Other agents borrow the one of Claude Code. The first of those in use also comes without its agent when the user starts Riggy, shows it or clicks the icon while no agent is there, and then stays until an agent speaks. What an agent says is in a bubble after 🔊, with the agent's name only if it borrows the Riggy of Claude Code. What it works on for another agent is a small label without a pointer: 🛠️ and the name of the task, with a ✓ when it is done. The label is seen for 8 seconds, and only once there is no bubble. Sessions of the same program share a mascot. Each mascot keeps its own size, position and direction, and the mouse acts on the one under it.
 
 | Action | Effect |
 |---|---|
@@ -286,26 +286,44 @@ The menu has sections, and the pages of a section are tabs:
 
 | Section | Tab | Content |
 |---|---|---|
-| General | | start at login, whether Riggy wakes with a greeting and with the first agent, light or dark colours |
+| General | | the agents the user works with, each with its main colour; start at login, whether Riggy wakes with a greeting and with the first agent, light or dark colours; the guided setup, export, import and reset of all settings |
 | Mascot | On the desktop | where the Riggies are seen, click-through, flight time, graphics card, text bubbles, light from the desktop, looking at the mouse pointer and from which distance |
 | | Look | the colours that all share, brightness and movement in place |
 | Speech | Voice | whether Riggy speaks, pause, whether and how much other programs get quieter while Riggy speaks (on, 40 %; needs PipeWire with `pw-dump` and `pw-cli`) and whether calls do, too (off), default voice, languages, voice model, address of another speech server |
 | | Word list | how words are spoken, per voice model and language, with a button to hear each; switch for the default word list that comes with Riggy ([large model](../crates/infrastructure/src/files/default_words.toml), [small model](../crates/infrastructure/src/files/default_words_small.toml)). The user's own words win over it, and one with the same text on both sides leaves a default word as it is. |
 | MCP servers | Speaking, Search, Browser, Skills, Teamwork, Desktop | one tab per server: its switch and, while it is on, how an agent gets to know it, then its settings |
-| Agents | one per agent program | size, place and the two colours of its Riggy; its voice; Riggy's section in its rules; for Codex also the command that lets it wait |
+| Agents | one per agent program in use | size, place and the two colours of its Riggy; its voice; Riggy's section in its rules; for Codex also the command that lets it wait |
 | Skills | | the folder of the user's skills, and when agents get each skill |
 | VPN | | the user's WireGuard files and their order, when they are used, and the websites for which the agent browser takes one |
 | About | | version, authors and licenses |
 
 - **The settings of the servers:** "Speaking" has what Riggy tells the agents. "Search" has the search engines, how those with conditions are reached, the update of SearXNG, and the search page for the user. "Browser" has the pause between pages, the browser for reading, plugins, which browser the agents use, signing in, hiding it from the taskbar and its extensions. "Teamwork" has the employer and the linear workflow.
-- **A voice** has a tempo and an effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise. An agent follows the default voice until the user changes its own.
+- **A voice** has a tempo and an effect (radio, radio strong, tinny, intercom, hologram; none by default) with its strength (100 %, from 25 to 150 %) and that of its background noise. In a new Riggy each agent has a voice of its own; one without follows the default voice.
 - **The Riggy above "Look" and the tabs of the agents** shows their colours and can be turned with the right mouse button; that turns only this one and is not kept.
 
 `colors` under `[view]` (`system`, `light` or `dark`) sets the colours of the text bubbles and the settings, also while Riggy runs. `system` follows the desktop and is dark if that does not say what it wants. The tray icon always follows the panel, and the light on Riggy the desktop.
 
-At the very first start the settings open by themselves, under "MCP servers", since every feature is still off. `set_up` in `settings.toml` says that this has happened. There is no guided setup for now; it is to come with the common window.
+### The guided setup
+At the first start the settings open by themselves with the guided setup in place of the menu. It asks for the most important settings and is built of the same parts as the pages:
 
-The tab of each server shows what an agent has to be told about it: a command for Claude Code, Codex and Antigravity, and a line for the settings of OpenCode, Zed and others. "Enter it" runs the command if `claude`, `codex` or `agy` is in `PATH` or `~/.local/bin`. Claude Code keeps an entry that has the same name already. Codex and Antigravity replace it.
+| Step | What it asks |
+|---|---|
+| Welcome | whether to import settings, which then leads straight to "Connect your agents", or to skip the setup |
+| Your Riggies | which agents the user works with, and the main colour of each |
+| Abilities | web search, web pages, programs with windows, and with two or more agents teamwork |
+| Mascots | whether the Riggies are seen on the desktop |
+| Speech | whether they read aloud, with the download, the voice of each and the languages |
+| Connect your agents | one entry for all chosen servers, Riggy's section in the rules, and the command that lets Codex wait; left out while no server is on |
+| Ready | start at login |
+
+- **What an earlier choice excludes is left out.** The command for Codex, also in the settings, needs teamwork, Codex and a second agent.
+- **"(recommended)"** marks what is a good choice for most users. What reaches far, such as the desktops for agents, has a warning instead, and nothing accepts everything at once.
+- **The greeting:** in the step "Mascots" the chosen Riggies stand at both sides of the window and greet in bubbles, without speech. If the window leaves them no space, as in full screen, the setup gets narrower. They answer a "Yes", leave after a "No", and leave when the user goes on.
+- **`set_up`** in `settings.toml` says that the user has come to the end or skipped the setup. Until then it opens at every start. "Set up again" begins with the present settings; "Reset to defaults" puts them back first and keeps the word list, VPN files and downloads.
+
+An exported file holds the settings and the user's words. An import never changes the program that Riggy starts for Browser MCP, since the file may come from someone else.
+
+The tab of each server shows what has to be entered where: for Zed first, which [forwards its servers](https://zed.dev/docs/ai/mcp) to the agents in it, then for the agents in use, as a command for Claude Code, Codex and Antigravity and as a text for OpenCode and others. The text can be marked and copied in part, but not changed. "Enter it" runs the command if `claude`, `codex` or `agy` is in `PATH` or `~/.local/bin`. Claude Code keeps an entry that has the same name already. Codex and Antigravity replace it.
 
 With Antigravity in Zed, you can copy the Zed entry to the editor's `settings.json`. Antigravity accepts those MCP servers for the ACP session. The Antigravity entry uses `agy mcp add` for all projects and writes to `~/.gemini/config/mcp_config.json`. ACP build 1.6.2 sent `antigravity-client` in both MCP discovery and initialization to a locally configured test server before sign-in. [ACP setup](https://antigravity.google/docs/ide/extensions/acp/#mcp-servers) and [MCP configuration](https://antigravity.google/docs/mcp/).
 

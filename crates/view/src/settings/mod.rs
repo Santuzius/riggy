@@ -5,6 +5,7 @@ mod entries;
 mod pages;
 mod preview;
 mod rows;
+mod setup;
 mod window;
 
 use std::cell::Cell;
@@ -12,19 +13,20 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use godot::classes::{
-    Button, ButtonGroup, HFlowContainer, IPanelContainer, Label, MarginContainer, PanelContainer,
-    ScrollContainer, StyleBoxFlat, VBoxContainer,
+    Button, ButtonGroup, Control, HFlowContainer, IPanelContainer, Label, MarginContainer,
+    PanelContainer, ScrollContainer, StyleBoxFlat, VBoxContainer,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use riggy_domain::light::SideLight;
 use riggy_domain::messages::{Event, Request};
-use riggy_domain::screens::Scheme;
+use riggy_domain::screens::{Area, Scheme, Screen};
 use riggy_domain::settings::Colours;
 
-use self::pages::{SERVERS, Section, Tab, sections};
+use self::pages::{Section, Tab, sections};
 use self::preview::Preview;
 use self::rows::SharedDesk;
+use self::setup::SetupPanel;
 use crate::avatar::light_of;
 use crate::themes::theme;
 
@@ -46,9 +48,14 @@ pub struct SettingsPanel {
     scroll: OnEditor<Gd<ScrollContainer>>,
     #[export]
     column: OnEditor<Gd<MarginContainer>>,
-    /// What has gone wrong.
+    /// What has gone wrong, on the pages and in the setup.
     #[export]
-    trouble: OnEditor<Gd<Label>>,
+    troubles: Array<Gd<Label>>,
+    /// The menu with the pages, which the setup takes the place of while it is open.
+    #[export]
+    whole: OnEditor<Gd<Control>>,
+    #[export]
+    setup: OnEditor<Gd<SetupPanel>>,
     /// Shows Riggy as it is dressed.
     #[export]
     preview: OnEditor<Gd<PackedScene>>,
@@ -72,6 +79,7 @@ pub struct SettingsPanel {
 #[godot_api]
 impl IPanelContainer for SettingsPanel {
     fn ready(&mut self) {
+        self.setup.bind_mut().begin(&self.desk);
         let group = ButtonGroup::new_gd();
         for (number, mut section) in sections(&self.desk).into_iter().enumerate() {
             let button = choosing(section.name, "PageButton", &group, number, &self.chosen);
@@ -101,7 +109,14 @@ impl IPanelContainer for SettingsPanel {
             if !self.desk.borrow().is_informed() {
                 return;
             }
-            self.begin();
+            self.buttons[0].set_pressed_no_signal(true);
+        }
+        let is_setting_up = self.desk.borrow().is_setting_up();
+        self.whole.set_visible(!is_setting_up);
+        self.setup.set_visible(is_setting_up);
+        self.setup.bind_mut().keep_fresh(stale);
+        if stale {
+            self.offer_tabs();
         }
         let section = self.chosen.get();
         let chosen = (section, self.chosen_tabs[section].get());
@@ -153,15 +168,37 @@ impl SettingsPanel {
         self.desk.borrow_mut().requests()
     }
 
-    /// Opens the first page, or the servers for a user who has never been here: everything is still off there. From then on the settings no longer open by themselves.
-    fn begin(&mut self) {
-        let is_new = !self.desk.borrow().settings().set_up;
-        let section = if is_new { SERVERS } else { 0 };
-        self.chosen.set(section);
-        self.buttons[section].set_pressed_no_signal(true);
-        self.desk
-            .borrow_mut()
-            .change(|settings| settings.set_up = true);
+    /// Where the window is, so that the setup can put the Riggies beside it.
+    pub fn stand_in(&mut self, window: Area, screens: &[Screen]) {
+        self.setup.bind_mut().stand_in(window, screens);
+    }
+
+    /// Shows the tabs of those agents that the user works with, or of all if they have chosen none.
+    fn offer_tabs(&mut self) {
+        let used = self.desk.borrow().settings().agents.used.clone();
+        for (number, section) in self.sections.iter().enumerate() {
+            let Some(row) = &self.rows[number] else {
+                continue;
+            };
+            let is_there = |tab: &Tab| {
+                let mut agents = tab.agent.iter();
+                used.is_empty() || agents.all(|agent| used.contains(agent))
+            };
+            let buttons = row.get_children();
+            for (tab, button) in section.tabs.iter().zip(buttons.iter_shared()) {
+                button.cast::<Button>().set_visible(is_there(tab));
+            }
+            let chosen = &self.chosen_tabs[number];
+            if !is_there(&section.tabs[chosen.get()])
+                && let Some(first) = section.tabs.iter().position(is_there)
+            {
+                chosen.set(first);
+                buttons
+                    .at(first)
+                    .cast::<Button>()
+                    .set_pressed_no_signal(true);
+            }
+        }
     }
 
     fn turn_to(&mut self, chosen: (usize, usize)) {
@@ -208,14 +245,18 @@ impl SettingsPanel {
 
     fn show_trouble(&mut self) {
         if let Some(trouble) = self.desk.borrow_mut().trouble() {
-            self.trouble.set_text(&trouble);
-            self.trouble.show();
+            for mut label in self.troubles.iter_shared() {
+                label.set_text(&trouble);
+                label.show();
+            }
             self.complained = Some(Instant::now());
         } else if self
             .complained
             .is_some_and(|time| time.elapsed() > COMPLAINT)
         {
-            self.trouble.hide();
+            for mut label in self.troubles.iter_shared() {
+                label.hide();
+            }
             self.complained = None;
         }
     }

@@ -49,6 +49,15 @@ pub enum McpServer {
 }
 
 impl McpServer {
+    pub const ALL: [Self; 6] = [
+        Self::Speaking,
+        Self::Searching,
+        Self::Browsing,
+        Self::Library,
+        Self::Delegating,
+        Self::Desktop,
+    ];
+
     /// As agents know it.
     pub const fn name(self) -> &'static str {
         match self {

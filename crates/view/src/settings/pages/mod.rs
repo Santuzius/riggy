@@ -1,15 +1,17 @@
 //! The sections of the menu and their pages, one file per page.
 
 mod about;
-mod agent;
-mod fetching;
-mod general;
+pub mod agent;
+pub mod fetching;
+pub mod general;
 mod look;
-mod mascot;
-mod servers;
+pub mod mascot;
+pub mod riggies;
+pub mod servers;
 mod skills;
-mod speech;
+pub mod speech;
 mod vpn;
+pub mod whole;
 mod words;
 
 use riggy_domain::agent_programs::AgentProgram;
@@ -27,10 +29,9 @@ pub struct Tab {
     pub page: Page,
     /// Whose Riggy stands above the page, for those with its colours.
     pub riggy: Option<AgentProgram>,
+    /// It is there only while the user works with this agent.
+    pub agent: Option<AgentProgram>,
 }
-
-/// The number of the section that opens at the very first start, since a new Riggy has every feature off.
-pub const SERVERS: usize = 3;
 
 /// The sections in the order of the menu.
 pub fn sections(desk: &SharedDesk) -> [Section; 8] {
@@ -39,11 +40,13 @@ pub fn sections(desk: &SharedDesk) -> [Section; 8] {
         name,
         page: build(desk.clone()),
         riggy: None,
+        agent: None,
     };
     let agents = AgentProgram::ALL.map(|agent| Tab {
         name: agent.name(),
         page: agent::page(desk.clone(), agent),
         riggy: Some(agent),
+        agent: Some(agent),
     });
     let look = Tab {
         riggy: Some(AgentProgram::HOST),

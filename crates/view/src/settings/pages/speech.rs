@@ -28,6 +28,7 @@ pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Speech");
     speaking(&mut page);
+    state(&mut page);
     let pause = Scale {
         from: 0.0,
         to: 10.0,
@@ -48,7 +49,6 @@ pub fn page(desk: SharedDesk) -> Page {
     delivery(&mut page, None);
 
     page.group("Languages");
-    page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
     languages(&mut page);
 
     page.group("Where the voice comes from");
@@ -58,6 +58,12 @@ pub fn page(desk: SharedDesk) -> Page {
 
 /// What the voice sounds like, how strongly, and how much noise is behind it.
 pub(super) fn delivery(page: &mut Page, agent: Option<AgentProgram>) {
+    sound(page, agent);
+    effect(page, agent);
+}
+
+/// How fast the voice speaks, and with which effect.
+pub fn sound(page: &mut Page, agent: Option<AgentProgram>) {
     let tempo = Scale {
         from: 0.5,
         to: 2.5,
@@ -65,12 +71,12 @@ pub(super) fn delivery(page: &mut Page, agent: Option<AgentProgram>) {
         written: |value| format!("{value:.2}×"),
     };
     page.slider("Tempo", "", tempo, move |s| &mut edit_voice(s, agent).tempo);
-    page.choice(
-        "Voice effect",
-        "\"Listen\" above plays the voice with it",
-        &EFFECTS,
-        move |s| &mut edit_voice(s, agent).effect,
-    );
+    page.choice("Voice effect", "", &EFFECTS, move |s| {
+        &mut edit_voice(s, agent).effect
+    });
+}
+
+fn effect(page: &mut Page, agent: Option<AgentProgram>) {
     let (from, to) = EffectStrength::LIMITS;
     let strength = Scale {
         from,
@@ -145,13 +151,17 @@ fn others(page: &mut Page) {
 }
 
 /// Whether Riggy speaks, and whether it can.
-fn speaking(page: &mut Page) {
-    let mut state = label("", "Hint");
+pub fn speaking(page: &mut Page) {
     page.switch(
         "Speech",
         "Riggy reads aloud what the agents say. The voice is made on this computer",
         |s| &mut s.speech.on,
     );
+}
+
+/// Whether the voice can be heard now, and why not.
+fn state(page: &mut Page) {
+    let mut state = label("", "Hint");
     page.add(&state);
     page.keep_fresh(move |desk| {
         state.set_text(&match &desk.offer().server {
@@ -196,7 +206,7 @@ fn needs_files(desk: &Desk) -> bool {
 }
 
 /// Whether the files of the voice model are here.
-fn files(desk: &Desk) -> Stand {
+pub fn files(desk: &Desk) -> Stand {
     if !desk.settings().speech.server.is_empty() {
         return Stand::new("The speech server at the address below has its own.", None);
     }
@@ -236,7 +246,7 @@ fn edit_voice(settings: &mut Settings, agent: Option<AgentProgram>) -> &mut Voic
 }
 
 /// The voices of the server, and a button to hear the chosen one.
-pub(super) fn voice(page: &mut Page, agent: Option<AgentProgram>) {
+pub fn voice(page: &mut Page, agent: Option<AgentProgram>) {
     let mut voices = option_button();
     let desk = page.desk();
     let names = voices.clone();
@@ -270,12 +280,7 @@ pub(super) fn voice(page: &mut Page, agent: Option<AgentProgram>) {
     let mut control = HBoxContainer::new_alloc();
     control.add_child(&voices);
     control.add_child(&listen);
-    let hint = if agent.is_some() {
-        "Follows the default until you change the voice or how it sounds"
-    } else {
-        ""
-    };
-    page.row("Voice", hint, &control);
+    page.row("Voice", "", &control);
     page.keep_fresh(move |desk| {
         let present = &desk.settings().voice(agent).name;
         let offered = &desk.offer().voices;
@@ -294,7 +299,9 @@ pub(super) fn voice(page: &mut Page, agent: Option<AgentProgram>) {
     });
 }
 
-fn languages(page: &mut Page) {
+/// Which languages the agents may speak.
+pub fn languages(page: &mut Page) {
+    page.add(&label("Agents may speak these languages. Numbers and units are written out in English and German only.", "Hint"));
     let mut grid = GridContainer::new_alloc();
     grid.set_columns(4);
     for language in Language::ALL {

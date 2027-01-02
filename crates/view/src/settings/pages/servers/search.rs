@@ -16,11 +16,7 @@ use crate::settings::rows::{Page, SharedDesk, button, label, option_button};
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web search");
-    page.switch(
-        "Search the web",
-        "Your agents ask several search engines at once, without an account. These learn the words and your internet address",
-        |s| &mut s.servers.searching,
-    );
+    switch(&mut page);
     program(&mut page);
     page.only_while(is_on);
     page.switch(
@@ -88,6 +84,15 @@ pub fn page(desk: SharedDesk) -> Page {
     own_page(&mut page);
     page.only_while(in_browser);
     page
+}
+
+/// Whether agents search the web.
+pub fn switch(page: &mut Page) {
+    page.switch(
+        "Search the web",
+        "Your agents ask several search engines at once, without an account. These learn the words and your internet address",
+        |s| &mut s.servers.searching,
+    );
 }
 
 /// The switch of an engine with a warning, and the way in which it is asked while it is on.
@@ -220,7 +225,7 @@ fn in_browser(desk: &Desk) -> bool {
 }
 
 /// Whether the program that asks the search engines is here, or how far it is.
-fn program(page: &mut Page) {
+pub fn program(page: &mut Page) {
     fetching(page, |desk| {
         let part = Part {
             name: "SearXNG",

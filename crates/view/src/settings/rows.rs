@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use godot::classes::control::SizeFlags;
+use godot::classes::text_edit::LineWrappingMode;
 use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
     Button, CheckButton, ColorPickerButton, Control, HBoxContainer, HSeparator, HSlider, Label,
-    LineEdit, OptionButton, PanelContainer, VBoxContainer,
+    LineEdit, OptionButton, PanelContainer, TextEdit, VBoxContainer,
 };
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
@@ -34,6 +35,8 @@ pub struct Page {
     card: Option<Gd<VBoxContainer>>,
     /// The heading and the frame of the present group.
     group: Vec<Gd<Control>>,
+    /// The name of the row added last.
+    name: Option<Gd<Label>>,
     refreshers: Vec<Refresher>,
 }
 
@@ -55,6 +58,7 @@ impl Page {
             column,
             card: None,
             group: Vec::new(),
+            name: None,
             refreshers: Vec::new(),
         }
     }
@@ -142,7 +146,22 @@ impl Page {
 
     /// Adds a [`row`].
     pub fn row(&mut self, name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) {
-        self.add(&row(name, hint, control));
+        let name = label(name, "Name");
+        self.add(&named_row(&name, hint, control));
+        self.name = Some(name);
+    }
+
+    /// Marks the row added last as a good choice. Only the setup does this.
+    pub fn recommended(&mut self) {
+        if let Some(name) = &mut self.name {
+            let marked = format!("{} (recommended)", name.get_text());
+            name.set_text(&marked);
+        }
+    }
+
+    /// Says below the row above what the user should think about first.
+    pub fn warning(&mut self, text: &str) {
+        self.add_below(&label(text, "Warning"));
     }
 
     pub fn switch(&mut self, name: &str, hint: &str, part: Part<bool>) {
@@ -267,6 +286,16 @@ impl Page {
         read: impl Fn(&Settings) -> Rgb + 'static,
         write: impl Fn(&mut Settings, Rgb) + 'static,
     ) {
+        let control = self.colour_button(read, write);
+        self.row(name, hint, &control);
+    }
+
+    /// The button with which a colour is chosen, without its row.
+    pub fn colour_button(
+        &mut self,
+        read: impl Fn(&Settings) -> Rgb + 'static,
+        write: impl Fn(&mut Settings, Rgb) + 'static,
+    ) -> Gd<ColorPickerButton> {
         let mut control = ColorPickerButton::new_alloc();
         control.set_edit_alpha(false);
         control.set_custom_minimum_size(Vector2::new(96.0, 34.0));
@@ -281,7 +310,7 @@ impl Page {
             desk.borrow_mut()
                 .change(|settings| write(settings, written(colour)));
         });
-        self.row(name, hint, &control);
+        let button = control.clone();
         self.keep_fresh(move |desk| {
             let present = read(desk.settings());
             // The picker forgets the hue of a dark colour when it gets the same one again.
@@ -290,6 +319,7 @@ impl Page {
                 control.set_pick_color(Color::from_rgb(r, g, b));
             }
         });
+        button
     }
 
     /// A field that counts once the user has finished it.
@@ -323,11 +353,19 @@ impl Page {
 
 /// A name on the left, an explanation below it, and a control on the right.
 pub fn row(name: &str, hint: &str, control: &Gd<impl Inherits<Control>>) -> Gd<HBoxContainer> {
+    named_row(&label(name, "Name"), hint, control)
+}
+
+fn named_row(
+    name: &Gd<Label>,
+    hint: &str,
+    control: &Gd<impl Inherits<Control>>,
+) -> Gd<HBoxContainer> {
     let mut names = VBoxContainer::new_alloc();
     names.set_h_size_flags(SizeFlags::EXPAND_FILL);
     names.set_v_size_flags(SizeFlags::SHRINK_CENTER);
     names.set_theme_type_variation("Names");
-    names.add_child(&label(name, "Name"));
+    names.add_child(name);
     if !hint.is_empty() {
         names.add_child(&label(hint, "Hint"));
     }
@@ -352,7 +390,7 @@ pub fn label(text: &str, kind: &str) -> Gd<Label> {
     let mut label = Label::new_alloc();
     label.set_text(text);
     label.set_theme_type_variation(kind);
-    if matches!(kind, "Name" | "Hint") {
+    if matches!(kind, "Name" | "Hint" | "Warning") {
         label.set_autowrap_mode(AutowrapMode::WORD_SMART);
     }
     label
@@ -375,6 +413,29 @@ pub fn field(placeholder: &str) -> Gd<LineEdit> {
     let mut field = LineEdit::new_alloc();
     field.set_placeholder(placeholder);
     field
+}
+
+/// A text to copy, wholly or in part. The user can mark it like one of their own, but not change it.
+pub fn entry_field() -> Gd<TextEdit> {
+    let mut field = TextEdit::new_alloc();
+    field.set_theme_type_variation("Entry");
+    field.set_editable(false);
+    // Only while it is in use, or it would look like a field to write in.
+    for (focus, is_drawn) in [("focus_entered", true), ("focus_exited", false)] {
+        let draw = field.callable("set_draw_caret_when_editable_disabled");
+        field.connect(focus, &draw.bind(&[is_drawn.to_variant()]));
+    }
+    field.set_line_wrapping_mode(LineWrappingMode::BOUNDARY);
+    field.set_autowrap_mode(AutowrapMode::ARBITRARY);
+    field.set_fit_content_height_enabled(true);
+    field
+}
+
+/// Writes this in the field, unless it is there already: what the user has marked would be lost.
+pub fn show_entry(field: &mut Gd<TextEdit>, text: &str) {
+    if field.get_text() != text {
+        field.set_text(text);
+    }
 }
 
 /// Hands over what is written in the field when the user presses Enter or goes elsewhere.

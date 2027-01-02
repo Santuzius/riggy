@@ -20,11 +20,7 @@ const LOOK: f64 = 5.0;
 pub fn page(desk: SharedDesk) -> Page {
     let mut page = Page::new(desk);
     page.group("Web pages");
-    page.switch(
-        "Read and use web pages",
-        "Your agents read pages, and click and type in a browser of their own. Websites learn the same as when you visit them, such as your internet address",
-        |s| &mut s.servers.browsing,
-    );
+    switch(&mut page);
 
     adding(&mut page, McpServer::Browsing);
 
@@ -50,16 +46,7 @@ pub fn page(desk: SharedDesk) -> Page {
         "Agents read pages with a browser that has no window and knows nothing of you. Riggy can use Chrome, Chromium, Brave or Edge for that, but this computer has none of them.",
         "Hint",
     ));
-    fetching(&mut page, |desk| {
-        let part = Part {
-            name: "Chrome",
-            of_system: "It is part of your system.",
-            missing: "It is still to be downloaded from Google, whose terms of service apply to it.",
-            start: Request::UpdateReader,
-            stop: Request::StopReaderUpdate,
-        };
-        part.stand(&desk.offer().reader)
-    });
+    reader(&mut page);
     page.switch(
         "Update it by itself",
         "Riggy asks Google once a day for a new version. They also close security holes",
@@ -112,6 +99,29 @@ pub fn page(desk: SharedDesk) -> Page {
     ));
     extensions(&mut page);
     page
+}
+
+/// Whether agents read and use web pages.
+pub fn switch(page: &mut Page) {
+    page.switch(
+        "Read and use web pages",
+        "Your agents read pages, and click and type in a browser of their own. Websites learn the same as when you visit them, such as your internet address",
+        |s| &mut s.servers.browsing,
+    );
+}
+
+/// Whether the browser that reads pages is here, or how far it is.
+pub fn reader(page: &mut Page) {
+    fetching(page, |desk| {
+        let part = Part {
+            name: "Chrome",
+            of_system: "It is part of your system.",
+            missing: "It is still to be downloaded from Google, whose terms of service apply to it.",
+            start: Request::UpdateReader,
+            stop: Request::StopReaderUpdate,
+        };
+        part.stand(&desk.offer().reader)
+    });
 }
 
 fn is_on(desk: &Desk) -> bool {
