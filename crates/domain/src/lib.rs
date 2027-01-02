@@ -4,6 +4,7 @@ pub mod agent;
 pub mod agent_browser;
 pub mod agent_programs;
 pub mod clicking;
+pub mod greeting;
 pub mod language;
 pub mod light;
 pub mod look;

@@ -50,6 +50,10 @@ pub trait SettingsStore: Send + Sync {
     fn default_words(&self, model: VoiceModel) -> Words;
     /// Changes one entry of the user's list for this model and leaves everything else in it as it is.
     fn change_word(&self, model: VoiceModel, change: &WordChange) -> Result<(), String>;
+    /// Writes these settings and the user's own words into a file for another computer.
+    fn export(&self, settings: &Settings, file: &str) -> Result<(), String>;
+    /// Takes the words of such a file over into the user's lists and returns its settings.
+    fn import(&self, file: &str) -> Result<Settings, String>;
 }
 
 /// The program that shows Riggy.

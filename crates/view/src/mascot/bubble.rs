@@ -34,7 +34,8 @@ const NOTED: f32 = 8.0;
 const NOTE_LETTER: f32 = 0.8;
 const NOTE_DISTANCE: f32 = 6.0;
 /// What is said and what is only shown are told apart at a glance.
-const SAID: &str = "🔊";
+pub const SAID: &str = "🔊";
+pub const GREETS: &str = "👋";
 const AT_WORK: &str = "🛠️";
 /// How fast the bubble appears and vanishes.
 const FADING: f32 = 9.0;
@@ -201,17 +202,18 @@ impl Bubble {
                     text: SAMPLE.into(),
                 }),
                 speaker.as_deref(),
+                SAID,
             );
         }
     }
 
-    pub fn say(&mut self, text: Spoken, speaker: Option<&str>) {
+    pub fn say(&mut self, text: Spoken, speaker: Option<&str>, sign: &str) {
         if self.opened.is_none() || text.text.is_empty() {
             return;
         }
         match speaker {
-            Some(name) => self.text.set_text(&format!("{SAID} {name}\n{}", text.text)),
-            None => self.text.set_text(&format!("{SAID} {}", text.text)),
+            Some(name) => self.text.set_text(&format!("{sign} {name}\n{}", text.text)),
+            None => self.text.set_text(&format!("{sign} {}", text.text)),
         }
         self.speaker = speaker.map(str::to_owned);
         self.text_shown = Some(text);

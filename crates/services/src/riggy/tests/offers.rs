@@ -220,3 +220,36 @@ fn a_vpn_that_cannot_be_used_is_named() {
         assert_eq!(riggy.offer.lock().unwrap().vpn_faults, faults);
     }
 }
+
+#[test]
+fn an_import_brings_everything_but_programs_and_a_reset_keeps_the_vpns() {
+    let Scene { riggy, .. } = scene(false);
+    let (program, file) = (vec!["someone's".to_owned()], "home.conf".to_owned());
+    riggy.change_settings(|settings| {
+        settings.speech.pause = 5.0;
+        settings.browser.browser_mcp = program;
+        settings.vpn.files = vec![file.clone()];
+    });
+    riggy.export("riggy.toml");
+    riggy.change_settings(|settings| {
+        settings.speech.pause = 1.0;
+        settings.browser.browser_mcp.clear();
+    });
+    riggy.import("riggy.toml");
+    assert_eq!(riggy.settings().speech.pause, 5.0);
+    assert!(riggy.settings().browser.browser_mcp.is_empty());
+
+    riggy.reset();
+    let mut fresh = Settings::fresh();
+    fresh.vpn.files = vec![file];
+    assert_eq!(riggy.settings(), fresh);
+}
+
+#[test]
+fn an_agent_that_speaks_is_one_that_the_user_works_with() {
+    let Scene { riggy, .. } = scene(false);
+    riggy.change_settings(|settings| settings.agents.used.clear());
+    riggy.spoke(&codex(), message("Hello"));
+    let used = riggy.settings().agents.used;
+    assert_eq!(Vec::from_iter(used), [AgentProgram::Codex]);
+}

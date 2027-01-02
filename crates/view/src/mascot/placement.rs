@@ -6,6 +6,9 @@ use riggy_domain::settings::{MascotPlace, Place};
 /// How many pixels of the window stay on the screen when Riggy is outside. The space around it is wider.
 const EDGE: i32 = 2;
 
+/// Where the first mascots stand, as a loose group in the bottom right corner: their middles from there, in their own size. Between those above and those below is space for a text bubble.
+const GROUP: [(f32, f32); 4] = [(0.5, 0.5), (1.62, 0.64), (0.68, 1.86), (1.78, 2.0)];
+
 /// The middle of the mascot: where the user has put it last on a screen that is there, else the bottom right corner of the main screen. None without a screen.
 pub fn middle(mascot: &MascotPlace, screens: &[Screen]) -> Option<(i32, i32)> {
     kept_middle(&mascot.places, screens).or_else(|| {
@@ -35,6 +38,12 @@ pub fn beside(
 ) -> Option<(i32, i32)> {
     if others.is_empty() || kept_middle(&mascot.places, screens).is_some() {
         return middle(mascot, screens);
+    }
+    let is_kept = |other: &MascotPlace| kept_middle(&other.places, screens).is_some();
+    if !others.iter().any(is_kept)
+        && let Some(middle) = in_group(mascot, others, screens)
+    {
+        return Some(middle);
     }
     let size = mascot.size as i32;
     let mut occupied = Vec::new();
@@ -74,6 +83,25 @@ pub fn beside(
         }
     }
     best.map(|(_, point)| point)
+}
+
+/// The place in the [`GROUP`] after these others; none if they are not all of the same size or the main screen is too small for it.
+fn in_group(
+    mascot: &MascotPlace,
+    others: &[MascotPlace],
+    screens: &[Screen],
+) -> Option<(i32, i32)> {
+    let free = screens.first()?.free;
+    let size = mascot.size as f32;
+    let fits = GROUP.iter().all(|(right, bottom)| {
+        (right + 0.5) * size <= free.width as f32 && (bottom + 0.5) * size <= free.height as f32
+    });
+    let are_alike = others.iter().all(|other| other.size == mascot.size);
+    let (right, bottom) = GROUP.get(others.len()).filter(|_| fits && are_alike)?;
+    Some((
+        free.right() - (right * size) as i32,
+        free.bottom() - (bottom * size) as i32,
+    ))
 }
 
 /// The place of the point on the screen it is on, or the closest one.
@@ -196,6 +224,29 @@ mod tests {
         remember(&mut mascot, (900, 600), &screens);
         assert_eq!(beside(&mascot, first, &screens), Some((900, 600)));
         assert_eq!(beside(&mascot, first, &screens[1..]), Some((2330, 500)));
+    }
+
+    #[test]
+    fn new_mascots_stand_in_a_loose_group_that_leaves_most_of_the_screen_free() {
+        let mascot = MascotPlace {
+            size: MascotPlace::FIRST_SIZE,
+            ..MascotPlace::default()
+        };
+        let others = [mascot.clone(), mascot.clone(), mascot.clone()];
+        let screens = [screen("main", 0)];
+        let size = mascot.size as i32;
+        let mut placed: Vec<Area> = Vec::new();
+        for number in 0..=others.len() {
+            let middle = beside(&mascot, &others[..number], &screens).unwrap();
+            let area = Area::around(middle, size);
+            assert_eq!(area.shared_with(screens[0].free), area);
+            for other in &placed {
+                let overlap = other.shared_with(area);
+                assert_eq!(overlap.width * overlap.height, 0);
+            }
+            placed.push(area);
+        }
+        assert!(placed.iter().all(|area| area.x > 1920 / 2));
     }
 
     #[test]

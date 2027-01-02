@@ -25,12 +25,12 @@ use riggy_domain::messages::{Event, Request};
 use riggy_domain::ports::{DesktopLight, Pointer, WindowManager};
 use riggy_domain::screens::{Area, Surroundings};
 use riggy_domain::settings::{
-    Bubbles, Change, Colours, MascotPlace, MascotSettings, SpeechSettings, ViewSettings,
+    Bubbles, Change, Colours, MascotPlace, MascotSettings, Settings, SpeechSettings,
 };
 use riggy_domain::speech::{ServerState, Spoken};
 
 use self::attention::Attention;
-use self::bubble::Bubble;
+use self::bubble::{Bubble, GREETS, SAID};
 use self::carrier::Carrier;
 use self::flight::Flight;
 use self::outline::Outline;
@@ -95,6 +95,8 @@ pub struct MascotWindow {
     settings: Option<MascotSettings>,
     /// Its own part of them, which the user changes by hand.
     place: MascotPlace,
+    /// Where it stands instead while it greets the user in the setup.
+    scene: Option<MascotPlace>,
     /// The agent it belongs to.
     #[init(val = AgentProgram::HOST)]
     agent: AgentProgram,
@@ -185,13 +187,17 @@ impl INode for MascotWindow {
 
 impl MascotWindow {
     /// Shows what is kept, unless the user is just changing it.
-    pub(crate) fn show(&mut self, settings: &ViewSettings) {
-        let place = settings.place_of(self.agent);
+    pub(crate) fn show(&mut self, settings: &Settings) {
+        let used = &settings.agents.used;
+        let settings = &settings.view;
+        let place = self.scene.clone();
+        let place = place.unwrap_or_else(|| settings.place_of(self.agent));
         let is_sent_home = place.places.is_empty() && !self.place.places.is_empty();
         if self.settings.is_none() || is_sent_home {
             let before = AgentProgram::ALL
                 .into_iter()
-                .take_while(|&it| it != self.agent);
+                .take_while(|&it| it != self.agent)
+                .filter(|other| used.contains(other));
             self.beside = before.map(|other| settings.place_of(other)).collect();
         }
         let click_through = settings.click_through_for(self.agent);
@@ -238,6 +244,7 @@ impl MascotWindow {
     pub(crate) fn hear(&mut self, event: &Event) {
         match event {
             Event::Settings(settings) => self.speech = settings.speech.clone(),
+            Event::Scene(scene) => self.scene = scene.get(&self.agent).cloned(),
             Event::Offer(offer) if offer.server != self.server => {
                 self.server = offer.server.clone();
                 if let Some(mascot) = &self.settings {
@@ -257,7 +264,7 @@ impl MascotWindow {
             let speaker = program
                 .as_deref()
                 .and_then(|name| speaker(self.agent, name));
-            bubble.say(spoken.clone(), speaker);
+            bubble.say(spoken.clone(), speaker, SAID);
         }
     }
 
@@ -277,6 +284,7 @@ impl MascotWindow {
                     text: present.session.text.clone(),
                 },
                 speaker(self.agent, &present.session.name),
+                if self.scene.is_some() { GREETS } else { SAID },
             );
         } else {
             bubble.fall_silent();
@@ -324,6 +332,11 @@ impl MascotWindow {
 impl MascotWindow {
     /// What the user has changed, once they are done with it.
     fn change(&mut self) -> Option<MascotPlace> {
+        if self.scene.is_some() {
+            // It is there for the moment only.
+            self.changed = None;
+            self.farewell = None;
+        }
         if self.farewell.is_some() {
             return self.farewell.take();
         }
@@ -358,7 +371,8 @@ impl MascotWindow {
     }
 
     fn switch_bubbles(&mut self, bubbles: Bubbles) {
-        let are_shown = bubbles.are_shown(self.speech.have_voice(&self.server));
+        let has_voice = self.speech.have_voice(&self.server);
+        let are_shown = self.scene.is_some() || bubbles.are_shown(has_voice);
         let on = are_shown && self.windows.exist();
         self.bubble.bind_mut().switch(on);
     }

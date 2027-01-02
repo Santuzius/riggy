@@ -1,3 +1,5 @@
+use riggy_domain::settings::MascotPlace;
+
 use super::*;
 
 #[test]
@@ -115,4 +117,36 @@ fn edits_of_the_file_count_at_once() {
     riggy.read_settings();
     assert_eq!(autostart.last(), Some(true));
     assert_eq!(riggy.server_state(), ServerState::Off);
+}
+
+#[test]
+fn riggies_greet_the_user_before_mascots_are_switched_on() {
+    let Scene {
+        riggy, view, store, ..
+    } = scene(false);
+    riggy.change_settings(|settings| settings.view.shown = View::Off);
+    let places = [AgentProgram::Codex, AgentProgram::OpenCode];
+    let places = places.map(|agent| (agent, MascotPlace::default()));
+    riggy.greet(&places.into());
+    assert_eq!(view.last(), Some(true));
+    assert_eq!(
+        figures(&riggy),
+        [AgentProgram::Codex, AgentProgram::OpenCode]
+    );
+    let texts = || {
+        let events = riggy.view_joined();
+        let mut shown = events.try_iter().filter_map(|event| match event {
+            Event::Shown(present) => Some(present),
+            _ => None,
+        });
+        let present = shown.next().unwrap().into_iter();
+        present.map(|it| it.session.text).collect::<Vec<_>>()
+    };
+    let hello = texts();
+    riggy.welcome();
+    assert_ne!(texts(), hello);
+    riggy.end_greeting();
+    assert!(figures(&riggy).is_empty());
+    assert_eq!(view.last(), Some(false));
+    assert_eq!(store.settings.lock().unwrap().view.shown, View::Off);
 }

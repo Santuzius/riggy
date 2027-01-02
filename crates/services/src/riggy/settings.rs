@@ -26,6 +26,40 @@ impl Riggy {
         });
     }
 
+    /// Writes the settings and the user's own words into this file.
+    pub fn export(&self, file: &str) {
+        match self.store.export(&self.settings(), file) {
+            Ok(()) => self.audience.tell(&Event::Exported(file.into())),
+            Err(reason) => self.complain(format!("The export did not work: {reason}")),
+        }
+    }
+
+    /// Takes over the settings and the words of this file. It may come from someone else, so the program that Riggy starts for Browser MCP stays the one it was.
+    pub fn import(&self, file: &str) {
+        let read = match self.store.import(file) {
+            Ok(read) => read,
+            Err(reason) => return self.complain(format!("The import did not work: {reason}")),
+        };
+        self.change_settings(|settings| {
+            let set_up = settings.set_up;
+            let program = std::mem::take(&mut settings.browser.browser_mcp);
+            *settings = read;
+            settings.set_up = set_up;
+            settings.browser.browser_mcp = program;
+        });
+        self.tell_words(self.settings().speech.model);
+        self.audience.tell(&Event::Imported);
+    }
+
+    /// Begins anew with the settings of a new Riggy, which still has to be set up. The user's VPNs stay known.
+    pub fn reset(&self) {
+        self.change_settings(|settings| {
+            let files = std::mem::take(&mut settings.vpn.files);
+            *settings = Settings::fresh();
+            settings.vpn.files = files;
+        });
+    }
+
     /// Takes over what the user has changed in the file. While it cannot be read, everything stays as it is.
     pub fn read_settings(&self) {
         self.update(false, false, |settings, sleep, sessions| {

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{AgentState, Present};
 use crate::agent_browser::{BrowserChange, BrowserChoices};
 use crate::agent_programs::{AgentProgram, HOLD_CODEX};
+use crate::greeting::Scene;
 use crate::language::Language;
 use crate::packs::PackState;
 use crate::search::{PageState, Query};
@@ -139,6 +140,18 @@ pub enum Request {
     ShowBrowser,
     /// Opens a page from the command line in the agent browser of the running core.
     Browse(Option<String>),
+    /// The setup asks whether the user wants to see these Riggies, which come and greet them.
+    Greet(Scene),
+    /// The user wants to see them, and they are glad.
+    Welcome,
+    /// The Riggies that have greeted the user leave. They also do when the settings are closed.
+    EndGreeting,
+    /// The user wants the settings and their own words in this file. The core answers with [`Event::Exported`].
+    Export(String),
+    /// The user wants those of this file. The core answers with [`Event::Imported`].
+    Import(String),
+    /// The user wants to begin anew. Their own words, VPNs and downloads stay.
+    Reset,
     /// The user wants Riggy to enter this server into the agent with its own command. The core answers with [`Event::Entered`].
     Enter {
         agent: AgentProgram,
@@ -166,9 +179,11 @@ pub enum Event {
     NoNews,
     /// One session per program, the one for a shared avatar first. An empty list means idle.
     Shown(Vec<Present>),
-    /// The figures that are awake, exist and should be seen in the selected view.
+    /// Where the Riggies stand that greet the user in the setup, whatever the settings say; empty without a greeting.
+    Scene(Scene),
+    /// The figures that are awake, exist and should be seen now. Without any the view takes its leave and quits, unless it is wanted again meanwhile.
     Figures(Vec<AgentProgram>),
-    /// All settings as they are now. If the mascots are hidden, the view takes its leave and quits, unless it is wanted again meanwhile.
+    /// All settings as they are now.
     Settings(Box<Settings>),
     /// Which existing Riggies sleep; while all sleep the common voice and view are stopped.
     Asleep {
@@ -182,6 +197,10 @@ pub enum Event {
     OpenSettings,
     /// Something the user wanted did not work, and why, as a sentence.
     Trouble(String),
+    /// The settings are in this file now.
+    Exported(String),
+    /// The settings are those of the file now.
+    Imported,
     /// What became of [`Request::Enter`], as a sentence.
     Entered {
         agent: AgentProgram,

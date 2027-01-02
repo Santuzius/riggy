@@ -372,3 +372,28 @@ fn a_linked_word_list_is_only_for_the_large_model() {
     assert!(store.words(SMALL).values().all(|words| words.is_empty()));
     std::fs::remove_dir_all(store.folder).unwrap();
 }
+
+#[test]
+fn an_export_brings_settings_and_words_to_another_computer() {
+    let (here, there) = (store("export"), store("import"));
+    let mut settings = Settings::fresh();
+    settings.speech.pause = 7.0;
+    here.keep(&settings).unwrap();
+    let word = |written: &str, spoken: &str| WordChange {
+        language: Language::German,
+        written: written.into(),
+        spoken: Some(spoken.into()),
+    };
+    here.change_word(LARGE, &word("Riggy", "Riggi")).unwrap();
+    there.change_word(LARGE, &word("Godot", "Godo")).unwrap();
+    let file = here.folder.join("export.toml");
+    let file = file.to_str().unwrap();
+    here.export(&settings, file).unwrap();
+    assert_eq!(there.import(file), Ok(settings));
+    let words = &there.words(LARGE)[&Language::German];
+    assert_eq!(words["Riggy"], "Riggi");
+    assert_eq!(words["Godot"], "Godo");
+
+    std::fs::write(file, "tempo = 3").unwrap();
+    assert!(there.import(file).is_err());
+}

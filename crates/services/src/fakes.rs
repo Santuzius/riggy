@@ -27,6 +27,8 @@ pub struct FakeStore {
     /// For the large model and for the small one.
     pub words: [Mutex<Words>; 2],
     pub default_words: [Mutex<Words>; 2],
+    /// What is in the file of the last export.
+    pub exported: Mutex<Option<Settings>>,
 }
 
 impl SettingsStore for FakeStore {
@@ -55,6 +57,16 @@ impl SettingsStore for FakeStore {
             None => words.remove(&change.written),
         };
         Ok(())
+    }
+
+    fn export(&self, settings: &Settings, _: &str) -> Result<(), String> {
+        *self.exported.lock().unwrap() = Some(settings.clone());
+        Ok(())
+    }
+
+    fn import(&self, _: &str) -> Result<Settings, String> {
+        let exported = self.exported.lock().unwrap();
+        exported.clone().ok_or_else(|| "there is no file".into())
     }
 }
 

@@ -74,6 +74,9 @@ impl MascotPlace {
     /// The smallest and the largest size.
     pub const SIZES: (u32, u32) = (120, 2000);
 
+    /// The size in a new Riggy, with which several of them leave most of the screen free.
+    pub const FIRST_SIZE: u32 = 340;
+
     /// How far it can be turned up and down, in degrees.
     pub const TILT_LIMIT: f32 = 90.0;
 

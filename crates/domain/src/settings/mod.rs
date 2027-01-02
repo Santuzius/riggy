@@ -58,7 +58,7 @@ fn yes() -> bool {
 }
 
 impl Settings {
-    /// Those of a new Riggy: every feature is off until the user has chosen it. What is missing in a file has the defaults instead, so that an update keeps what was in use.
+    /// Those of a new Riggy: every feature is off and no agent is there until the user has chosen them. Each Riggy has a voice of its own. What is missing in a file has the defaults instead, so that an update keeps what was in use.
     pub fn fresh() -> Self {
         let mut settings = Self {
             servers: ServerSettings {
@@ -71,8 +71,19 @@ impl Settings {
             },
             ..Self::default()
         };
+        settings.agents.used.clear();
         settings.speech.on = false;
+        settings.speech.voice = VoiceSettings::usual(AgentProgram::HOST);
         settings.view.shown = View::Off;
+        for agent in AgentProgram::ALL {
+            let voice = VoiceSettings::usual(agent);
+            settings.agent_voices.insert(agent, voice);
+            let place = MascotPlace {
+                size: MascotPlace::FIRST_SIZE,
+                ..MascotPlace::default()
+            };
+            settings.view.agent_places.insert(agent, place);
+        }
         settings
     }
 

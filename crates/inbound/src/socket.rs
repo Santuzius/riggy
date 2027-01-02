@@ -176,7 +176,11 @@ fn serve_client(
             riggy.view_left();
             result
         }
-        Client::Settings => serve_view(stream, reader.lines(), riggy, riggy.settings_joined()),
+        Client::Settings => {
+            let result = serve_view(stream, reader.lines(), riggy, riggy.settings_joined());
+            riggy.end_greeting();
+            result
+        }
         Client::Terminal => serve_terminal(stream, reader.lines(), riggy, agents),
     }
 }
@@ -338,6 +342,12 @@ fn serve_view(
             Request::ChangeBrowser(change) => riggy.change_browser(&change),
             Request::LookForBrowsers => riggy.look_for_browsers(),
             Request::ShowBrowser => riggy.show_browser(),
+            Request::Greet(scene) => riggy.greet(&scene),
+            Request::Welcome => riggy.welcome(),
+            Request::EndGreeting => riggy.end_greeting(),
+            Request::Export(file) => riggy.export(&file),
+            Request::Import(file) => riggy.import(&file),
+            Request::Reset => riggy.reset(),
             Request::Enter { agent, server } => riggy.enter(agent, server),
             Request::WakeCodex(is_on) => riggy.wake_codex(is_on),
             Request::Say { text, language } => {

@@ -23,14 +23,15 @@ impl Presence {
             .filter(|&program| sleep.is_asleep(program))
             .collect();
         let asleep = sleep.all_asleep(&existing);
-        let figures: Vec<_> = existing
-            .into_iter()
-            .filter(|&program| {
+        let mut figures = sessions.greeting();
+        if figures.is_empty() {
+            figures = existing;
+            figures.retain(|&program| {
                 !sleep.is_asleep(program)
                     && sessions.displays(program)
                     && settings.view.shown_for(program) == View::Mascot
-            })
-            .collect();
+            });
+        }
         let card = (!figures.is_empty()).then_some(settings.view.mascot.card);
         Self {
             asleep,

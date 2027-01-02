@@ -8,7 +8,7 @@ use riggy_domain::agent_programs::AgentProgram;
 use riggy_domain::look::AgentColours;
 use riggy_domain::ports::SettingsStore;
 use riggy_domain::settings::{MascotPlace, Settings, VoiceModel, WordChange, Words};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
 
 use super::replace;
@@ -133,6 +133,61 @@ impl SettingsStore for SettingsFiles {
         };
         replace(&file, &list.to_string()).map_err(|err| fault(&err))
     }
+
+    fn export(&self, settings: &Settings, file: &str) -> Result<(), String> {
+        let exported = Exported {
+            settings,
+            words: self.words(VoiceModel::Large),
+            words_small: self.words(VoiceModel::Small),
+        };
+        toml::to_string(&exported)
+            .map_err(io::Error::other)
+            .and_then(|text| std::fs::write(file, text))
+            .map_err(|err| format!("cannot write {file}: {err}"))
+    }
+
+    fn import(&self, file: &str) -> Result<Settings, String> {
+        let fault = |err: &dyn Display| format!("cannot read {file}: {err}");
+        let text = std::fs::read_to_string(file).map_err(|err| fault(&err))?;
+        let Written {
+            settings,
+            words,
+            words_small,
+        } = toml::from_str(&text).map_err(|err| fault(&err))?;
+        let settings = toml::to_string(&settings).map_err(|err| fault(&err))?;
+        let settings = stored_settings(&settings, false).map_err(|err| fault(&err))?;
+        for (model, words) in [(VoiceModel::Large, words), (VoiceModel::Small, words_small)] {
+            for (language, words) in words {
+                for (written, spoken) in words {
+                    let change = WordChange {
+                        language,
+                        written,
+                        spoken: Some(spoken),
+                    };
+                    self.change_word(model, &change)?;
+                }
+            }
+        }
+        Ok(settings.usable())
+    }
+}
+
+/// The settings and the user's own words in one file.
+#[derive(Serialize)]
+struct Exported<'a> {
+    settings: &'a Settings,
+    words: Words,
+    words_small: Words,
+}
+
+/// The same as it is read, perhaps written by an older version.
+#[derive(Deserialize)]
+struct Written {
+    settings: toml::Table,
+    #[serde(default)]
+    words: Words,
+    #[serde(default)]
+    words_small: Words,
 }
 
 /// The settings in `text`, also as versions before 0.2 wrote them. Those kept in a file of its own that speech is off.

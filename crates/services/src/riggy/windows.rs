@@ -5,6 +5,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::greeting::{Greeting, Scene};
 use riggy_domain::messages::Event;
 use riggy_domain::settings::{GraphicsCard, Settings, View};
 
@@ -49,6 +50,7 @@ impl Riggy {
             },
             Event::Words(self.store.words(settings.speech.model)),
             Event::Offer(Box::new(self.offer.lock().unwrap().clone())),
+            Event::Scene(self.scene.lock().unwrap().clone()),
             Event::Shown(sessions.programs()),
             Event::Figures(presence.figures),
         ])
@@ -95,6 +97,37 @@ impl Riggy {
                 sessions.stand_in();
             }
         });
+    }
+
+    /// Lets these Riggies come to their places and greet the user, whether or not mascots are switched on.
+    pub fn greet(&self, scene: &Scene) {
+        self.set_scene(scene.clone());
+        let programs: Vec<_> = scene.keys().copied().collect();
+        self.update(false, true, |_, _, sessions| {
+            sessions.greet(&programs, Greeting::Hello);
+        });
+    }
+
+    /// Those that have greeted the user are glad to stay.
+    pub fn welcome(&self) {
+        self.change_sessions(|sessions| {
+            let programs = sessions.greeting();
+            sessions.greet(&programs, Greeting::Welcome);
+        });
+    }
+
+    pub fn end_greeting(&self) {
+        // First, so that those who leave do not fly to their usual places before.
+        self.change_sessions(|sessions| sessions.greet(&[], Greeting::Hello));
+        self.set_scene(Scene::new());
+    }
+
+    fn set_scene(&self, scene: Scene) {
+        let mut present = self.scene.lock().unwrap();
+        if *present != scene {
+            present.clone_from(&scene);
+            self.audience.tell(&Event::Scene(scene));
+        }
     }
 
     pub(super) fn run_view(&self, card: Option<GraphicsCard>) {

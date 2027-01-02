@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::within;
+use crate::agent_programs::AgentProgram;
 use crate::language::Language;
 use crate::speech::{Delivery, ServerState, VoiceEffect};
 
@@ -165,6 +166,29 @@ impl Default for VoiceSettings {
 }
 
 impl VoiceSettings {
+    /// The voice that this agent's Riggy has at first.
+    pub fn usual(agent: AgentProgram) -> Self {
+        let (name, effect) = match agent {
+            AgentProgram::ClaudeCode => ("serena", VoiceEffect::Tinny),
+            AgentProgram::Codex => ("dylan", VoiceEffect::Intercom),
+            AgentProgram::OpenCode => ("eric", VoiceEffect::Radio),
+            AgentProgram::Antigravity => ("sohee", VoiceEffect::Intercom),
+        };
+        Self {
+            name: name.into(),
+            effect,
+            strength: EffectStrength {
+                tinny: 0.75,
+                ..EffectStrength::default()
+            },
+            noise: EffectNoise {
+                intercom: 0.45,
+                ..EffectNoise::default()
+            },
+            ..Self::default()
+        }
+    }
+
     pub fn delivery(&self) -> Delivery {
         let (mut strength, mut noise) = (self.strength, self.noise);
         Delivery {

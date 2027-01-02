@@ -7,6 +7,7 @@ use riggy_domain::agent::{
     AgentId, AgentSession, AgentState, Caller, Message, Note, Page, Present, Said,
 };
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::greeting::Greeting;
 use riggy_domain::language::Language;
 use riggy_domain::speech::Spoken;
 
@@ -26,6 +27,8 @@ pub struct Sessions {
     named_trials: BTreeMap<AgentProgram, Trial>,
     /// Riggies called by name whose agents have not connected yet.
     called: BTreeSet<AgentProgram>,
+    /// Those that greet the user in the setup. Meanwhile nobody else is seen.
+    greeting: BTreeMap<AgentProgram, Connected>,
     messages: u64,
     /// The latest message of each agent by name, the newest last, also if the agent has left.
     last: Vec<Last>,
@@ -356,6 +359,7 @@ impl Sessions {
             .into_iter()
             .filter(|&program| {
                 self.called.contains(&program)
+                    || self.greeting.contains_key(&program)
                     || self.has_session(program)
                     || (program.is_host() && self.trial.is_some())
             })
@@ -382,6 +386,27 @@ impl Sessions {
         if !self.has_session(program) {
             self.called.insert(program);
         }
+    }
+
+    /// Lets these Riggies say this to the user; none to end it.
+    pub fn greet(&mut self, programs: &[AgentProgram], greeting: Greeting) {
+        self.greeting.clear();
+        for &program in programs {
+            self.messages += 1;
+            let session = AgentSession {
+                id: AgentId::NOBODY,
+                name: program.name().into(),
+                state: greeting.state(),
+                text: greeting.text(program).into(),
+            };
+            let greets = Connected::new(session, Instant::now(), self.messages);
+            self.greeting.insert(program, greets);
+        }
+    }
+
+    /// Those that greet the user now.
+    pub fn greeting(&self) -> Vec<AgentProgram> {
+        self.greeting.keys().copied().collect()
     }
 
     /// An unnamed trial shows the Riggy of the host and those called since.
@@ -444,6 +469,9 @@ impl Sessions {
 
     /// One state and bubble per program. An idle figure needs no entry.
     pub fn programs(&self) -> Vec<Present> {
+        if !self.greeting.is_empty() {
+            return self.greeting.values().map(Connected::present).collect();
+        }
         let unnamed = self.trial.is_some();
         let wanted =
             |program: AgentProgram| self.displays(program) && !(unnamed && program.is_host());

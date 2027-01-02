@@ -10,10 +10,11 @@ use godot::obj::DynGd;
 use godot::prelude::*;
 use riggy_domain::agent::Present;
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::greeting::Scene;
 use riggy_domain::look::Look;
 use riggy_domain::messages::{Event, Offer, Request};
 use riggy_domain::ports::CoreLink;
-use riggy_domain::settings::{Settings, View};
+use riggy_domain::settings::Settings;
 
 use crate::avatar::{AvatarRig, Performance};
 use crate::mascot::MascotWindow;
@@ -38,6 +39,8 @@ struct Stage {
     /// None until the core has described the view.
     figures: Option<Vec<AgentProgram>>,
     settings: Option<Box<Settings>>,
+    /// Where those stand that greet the user in the setup.
+    scene: Scene,
     offer: Option<Box<Offer>>,
     speaker: Option<AgentProgram>,
     /// Which avatar now follows that voice.
@@ -105,6 +108,11 @@ impl Stage {
                 self.settings = Some(settings);
                 self.settle();
             }
+            Event::Scene(scene) => {
+                self.tell_all(&Event::Scene(scene.clone()));
+                self.scene = scene;
+                self.settle();
+            }
             Event::Offer(offer) => {
                 self.tell_all(&Event::Offer(offer.clone()));
                 self.offer = Some(offer);
@@ -151,13 +159,8 @@ impl Stage {
     }
 
     fn settle_voice(&mut self) {
-        let is_shown = self
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.view.shown == View::Mascot);
         let figures = self.figures.as_deref().unwrap_or_default();
-        let visible =
-            |agent| is_shown && figures.contains(&agent) && self.mascots.contains_key(&agent);
+        let visible = |agent| figures.contains(&agent) && self.mascots.contains_key(&agent);
         let next = self.speaker.and_then(|agent| {
             if visible(agent) {
                 return Some(agent);
@@ -185,7 +188,7 @@ impl Stage {
         let (Some(settings), Some(figures)) = (self.settings.clone(), self.figures.clone()) else {
             return;
         };
-        let is_wanted = |agent| settings.view.shown == View::Mascot && figures.contains(&agent);
+        let is_wanted = |agent| figures.contains(&agent);
         for agent in AgentProgram::ALL {
             if is_wanted(agent) && !self.mascots.contains_key(&agent) {
                 self.open(agent, &settings);
@@ -211,6 +214,7 @@ impl Stage {
             Performer::open(agent, &scene, &mut parent)
         };
         mascot.hear(&Event::Settings(Box::new(settings.clone())));
+        mascot.hear(&Event::Scene(self.scene.clone()));
         if let Some(offer) = &self.offer {
             mascot.hear(&Event::Offer(offer.clone()));
         }
@@ -312,11 +316,10 @@ impl Performer {
     }
 
     fn settle(&mut self, settings: &Settings, look: Look, wanted: bool, still: bool) {
-        let view = &settings.view;
         let mut mascot = self.mascot.bind_mut();
-        if wanted && view.shown == View::Mascot {
+        if wanted {
             self.performance.dress(look, still);
-            mascot.show(view);
+            mascot.show(settings);
         } else {
             mascot.leave();
             self.performance.speak(false);

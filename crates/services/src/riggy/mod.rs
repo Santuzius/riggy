@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use riggy_domain::agent::{AgentId, AgentSession, AgentState, Caller, Message, Page, Said};
 use riggy_domain::agent_programs::AgentProgram;
+use riggy_domain::greeting::Scene;
 use riggy_domain::messages::{Answer, Event, Offer, Servers};
 use riggy_domain::ports::{
     AgentBrowser, AgentEvents, AgentFiles, AgentPrograms, Autostart, OtherSounds, PackDownload,
@@ -82,6 +83,8 @@ pub struct Riggy {
     /// The graphics card of the view that came last.
     last_card: Mutex<Option<GraphicsCard>>,
     sessions: Mutex<Sessions>,
+    /// Where the Riggies stand that greet the user now.
+    scene: Mutex<Scene>,
     audience: Arc<Audience>,
     speech: SpeechQueue,
 }
@@ -165,6 +168,7 @@ impl Riggy {
             view_asked: Mutex::default(),
             last_card: Mutex::default(),
             sessions: Mutex::new(sessions),
+            scene: Mutex::default(),
             audience,
             speech,
         });
@@ -256,8 +260,11 @@ impl Riggy {
 
 impl AgentEvents for Riggy {
     fn spoke(&self, agent: &Caller, message: Message) -> Answer {
-        self.update(false, false, |settings, sleep, sessions| {
+        self.update(true, false, |settings, sleep, sessions| {
             let program = AgentProgram::for_name(&agent.name);
+            if AgentProgram::named(&agent.name).is_some() {
+                settings.agents.use_agent(program, true);
+            }
             let is_new = !sessions.is_at_work(agent.id);
             sleep.hear(
                 program,
