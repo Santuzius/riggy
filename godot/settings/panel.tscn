@@ -76,7 +76,7 @@ theme_type_variation = &"Trouble"
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Setup" type="SetupPanel" parent="." node_paths=PackedStringArray("count", "progress", "title", "text", "scroll", "column", "skip", "back", "next")]
+[node name="Setup" type="SetupPanel" parent="." node_paths=PackedStringArray("count", "progress", "title", "text", "scroll", "column", "leave", "back", "next")]
 visible = false
 theme_override_constants/margin_left = 0
 theme_override_constants/margin_top = 0
@@ -88,7 +88,7 @@ title = NodePath("Content/Head/Lines/Title")
 text = NodePath("Content/Head/Lines/Text")
 scroll = NodePath("Content/Scroll")
 column = NodePath("Content/Scroll/Column")
-skip = NodePath("Content/Foot/Lines/Buttons/Skip")
+leave = NodePath("Content/Foot/Lines/Buttons/Leave")
 back = NodePath("Content/Foot/Lines/Buttons/Back")
 next = NodePath("Content/Foot/Lines/Buttons/Next")
 
@@ -145,9 +145,9 @@ autowrap_mode = 3
 [node name="Buttons" type="HBoxContainer" parent="Setup/Content/Foot/Lines"]
 custom_minimum_size = Vector2(0, 45)
 
-[node name="Skip" type="Button" parent="Setup/Content/Foot/Lines/Buttons"]
+[node name="Leave" type="Button" parent="Setup/Content/Foot/Lines/Buttons"]
 theme_type_variation = &"PageButton"
-text = "Skip the setup"
+text = "Back to the settings"
 
 [node name="Space" type="Control" parent="Setup/Content/Foot/Lines/Buttons"]
 size_flags_horizontal = 3

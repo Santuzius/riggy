@@ -142,7 +142,7 @@ impl Desk {
         self.stale = true;
     }
 
-    /// The user has come to the end of the setup, or wants none. From then on the settings no longer open by themselves.
+    /// The user has come to the end of the setup, or leaves it for the settings. From then on the settings no longer open by themselves.
     pub fn end_setup(&mut self) {
         self.setting_up = false;
         self.stale = true;

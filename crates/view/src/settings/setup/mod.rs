@@ -38,9 +38,9 @@ pub struct SetupPanel {
     scroll: OnEditor<Gd<ScrollContainer>>,
     #[export]
     column: OnEditor<Gd<MarginContainer>>,
-    /// Ends the setup, only on its first page.
+    /// Leads back to the settings, only for who has been through the setup before: without it a new Riggy does nothing.
     #[export]
-    skip: OnEditor<Gd<Button>>,
+    leave: OnEditor<Gd<Button>>,
     #[export]
     back: OnEditor<Gd<Button>>,
     #[export]
@@ -62,8 +62,9 @@ pub struct SetupPanel {
 impl IMarginContainer for SetupPanel {
     fn ready(&mut self) {
         let this = self.to_gd();
-        let mut skip = self.skip.signals();
-        skip.pressed()
+        let mut leave = self.leave.signals();
+        leave
+            .pressed()
             .connect_other(&this, |this: &mut Self| this.desk.borrow_mut().end_setup());
         let mut back = self.back.signals();
         back.pressed()
@@ -165,9 +166,10 @@ impl SetupPanel {
         let step = &self.steps[open];
         self.title.set_text(step.title);
         self.text.set_text(step.text);
-        self.skip.set_visible(place == 1);
         self.back.set_visible(place > 1);
         let is_last = place == wanted.len();
+        let was_set_up = self.desk.borrow().settings().set_up;
+        self.leave.set_visible(was_set_up && !is_last);
         self.next.set_text(if is_last { "Finish" } else { "Next" });
     }
 

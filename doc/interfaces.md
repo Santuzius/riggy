@@ -308,7 +308,7 @@ At the first start the settings open by themselves with the guided setup in plac
 
 | Step | What it asks |
 |---|---|
-| Welcome | whether to import settings, which then leads straight to "Connect your agents", or to skip the setup |
+| Welcome | whether to import settings, which then leads straight to "Connect your agents" |
 | Your Riggies | which agents the user works with, and the main colour of each |
 | Abilities | web search, web pages, programs with windows, and with two or more agents teamwork |
 | Mascots | whether the Riggies are seen on the desktop |
@@ -319,7 +319,7 @@ At the first start the settings open by themselves with the guided setup in plac
 - **What an earlier choice excludes is left out.** The command for Codex, also in the settings, needs teamwork, Codex and a second agent.
 - **"(recommended)"** marks what is a good choice for most users. What reaches far, such as the desktops for agents, has a warning instead, and nothing accepts everything at once.
 - **The greeting:** in the step "Mascots" the chosen Riggies stand at both sides of the window and greet in bubbles, without speech. If the window leaves them no space, as in full screen, the setup gets narrower. They answer a "Yes", leave after a "No", and leave when the user goes on.
-- **`set_up`** in `settings.toml` says that the user has come to the end or skipped the setup. Until then it opens at every start. "Set up again" begins with the present settings; "Reset to defaults" puts them back first and keeps the word list, VPN files and downloads.
+- **`set_up`** in `settings.toml` says that the user has come to the end of the setup. Until then it opens at every start and cannot be skipped, since a new Riggy has everything switched off and would do nothing. "Set up again" begins with the present settings and has a button back to them; "Reset to defaults" puts them back first and keeps the word list, VPN files and downloads.
 
 An exported file holds the settings and the user's words. An import never changes the program that Riggy starts for Browser MCP, since the file may come from someone else.
 

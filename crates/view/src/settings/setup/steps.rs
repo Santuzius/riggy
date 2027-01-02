@@ -72,7 +72,7 @@ pub fn steps(desk: &SharedDesk) -> [Step; 7] {
         step(
             Kind::Mascots,
             "Mascots",
-            "Your Riggies have come to say hello. Would you like to see them on your desktop? They show what your agents are doing, and you can read what they say.",
+            "Your Riggies have come to say hello. Would you like to see them on your desktop? They show what your agents are doing, and you can read what they say. You can hide each of them at any time.",
             mascots,
         ),
         step(
