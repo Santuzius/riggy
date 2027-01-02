@@ -35,18 +35,13 @@ pub fn page(desk: SharedDesk) -> Page {
     page.group("Search engines for your AI agents");
     page.group_while(is_on);
     page.add(&label(
-        "One that blocks Riggy for a while is left out until it answers again.",
+        "All that are on are asked every time. If one blocks Riggy, it is asked through your VPN, as you have set it under \"VPN\". Without a VPN it is left out until it answers again.",
         "Hint",
     ));
     for engine in ENGINES.iter().filter(|engine| engine.warning.is_none()) {
-        let hint = if engine.is_first {
-            "Asked every time"
-        } else {
-            "Asked when the ones above find little"
-        };
         page.switch_for(
             engine.name,
-            hint,
+            "",
             |settings| settings.search.uses(engine.name),
             |settings, on| settings.search.set(engine.name, on),
         );
@@ -61,10 +56,14 @@ pub fn page(desk: SharedDesk) -> Page {
 
     page.group("Papers and books for your AI agents");
     page.group_while(is_on);
+    page.add(&label(
+        "All that are on are asked when an agent searches for something scientific.",
+        "Hint",
+    ));
     for source in SOURCES.iter().filter(|source| source.warning.is_none()) {
         page.switch_for(
             source.name,
-            "Asked when an agent searches for something scientific",
+            "",
             |settings| settings.search.uses(source.name),
             |settings, on| settings.search.set(source.name, on),
         );

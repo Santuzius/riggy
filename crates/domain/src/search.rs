@@ -13,13 +13,13 @@ pub struct Engine {
     pub name: &'static str,
     /// As SearXNG calls the ways to ask it.
     pub keys: &'static [&'static str],
-    /// It is asked every time and on from the start. The others are only for users who want them, and are asked when the first find little.
-    pub is_first: bool,
+    /// It is on from the start. The others are only for users who want them.
+    pub is_default: bool,
     /// What speaks against asking it, for the user to decide. Such an engine is off from the start, and asked only in the one way that the user has chosen for it.
     pub warning: Option<&'static str>,
 }
 
-/// Every search engine there is a choice of, those first that are asked first. Brave is none of them: since November 2026 it hides most addresses from programs.
+/// Every search engine there is a choice of. Brave is none of them: since November 2026 it hides most addresses from programs.
 pub const ENGINES: [Engine; 6] = [
     engine("Google", &["google cse"], true),
     engine("DuckDuckGo", &["duckduckgo web", "duckduckgo"], true),
@@ -68,11 +68,11 @@ pub const SOURCES: [Engine; 7] = [
 pub const ARXIV: &str = "arxiv";
 pub const OPEN_LIBRARY: &str = "openlibrary";
 
-const fn engine(name: &'static str, keys: &'static [&'static str], is_first: bool) -> Engine {
+const fn engine(name: &'static str, keys: &'static [&'static str], is_default: bool) -> Engine {
     Engine {
         name,
         keys,
-        is_first,
+        is_default,
         warning: None,
     }
 }
@@ -85,7 +85,7 @@ const fn warned(
     Engine {
         name,
         keys,
-        is_first: false,
+        is_default: false,
         warning: Some(warning),
     }
 }
@@ -128,7 +128,7 @@ impl Default for SearchSettings {
         Self {
             without: ENGINES
                 .iter()
-                .filter(|engine| !engine.is_first)
+                .filter(|engine| !engine.is_default)
                 .map(|engine| engine.name.into())
                 .collect(),
             with: BTreeSet::new(),
@@ -188,19 +188,11 @@ impl SearchSettings {
         warned.filter(|engine| self.uses(engine.name)).collect()
     }
 
-    /// The keys of the engines without a warning: of those to ask first, and of those to ask when these find little.
-    pub fn keys(&self) -> (Vec<&'static str>, Vec<&'static str>) {
+    /// The keys of the engines without a warning that are on.
+    pub fn keys(&self) -> Vec<&'static str> {
         let used = ENGINES.iter().filter(|engine| engine.warning.is_none());
         let used = used.filter(|engine| self.uses(engine.name));
-        let (first, others): (Vec<_>, Vec<_>) = used.partition(|engine| engine.is_first);
-        let keys = |engines: Vec<&Engine>| {
-            let keys = engines.iter().flat_map(|engine| engine.keys);
-            keys.copied().collect::<Vec<_>>()
-        };
-        match (keys(first), keys(others)) {
-            (first, others) if first.is_empty() => (others, Vec::new()),
-            both => both,
-        }
+        used.flat_map(|engine| engine.keys).copied().collect()
     }
 }
 
@@ -366,20 +358,12 @@ mod tests {
     fn an_engine_that_is_switched_off_gets_nothing() {
         let mut settings = SearchSettings::default();
         let usual = ["google cse", "duckduckgo web", "duckduckgo"];
-        assert_eq!(settings.keys(), (usual.into(), Vec::new()));
-        settings.set("Qwant", true);
-        let (_, others) = settings.keys();
-        assert_eq!(others, ["qwant"]);
+        assert_eq!(settings.keys(), usual);
         settings.set("Google", false);
+        settings.set("DuckDuckGo", false);
+        settings.set("Qwant", true);
         assert!(!settings.uses("Google"));
-        assert!(!settings.keys().0.contains(&"google cse"));
-        for engine in ENGINES.iter().filter(|engine| engine.is_first) {
-            settings.set(engine.name, false);
-        }
-        // The others take their place.
-        assert_eq!(settings.keys(), (others, Vec::new()));
-        settings.set("Google", true);
-        assert_eq!(settings.keys().0, ["google cse"]);
+        assert_eq!(settings.keys(), ["qwant"]);
     }
 
     #[test]
@@ -390,7 +374,7 @@ mod tests {
         settings.set("Startpage", true);
         settings.set("PubMed", true);
         assert_eq!(settings.warned(), [&ENGINES[4]]);
-        assert!(!settings.keys().1.contains(&"startpage"));
+        assert!(!settings.keys().contains(&"startpage"));
         assert_eq!(settings.sources().last().unwrap().name, "PubMed");
         settings.set("Startpage", false);
         assert!(settings.warned().is_empty());

@@ -1,7 +1,7 @@
 //! Asking the engines with a warning: each only in the one way that the user has chosen for it. Trying another one after a block would be getting around it.
 
 use riggy_domain::ports::SearchEngines;
-use riggy_domain::search::{AskFailure, Engine, Hit, Query, SearchSettings, Silent};
+use riggy_domain::search::{AskFailure, Engine, Found, Hit, Query, SearchSettings, Silent};
 use riggy_domain::vpn::{VpnSettings, Way, vpn_name};
 
 /// How often an engine is asked whose VPN cannot be used yet because other searches are running. Each time waits a moment by itself.
@@ -57,20 +57,30 @@ pub(super) fn ask(
         let reason = "the VPN chosen for it is no longer in Riggy's settings";
         return Answer::silent(key, reason.into());
     };
-    let mut answer = engines.ask(query, engine.keys, way);
-    for _ in 1..TRIES {
-        if answer != Err(AskFailure::Busy) {
-            break;
-        }
-        answer = engines.ask(query, engine.keys, way);
-    }
-    match answer {
+    match ask_patiently(engines, engine.keys, way, query) {
         Ok(mut found) => Answer {
             silent: found.silent.pop(),
             hits: found.hits,
         },
         Err(failure) => Answer::silent(key, told(failure, way)),
     }
+}
+
+/// Asks again while the VPN cannot be used yet.
+pub(super) fn ask_patiently(
+    engines: &dyn SearchEngines,
+    keys: &[&str],
+    way: Way<'_>,
+    query: &Query,
+) -> Result<Found, AskFailure> {
+    let mut answer = engines.ask(query, keys, way);
+    for _ in 1..TRIES {
+        if answer != Err(AskFailure::Busy) {
+            break;
+        }
+        answer = engines.ask(query, keys, way);
+    }
+    answer
 }
 
 /// Why the search could not be sent this way.

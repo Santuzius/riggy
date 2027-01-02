@@ -1,11 +1,16 @@
 use std::sync::Mutex;
 
+use riggy_domain::search::AskFailure;
+use riggy_domain::vpn::Way;
+
 use super::*;
 
 /// Answers with what is prepared, and keeps what it was asked.
 #[derive(Default)]
 struct Fake {
     answers: Mutex<Vec<Result<Found, AskFailure>>>,
+    /// The same for the engines with a warning, which are asked at the same time.
+    warned: Mutex<Vec<Result<Found, AskFailure>>>,
     asked: Mutex<Vec<(Query, Vec<String>)>>,
     /// The files of the VPN that was used.
     vpns: Mutex<Vec<String>>,
@@ -21,6 +26,13 @@ impl Fake {
         }
     }
 
+    /// What the engine with a warning answers.
+    fn and(self, warned: Result<Found, AskFailure>) -> Self {
+        self.warned.lock().unwrap().push(warned);
+        self
+    }
+
+    /// With an engine that has a warning.
     fn searched(&self, query: Query) -> Result<Found, Fault> {
         let mut settings = SearchSettings::default();
         settings.set("Mojeek", true);
@@ -37,9 +49,13 @@ impl SearchEngines for Fake {
         if let Way::Vpn(file) = way {
             self.vpns.lock().unwrap().push(file.into());
         }
+        let answers = match engines == ["mojeek"] {
+            true => &self.warned,
+            false => &self.answers,
+        };
         let engines = engines.iter().map(|&engine| engine.into()).collect();
         self.asked.lock().unwrap().push((query.clone(), engines));
-        self.answers.lock().unwrap().pop().unwrap()
+        answers.lock().unwrap().pop().unwrap()
     }
 }
 
@@ -112,26 +128,31 @@ fn another_route_can_answer_while_the_search_program_waits_for_settings() {
 }
 
 #[test]
-fn the_other_engines_are_asked_only_when_the_first_find_little() {
-    let enough = Fake::with([Ok(pages(&FIVE))]);
-    assert_eq!(enough.searched(words("riggy")).unwrap().hits.len(), 5);
-    assert_eq!(enough.times(), 1);
+fn all_engines_are_asked_every_time() {
+    let fake = Fake::with([Ok(pages(&FIVE))]).and(Ok(pages(&["https://b", "https://f"])));
+    let found = fake.searched(words("riggy")).unwrap();
+    // The best of each comes first, and nothing twice.
+    let urls: Vec<_> = found.hits.iter().map(|hit| &hit.url[8..]).collect();
+    assert_eq!(urls, ["a", "b", "f", "c", "d", "e"]);
+    assert_eq!(fake.times(), 2);
 
-    let little = Fake::with([
-        Ok(pages(&["https://a"])),
-        Ok(pages(&["https://a", "https://b"])),
-    ]);
-    let found = little.searched(words("riggy")).unwrap();
-    assert_eq!(found, pages(&["https://a", "https://b"]));
-    assert!(little.asked.lock().unwrap()[1].1.contains(&"mojeek".into()));
+    let mut settings = SearchSettings::default();
+    settings.set("Qwant", true);
+    let fake = Fake::with([Ok(pages(&FIVE))]);
+    search(&fake, &settings, &VpnSettings::default(), &words("riggy")).unwrap();
+    assert!(fake.asked.lock().unwrap()[0].1.contains(&"qwant".into()));
+}
 
-    let half = Fake::with([
-        Ok(pages(&["https://a"])),
-        Err(AskFailure::Other("gone".into())),
-    ]);
-    let found = half.searched(words("riggy")).unwrap();
+#[test]
+fn one_engine_that_fails_does_not_cost_the_pages_of_the_others() {
+    let gone = || Err(AskFailure::Other("gone".into()));
+    let fake = Fake::with([Ok(pages(&["https://a"]))]).and(gone());
+    let found = fake.searched(words("riggy")).unwrap();
     assert_eq!(found.hits, pages(&["https://a"]).hits);
     assert_eq!(found.silent[0].reason, "gone");
+    let fake = Fake::with([gone()]).and(Ok(pages(&["https://a"])));
+    let found = fake.searched(words("riggy")).unwrap();
+    assert_eq!(found.hits, pages(&["https://a"]).hits);
 }
 
 #[test]
@@ -148,7 +169,7 @@ fn a_website_keeps_other_pages_out() {
         ..words("riggy")
     };
     for query in [given, words("site:github.com riggy")] {
-        let fake = Fake::with([Ok(pages(&urls)), Ok(Found::default())]);
+        let fake = Fake::with([Ok(pages(&urls))]).and(Ok(Found::default()));
         assert_eq!(fake.searched(query).unwrap(), wanted);
         let asked = fake.asked.lock().unwrap();
         assert_eq!(asked[0].0, words("riggy site:github.com"));
@@ -157,7 +178,7 @@ fn a_website_keeps_other_pages_out() {
         website: Some("github.com/Santuzius".into()),
         ..words("riggy")
     };
-    let fake = Fake::with([Ok(pages(&urls)), Ok(Found::default())]);
+    let fake = Fake::with([Ok(pages(&urls))]).and(Ok(Found::default()));
     assert_eq!(fake.searched(folder).unwrap(), wanted);
     assert_eq!(
         fake.asked.lock().unwrap()[0].0.words,
@@ -174,7 +195,7 @@ fn a_website_may_be_written_in_many_ways() {
             ..words("riggy")
         };
         for query in [given, words(&format!("riggy Site:{website}"))] {
-            let fake = Fake::with([Ok(pages(&urls)), Ok(Found::default())]);
+            let fake = Fake::with([Ok(pages(&urls))]).and(Ok(Found::default()));
             let found = fake.searched(query).unwrap();
             assert_eq!(found, pages(&urls[..1]), "{website}");
         }
@@ -194,7 +215,7 @@ fn a_language_is_a_code() {
 fn blocked_engines_are_a_reason_to_wait() {
     let mut other = blocked("Suspended: too many requests");
     other.silent[0].engine = "mojeek".into();
-    let fake = Fake::with([Ok(blocked("CAPTCHA")), Ok(other)]);
+    let fake = Fake::with([Ok(blocked("CAPTCHA"))]).and(Ok(other));
     let Err(Fault::Unanswered(reason)) = fake.searched(words("riggy")) else {
         panic!("it is the fault of the engines");
     };
@@ -204,7 +225,7 @@ fn blocked_engines_are_a_reason_to_wait() {
         "{reason}"
     );
     // Nothing found is an answer too.
-    let fake = Fake::with([Ok(blocked("parsing error")), Ok(Found::default())]);
+    let fake = Fake::with([Ok(blocked("parsing error"))]).and(Ok(Found::default()));
     assert_eq!(fake.searched(words("riggy")).unwrap().hits, []);
 }
 
@@ -277,13 +298,17 @@ fn a_vpn_reaches_engines_that_block() {
         assert_eq!(fake.asked.lock().unwrap()[1].1, ["duckduckgo"]);
         assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf"]);
     }
-    // Enough has been found without it.
+    // Also if the others have found enough, but then one VPN will do.
     let enough = Found {
         silent: blocked("CAPTCHA").silent,
         ..pages(&FIVE)
     };
-    let fake = Fake::with([Ok(enough)]);
+    let fake = Fake::with([Ok(enough.clone()), Ok(blocked("CAPTCHA"))]);
     searched(&fake, &vpn(VpnUse::WhenBlocked), &words("riggy")).unwrap();
+    assert_eq!(*fake.vpns.lock().unwrap(), ["~/a.conf"]);
+    // Not without the user's word.
+    let fake = Fake::with([Ok(enough)]);
+    searched(&fake, &vpn(VpnUse::Ask), &words("riggy")).unwrap();
     assert_eq!(fake.times(), 1);
     // The user has not chosen any.
     let reason = Fake::default().searched(agreed).unwrap_err();
@@ -360,7 +385,8 @@ fn a_vpn_that_does_not_help_is_named() {
 
 #[test]
 fn a_search_that_cannot_work_says_why() {
-    let fake = Fake::with([Err("SearXNG is not installed".into())]);
+    let fake = Fake::with([Err("SearXNG is not installed".into())])
+        .and(Err("SearXNG is not installed".into()));
     let reason = "The search does not work: SearXNG is not installed.";
     assert_eq!(
         fake.searched(words("riggy")),
@@ -374,5 +400,5 @@ fn a_search_that_cannot_work_says_why() {
     }
     let reason = search(&fake, &settings, &VpnSettings::default(), &words("riggy")).unwrap_err();
     assert!(matches!(reason, Fault::Asked(why) if why.contains("switched off")));
-    assert_eq!(fake.times(), 1);
+    assert_eq!(fake.times(), 2);
 }

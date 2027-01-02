@@ -105,7 +105,7 @@ Engine and processes; the details are in [Architecture](architecture.md):
 
 Search, pages and VPN:
 
-- **Google and DuckDuckGo** are on from the start, Qwant can be switched on. Yandex never.
+- **Google and DuckDuckGo** are on from the start, Qwant can be switched on. All that are on are asked every time, and one that blocks goes through the VPN if the user allows it (user, 2027-01-02). Yandex never.
 - **Engines with a warning** (user, 2027-01-01): Mojeek, Startpage, Yahoo, Google Scholar, Semantic Scholar and PubMed are off until the user switches them on, each with a note of [what speaks against it](interfaces.md#for-agents-search). The user also chooses the one way for each, directly or through one of their VPNs: that protects their address and gets around no block.
 - **No Brave:** it [hides most of its addresses from programs](https://github.com/searxng/searxng/issues/6967). It can come back if [SearXNG's answer](https://github.com/searxng/searxng/pull/7035) does.
 - **No Bing:** tried on 2027-01-01, three searches returned nothing on the topic, and [others report the same](https://github.com/searxng/searxng/issues/6937). It can come back if SearXNG finds an answer.

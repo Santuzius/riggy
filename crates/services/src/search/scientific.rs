@@ -148,7 +148,7 @@ fn is_right(source: &str, hit: &Hit, query: &Query) -> bool {
 }
 
 /// The best of each source first, then the second of each, and so on. Every work is there once, with what any of the sources knows about it.
-fn together(sources: Vec<Vec<Hit>>) -> Vec<Hit> {
+pub(super) fn together(sources: Vec<Vec<Hit>>) -> Vec<Hit> {
     let most = sources.iter().map(Vec::len).max().unwrap_or_default();
     let mut sources: Vec<_> = sources.into_iter().map(Vec::into_iter).collect();
     let mut all: Vec<(String, Hit)> = Vec::new();

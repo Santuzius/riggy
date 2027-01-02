@@ -102,7 +102,7 @@ browser_mcp = ["nix-shell", "-p", "nodejs", "--run", "npx --yes @browsermcp/mcp@
 | `scientific` | `true` for papers and books only, see below; goes with neither `website` nor `period` |
 | `through_vpn` | `true` once the user has agreed that search engines which block this computer are asked through their VPNs |
 
-It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo are asked every time. Qwant is off from the start; if the user switches it on, it is asked too if the first two find fewer than 5 pages. After that come the engines with a warning, see below. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/instructions/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
+It returns up to 20 pages with title, address and excerpt. All search engines that are on are asked at the same time, and the best page of each answer comes first, then the second of each. Google and DuckDuckGo are on from the start; the user can add Qwant and the engines with a warning, see below. Pages of other websites are left out, since not every search engine keeps to `website`. If nothing is found and search engines are blocked, the answer names them and says when to try again. Agents are told to use this search and not their own one. If the search engines do not answer, they tell the user which ones and [ask](../crates/inbound/src/mcp/instructions/unanswered.md) before they use their own search. Results whose address a search engine hides are left out. Brave [hides most of them](https://github.com/searxng/searxng/issues/6967) and is no choice for that reason.
 
 **Scientific search:** OpenAlex, Crossref, arXiv and Open Library are asked at the same time, each on its own. The best result of each comes first, then the second of each, 20 at most. What they know about the same work, by its DOI, is put together: authors, year, journal, kind, DOI, a PDF file that is free to read, and the beginning of the abstract.
 
@@ -111,7 +111,7 @@ It returns up to 20 pages with title, address and excerpt. Google and DuckDuckGo
 - Google Scholar, Semantic Scholar and PubMed have a warning, see below.
 - In the terminal: `riggy search scientific "WORDS"`.
 
-**Engines with a warning** are off from the start, and only the user can switch them on, on the tab "Search". Where a permission is needed, the settings say so, and Riggy assumes that a user who switches the engine on has it. Those for web pages are asked last:
+**Engines with a warning** are off from the start, and only the user can switch them on, on the tab "Search". Where a permission is needed, the settings say so, and Riggy assumes that a user who switches the engine on has it:
 
 | Engine | What speaks against it |
 |---|---|
@@ -166,7 +166,7 @@ use = "ask"
 
 When "Always" is set and there are no WireGuard files, Riggy leaves public pages and search engines alone. The VPN page still lets the user change the setting or name a file.
 
-The files are tried in their order. In the search Riggy goes on to the next as long as a search engine stays silent or says it got too many requests and fewer than 5 pages have been found. If a VPN server does not answer within 7 seconds, its VPN is left out for 2 minutes or until the file changes, and the page "VPN" says so. If other searches are still using the old settings when the wait ends, Riggy tries the other ways. If none helps, the agent hears why and [asks the user](../crates/inbound/src/mcp/instructions/unanswered.md) before it uses its own search.
+The files are tried in their order. In the search a search engine that blocks this computer is asked again through the first VPN, also if the others have found enough. Riggy goes on to the next VPN as long as the engine stays silent and fewer than 5 pages have been found. If a VPN server does not answer within 7 seconds, its VPN is left out for 2 minutes or until the file changes, and the page "VPN" says so. If other searches are still using the old settings when the wait ends, Riggy tries the other ways. If none helps, the agent hears why and [asks the user](../crates/inbound/src/mcp/instructions/unanswered.md) before it uses its own search.
 
 Pages are read for each website on its own.
 
